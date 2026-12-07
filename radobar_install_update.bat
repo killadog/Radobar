@@ -56,7 +56,7 @@ function Format-Bytes([long]$bytes) {
 
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType](3072 -bor 12288)
 
-$radobarRepo = 'killadog/test01'
+$radobarRepo = 'killadog/Radobar'
 $jsPanelRepo = 'santiagorod92/foo_js_panel'
 
 $ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'

@@ -1,0 +1,7 @@
+* export-ignore
+
+/Data -export-ignore
+/Data/** -export-ignore
+/profile -export-ignore
+/profile/** -export-ignore
+/*.bat -export-ignore

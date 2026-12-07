@@ -1,0 +1,803 @@
+var PANEL_ROLE = "ctrl";
+var _fbRoot = (fb.FoobarPath || "").replace(/\//g, "\\").replace(/\\+$/, "");
+include(_fbRoot + "\\Data\\common.js");
+
+window.DefineScript('Controls', {
+    author: 'JS Panel'
+});
+
+/* ============================================================================
+НАСТРОЙКИ ПАНЕЛИ УПРАВЛЕНИЯ (CONTROLS) — можно менять значения ниже
+Формат цветов: 0xAARRGGBB (AA = FF — непрозрачный, затем RRGGBB в HEX).
+============================================================================ */
+const CTRL_SETTINGS = {
+    maxContentWidth: 800,
+
+    iconsDir: "Data" + BS + "img" + BS + "Eole" + BS + "controls_Dark" + BS,
+    hoverIconsDir: "Data" + BS + "img" + BS + "Eole" + BS + "controls_Light" + BS,
+    useHoverIcons: true,
+    fontFamily: "Segoe UI",
+    volFontSize: 11,
+
+    btnIdleBg: 0xFF222428,
+    btnIdleBorder: 0xFF555A64,
+    btnHoverBg: 0xFFE6E9EF,
+    btnHoverBorder: "accent",
+    btnActiveBg: 0xFF343840,
+    btnActiveBorder: "accent",
+    btnActiveHoverBg: 0xFFD8DCE3,
+    btnActiveHoverBorder: "accent",
+
+    mainBtnMinSize: 26,
+    mainBtnMaxSize: 38,
+    mainBtnGap: 14,
+    subBtnScale: 0.75,
+    subBtnGap: 12,
+    btnBorderWidth: 1.5,
+    iconPadSmall: 4,
+    iconPadLarge: 6,
+    hoverFadeSpeed: 0.14,
+
+    volBarHeight: 6,
+    volBarRadius: 3,
+    volKnobSize: 14,
+    volKnobBorder: 1.1,
+    volMutedTrackCol: 0xFF646970,
+    volMutedKnobCol: 0xFF82878E,
+    dbTextWidth: 52,
+
+    paletteIdleBrightness: 0.55
+};
+
+let uiTheme = load_theme();
+if (typeof set_active_language === "function") {
+    set_active_language(uiTheme.lang || "ru");
+}
+
+let fontVol = gdi.Font(uiTheme.fontFamily || CTRL_SETTINGS.fontFamily, Math.max(9, (uiTheme.fontSize || 13) - 2), 0);
+function rebuild_ctrl_fonts() {
+    if (fontVol) {
+        try {
+            fontVol.Dispose();
+        } catch (e) {}
+    }
+    const fam = uiTheme.fontFamily || CTRL_SETTINGS.fontFamily;
+    const baseSize = uiTheme.fontSize || 13;
+    fontVol = gdi.Font(fam, Math.max(9, baseSize - 2), 0);
+}
+
+function save_and_broadcast_theme() {
+    try {
+        utils.WriteTextFile(THEME_FILE, JSON.stringify(uiTheme, null, 2));
+    } catch (e) {}
+    reset_matte_cache();
+    window.NotifyOthers("ui_theme_changed", JSON.stringify(uiTheme));
+    window.Repaint();
+}
+
+let isModalOpenInPlaylist = false;
+
+function save_current_as_preset() {
+    const uiPresets = load_presets();
+    const newTheme = Object.assign({}, DEFAULT_THEME, uiTheme);
+    newTheme.effect = uiTheme.effect || "none";
+    for (let i = 0; i < uiPresets.length; i++) {
+        if (is_same_theme(uiPresets[i].theme, newTheme)) {
+            isModalOpenInPlaylist = true;
+            window.NotifyOthers("open_theme_presets", "");
+            return;
+        }
+    }
+    const baseName = generate_preset_name(newTheme);
+    let finalName = baseName;
+    let counter = 2;
+    while (uiPresets.some(p => p.name === finalName)) {
+        finalName = baseName + " (" + counter + ")";
+        counter++;
+    }
+    uiPresets.push({
+        name: finalName,
+        theme: newTheme
+    });
+    save_presets(uiPresets);
+    isModalOpenInPlaylist = true;
+    window.NotifyOthers("open_theme_presets", "");
+}
+
+function open_theme_menu(btn) {
+    const menu = window.CreatePopupMenu();
+    const langSubMenu = window.CreatePopupMenu();
+    const langsList = (typeof scan_available_languages === "function") ? scan_available_languages() : [{
+            code: "ru",
+            name: "Русский"
+        }
+    ];
+    const curLang = (uiTheme.lang || "ru").toLowerCase();
+
+    for (let i = 0; i < langsList.length; i++) {
+        const isCur = (langsList[i].code === curLang);
+        langSubMenu.AppendMenuItem(isCur ? 0x0008 : 0, 100 + i, langsList[i].name);
+    }
+
+    menu.AppendMenuItem(0, 10, L("menu_presets"));
+    menu.AppendMenuItem(0, 11, L("menu_save_preset"));
+    menu.AppendMenuSeparator();
+    menu.AppendMenuItem(0, 12, L("menu_font"));
+    langSubMenu.AppendTo(menu, 0x0010, L("menu_lang"));
+    menu.AppendMenuSeparator();
+    menu.AppendMenuItem(0, 1, L("menu_col_bg"));
+    menu.AppendMenuItem(0, 2, L("menu_col_accent"));
+    menu.AppendMenuSeparator();
+    menu.AppendMenuItem(0, 7, L("menu_col_slider_fill"));
+    menu.AppendMenuItem(0, 8, L("menu_col_slider_bg"));
+    menu.AppendMenuSeparator();
+    menu.AppendMenuItem(0, 3, L("menu_col_text"));
+    menu.AppendMenuItem(0, 4, L("menu_col_sel_text"));
+    menu.AppendMenuSeparator();
+    menu.AppendMenuItem(0, 6, L("menu_effects"));
+    menu.AppendMenuSeparator();
+    menu.AppendMenuItem(0, 5, L("menu_reset_colors"));
+
+    const idx = menu.TrackPopupMenu(btn.x, btn.y);
+    if (idx >= 100 && idx < 100 + langsList.length) {
+        const chosenCode = langsList[idx - 100].code;
+        uiTheme.lang = chosenCode;
+        if (typeof set_active_language === "function") {
+            set_active_language(chosenCode);
+        }
+        save_and_broadcast_theme();
+    } else if (idx === 10) {
+        isModalOpenInPlaylist = true;
+        window.NotifyOthers("open_theme_presets", "");
+    } else if (idx === 11) {
+        save_current_as_preset();
+    } else if (idx === 12) {
+        isModalOpenInPlaylist = true;
+        window.NotifyOthers("open_font_settings", "");
+    } else if (idx === 1) {
+        const c = utils.ColourPicker(window.ID, uiTheme.bg);
+        if (c !== undefined && c !== null) {
+            uiTheme.bg = c;
+            save_and_broadcast_theme();
+        }
+    } else if (idx === 2) {
+        const c = utils.ColourPicker(window.ID, uiTheme.accent);
+        if (c !== undefined && c !== null) {
+            uiTheme.accent = c;
+            save_and_broadcast_theme();
+        }
+    } else if (idx === 7) {
+        const c = utils.ColourPicker(window.ID, uiTheme.sliderFill || uiTheme.accent);
+        if (c !== undefined && c !== null) {
+            uiTheme.sliderFill = c;
+            save_and_broadcast_theme();
+        }
+    } else if (idx === 8) {
+        const c = utils.ColourPicker(window.ID, uiTheme.sliderBg || RGB(55, 58, 64));
+        if (c !== undefined && c !== null) {
+            uiTheme.sliderBg = c;
+            save_and_broadcast_theme();
+        }
+    } else if (idx === 3) {
+        const c = utils.ColourPicker(window.ID, uiTheme.text);
+        if (c !== undefined && c !== null) {
+            uiTheme.text = c;
+            save_and_broadcast_theme();
+        }
+    } else if (idx === 4) {
+        const c = utils.ColourPicker(window.ID, uiTheme.selText);
+        if (c !== undefined && c !== null) {
+            uiTheme.selText = c;
+            save_and_broadcast_theme();
+        }
+    } else if (idx === 6) {
+        isModalOpenInPlaylist = true;
+        window.NotifyOthers("open_effect_settings", "");
+    } else if (idx === 5) {
+        isModalOpenInPlaylist = false;
+        const prevVisMode = uiTheme.visMode;
+        const prevLang = uiTheme.lang;
+        uiTheme = Object.assign({}, DEFAULT_THEME);
+        if (prevVisMode)
+            uiTheme.visMode = prevVisMode;
+        if (prevLang)
+            uiTheme.lang = prevLang;
+        rebuild_ctrl_fonts();
+        save_and_broadcast_theme();
+    }
+}
+
+const imgCache = {};
+function loadImgFromDir(dir, name) {
+    if (!name)
+        return null;
+    const key = dir + "|" + name;
+    if (imgCache[key] === undefined) {
+        const fullPath = dir.indexOf(":") === 1
+             ? dir + name
+             : ROOT_DIR + dir + name;
+        imgCache[key] = utils.IsFile(fullPath) ? gdi.Image(fullPath) : null;
+    }
+    return imgCache[key];
+}
+
+function getImg(name) {
+    return loadImgFromDir(CTRL_SETTINGS.iconsDir, name);
+}
+function getHoverImg(name) {
+    if (!name || !CTRL_SETTINGS.useHoverIcons)
+        return null;
+    return loadImgFromDir(CTRL_SETTINGS.hoverIconsDir, name);
+}
+function blendColor(c1, c2, t) {
+    if (t <= 0.01)
+        return c1;
+    if (t >= 0.99)
+        return c2;
+    const a1 = (c1 >>> 24) & 0xFF,
+    r1 = (c1 >>> 16) & 0xFF,
+    g1 = (c1 >>> 8) & 0xFF,
+    b1 = c1 & 0xFF;
+    const a2 = (c2 >>> 24) & 0xFF,
+    r2 = (c2 >>> 16) & 0xFF,
+    g2 = (c2 >>> 8) & 0xFF,
+    b2 = c2 & 0xFF;
+    const a = Math.round(a1 + (a2 - a1) * t);
+    const r = Math.round(r1 + (r2 - r1) * t);
+    const g = Math.round(g1 + (g2 - g1) * t);
+    const b = Math.round(b1 + (b2 - b1) * t);
+    return ((a << 24) | (r << 16) | (g << 8) | b) >>> 0;
+}
+const circleCache = {};
+function getSmoothCircle(size, bgCol, borderCol, customBw) {
+    const bwVal = customBw !== undefined ? customBw : CTRL_SETTINGS.btnBorderWidth;
+    const key = size + "_" + bgCol + "_" + borderCol + "_" + bwVal;
+    if (!circleCache[key]) {
+        const scale = 4;
+        const big = size * scale;
+        const bmp = gdi.CreateImage(big, big);
+        const g = bmp.GetGraphics();
+        g.SetSmoothingMode(4);
+        const shift = -2;
+        const bw = bwVal * scale;
+        const outerD = big - 4;
+        g.FillEllipse(2 + shift, 2 + shift, outerD, outerD, borderCol);
+        const innerD = outerD - bw * 2;
+        if (innerD > 0) {
+            g.FillEllipse(2 + bw + shift, 2 + bw + shift, innerD, innerD, bgCol);
+        }
+        bmp.ReleaseGraphics(g);
+        circleCache[key] = bmp;
+    }
+    return circleCache[key];
+}
+function resolveBtnColor(val) {
+    return val === "accent" ? uiTheme.accent : val;
+}
+function drawAnimatedButtonCircle(gr, x, y, size, isActive, hoverT) {
+    const colIdleBg = resolveBtnColor(CTRL_SETTINGS.btnIdleBg);
+    const colIdleBorder = resolveBtnColor(CTRL_SETTINGS.btnIdleBorder);
+    const colHoverBg = resolveBtnColor(CTRL_SETTINGS.btnHoverBg);
+    const colHoverBorder = resolveBtnColor(CTRL_SETTINGS.btnHoverBorder);
+    const colActiveBg = resolveBtnColor(CTRL_SETTINGS.btnActiveBg);
+    const colActiveBorder = resolveBtnColor(CTRL_SETTINGS.btnActiveBorder);
+    const colActiveHoverBg = resolveBtnColor(CTRL_SETTINGS.btnActiveHoverBg);
+    const colActiveHoverBorder = resolveBtnColor(CTRL_SETTINGS.btnActiveHoverBorder);
+    const bgCol = isActive
+         ? blendColor(colActiveBg, colActiveHoverBg, hoverT)
+         : blendColor(colIdleBg, colHoverBg, hoverT);
+    const borderCol = isActive
+         ? blendColor(colActiveBorder, colActiveHoverBorder, hoverT)
+         : blendColor(colIdleBorder, colHoverBorder, hoverT);
+    const bmp = getSmoothCircle(size, bgCol, borderCol);
+    gr.DrawImage(bmp, x, y, size, size, 0, 0, bmp.Width, bmp.Height);
+}
+let hover_id = "";
+let hoverLevels = {};
+let hoverAnimTimer = null;
+let lastHoverAnimTime = 0;
+function ensure_hover_anim() {
+    if (hoverAnimTimer)
+        return;
+    lastHoverAnimTime = Date.now();
+    hoverAnimTimer = window.SetInterval(() => {
+        const now = Date.now();
+        const dtScale = Math.max(0.25, Math.min(4.0, (now - lastHoverAnimTime) / 16.0));
+        lastHoverAnimTime = now;
+        let activeAnims = 0;
+        const step = CTRL_SETTINGS.hoverFadeSpeed * dtScale;
+        const allIds = ["mute", "prev", "play", "pause", "stop", "next", "repeat", "shuffle", "open", "eq", "palette"];
+        for (let i = 0; i < allIds.length; i++) {
+            const id = allIds[i];
+            const target = (hover_id === id) ? 1.0 : 0.0;
+            const cur = hoverLevels[id] || 0.0;
+            const diff = target - cur;
+            if (Math.abs(diff) <= step) {
+                hoverLevels[id] = target;
+            } else {
+                hoverLevels[id] = cur + (diff > 0 ? step : -step);
+                activeAnims++;
+            }
+        }
+        window.Repaint();
+        if (activeAnims === 0) {
+            window.ClearInterval(hoverAnimTimer);
+            hoverAnimTimer = null;
+        }
+    }, 16);
+}
+let is_dragging_vol = false;
+let vol_rect = {
+    x: 0,
+    y: 0,
+    w: 0,
+    h: CTRL_SETTINGS.volBarHeight
+};
+let mute_rect = {
+    x: 0,
+    y: 0,
+    w: 0,
+    h: 0,
+    cx: 0,
+    cy: 0,
+    r: 0
+};
+let buttons = [];
+let saved_vol = fb.Volume > -100 ? fb.Volume : -15.0;
+function vol_to_pos(db) {
+    if (db <= -100)
+        return 0;
+    return Math.pow(10, db / 50);
+}
+function pos_to_vol(pos) {
+    if (pos <= 0.001)
+        return -100;
+    return Math.max(-100, Math.min(0, 50 * Math.log(pos) / Math.LN10));
+}
+function toggle_mute() {
+    if (fb.Volume > -99.9) {
+        saved_vol = fb.Volume;
+        fb.Volume = -100;
+    } else {
+        fb.Volume = saved_vol > -99.9 ? saved_vol : -15.0;
+    }
+}
+function get_vol_icon(vol) {
+    const pos = vol_to_pos(vol);
+    let base = "mute";
+    if (vol <= -99.9 || pos <= 0.01)
+        base = "mute";
+    else if (pos < 0.25)
+        base = "volume1";
+    else if (pos < 0.55)
+        base = "volume2";
+    else if (pos < 0.85)
+        base = "volume3";
+    else
+        base = "volume4";
+    return base + ".png";
+}
+
+function get_center_area() {
+    const w = window.Width;
+    const cw = Math.min(w, CTRL_SETTINGS.maxContentWidth);
+    const sx = Math.floor((w - cw) / 2);
+    const left = sx + 8;
+    const right = sx + cw - 8;
+    return {
+        sx: sx,
+        cw: cw,
+        left: left,
+        right: right,
+        width: Math.max(40, right - left)
+    };
+}
+function build_layout() {
+    const h = window.Height;
+    const area = get_center_area();
+    const centerX = area.left + Math.floor(area.width / 2);
+    buttons = [];
+    const rowH = Math.floor((h - 14) / 3);
+    const y1 = 5;
+    const y2 = y1 + rowH + 2;
+    const y3 = y2 + rowH + 2;
+    const baseD3 = Math.max(22, Math.min(32, rowH - 6));
+    const d3 = Math.max(18, Math.round(baseD3 * CTRL_SETTINGS.subBtnScale));
+    const muteD = d3;
+    const dbW = CTRL_SETTINGS.dbTextWidth;
+    const muteX = area.left;
+    const muteY = y1 + Math.floor((rowH - muteD) / 2);
+    mute_rect = {
+        x: muteX,
+        y: muteY,
+        w: muteD,
+        h: muteD,
+        cx: muteX + muteD / 2,
+        cy: muteY + muteD / 2,
+        r: muteD / 2
+    };
+    const sliderX = muteX + muteD + 10;
+    const sliderW = Math.max(20, area.right - sliderX - dbW - 8);
+    const barH = CTRL_SETTINGS.volBarHeight;
+    const sliderY = Math.round(y1 + rowH / 2 - barH / 2);
+    vol_rect = {
+        x: sliderX,
+        y: sliderY,
+        w: sliderW,
+        h: barH
+    };
+    const mainDefs = [{
+            id: "prev",
+            img: "prev.png",
+            action: () => {
+                window.NotifyOthers("manual_track_switch", "");
+                fb.Prev();
+            }
+        }, {
+            id: "play",
+            img: "play.png",
+            action: () => {
+                window.NotifyOthers("manual_track_switch", "");
+                if (fb.IsPaused) {
+                    fb.PlayOrPause();
+                    return;
+                }
+                const p = plman.ActivePlaylist;
+                const focus = p >= 0 ? plman.GetPlaylistFocusItemIndex(p) : -1;
+                if (p >= 0 && focus >= 0)
+                    plman.ExecutePlaylistDefaultAction(p, focus);
+                else if (!fb.IsPlaying)
+                    fb.Play();
+            }
+        }, {
+            id: "pause",
+            img: "pause.png",
+            action: () => {
+                if (fb.IsPlaying)
+                    fb.PlayOrPause();
+            }
+        }, {
+            id: "stop",
+            img: "stop.png",
+            action: () => fb.Stop()
+        }, {
+            id: "next",
+            img: "next.png",
+            action: () => {
+                window.NotifyOthers("manual_track_switch", "");
+                fb.Next();
+            }
+        }
+    ];
+    const d2 = Math.max(CTRL_SETTINGS.mainBtnMinSize, Math.min(CTRL_SETTINGS.mainBtnMaxSize, rowH - 2));
+    const gap2 = CTRL_SETTINGS.mainBtnGap;
+    const totalW2 = mainDefs.length * d2 + (mainDefs.length - 1) * gap2;
+    const startX2 = Math.round(centerX - totalW2 / 2);
+    for (let i = 0; i < mainDefs.length; i++) {
+        const bx = startX2 + i * (d2 + gap2);
+        const by = y2 + Math.floor((rowH - d2) / 2);
+        buttons.push({
+            id: mainDefs[i].id,
+            img: mainDefs[i].img,
+            action: mainDefs[i].action,
+            cx: bx + d2 / 2,
+            cy: by + d2 / 2,
+            r: d2 / 2,
+            x: bx,
+            y: by,
+            w: d2,
+            h: d2
+        });
+    }
+    const ord = plman.PlaybackOrder;
+    const isRepeatAll = (ord === 1);
+    const isRepeatOne = (ord === 2);
+    const isShuffle = (ord === 3 || ord === 4 || ord === 5 || ord === 6);
+    const repImg = isRepeatOne ? "repeat_track.png" : (isRepeatAll ? "repeat_all.png" : "repeat.png");
+    const shufImg = isShuffle ? "shuffle.png" : "shuffle_off.png";
+    const subDefs = [{
+            id: "repeat",
+            img: repImg,
+            active: isRepeatAll || isRepeatOne,
+            action: () => {
+                plman.PlaybackOrder = (ord === 0) ? 1 : (ord === 1 ? 2 : 0);
+            }
+        }, {
+            id: "shuffle",
+            img: shufImg,
+            active: isShuffle,
+            action: () => {
+                plman.PlaybackOrder = isShuffle ? 0 : 4;
+            }
+        }, {
+            id: "open",
+            img: "open.png",
+            active: false,
+            action: () => fb.RunMainMenuCommand("File/Open...")
+        }, {
+            id: "eq",
+            img: "equalizer.png",
+            active: false,
+            action: () => fb.RunMainMenuCommand("View/DSP/Equalizer")
+        }, {
+            id: "palette",
+            img: "",
+            active: false,
+            action: function () {
+                open_theme_menu(this);
+            }
+        }
+    ];
+    const gap3 = CTRL_SETTINGS.subBtnGap;
+    const totalW3 = subDefs.length * d3 + (subDefs.length - 1) * gap3;
+    const startX3 = Math.round(centerX - totalW3 / 2);
+    for (let i = 0; i < subDefs.length; i++) {
+        const bx = startX3 + i * (d3 + gap3);
+        const by = y3 + Math.floor((rowH - d3) / 2);
+        buttons.push({
+            id: subDefs[i].id,
+            img: subDefs[i].img,
+            active: !!subDefs[i].active,
+            action: subDefs[i].action,
+            cx: bx + d3 / 2,
+            cy: by + d3 / 2,
+            r: d3 / 2,
+            x: bx,
+            y: by,
+            w: d3,
+            h: d3
+        });
+    }
+}
+function draw_centered_img(gr, img, x, y, w, h, alpha) {
+    if (!img)
+        return;
+    const a = alpha !== undefined ? alpha : 255;
+    if (a <= 0)
+        return;
+    const iw = img.Width;
+    const ih = img.Height;
+    const pad = w <= 24 ? CTRL_SETTINGS.iconPadSmall : CTRL_SETTINGS.iconPadLarge;
+    const scale = Math.min(1, (w - pad) / iw, (h - pad) / ih);
+    const dw = Math.round(iw * scale);
+    const dh = Math.round(ih * scale);
+    const dx = Math.round(x + (w - dw) / 2);
+    const dy = Math.round(y + (h - dh) / 2);
+    gr.DrawImage(img, dx, dy, dw, dh, 0, 0, iw, ih, 0, a);
+}
+function draw_button_icon_with_hover(gr, imgName, x, y, w, h, hoverT) {
+    const baseImg = getImg(imgName);
+    const hoverImg = (hoverT > 0.01) ? getHoverImg(imgName) : null;
+    if (hoverImg) {
+        const hoverAlpha = Math.round(255 * Math.min(1, hoverT));
+        const baseAlpha = 255 - hoverAlpha;
+        draw_centered_img(gr, baseImg, x, y, w, h, baseAlpha);
+        draw_centered_img(gr, hoverImg, x, y, w, h, hoverAlpha);
+    } else {
+        draw_centered_img(gr, baseImg, x, y, w, h, 255);
+    }
+}
+function on_paint(gr) {
+    build_layout();
+    const w = window.Width,
+    h = window.Height;
+    draw_matte_bg(gr, w, h, uiTheme);
+    gr.SetInterpolationMode(7);
+    const vol = fb.Volume;
+    const isMuted = vol <= -99.9;
+    const muteT = hoverLevels["mute"] || 0.0;
+    drawAnimatedButtonCircle(gr, mute_rect.x, mute_rect.y, mute_rect.w, isMuted, muteT);
+    draw_button_icon_with_hover(gr, get_vol_icon(vol), mute_rect.x, mute_rect.y, mute_rect.w, mute_rect.h, muteT);
+    const trackBgCol = uiTheme.sliderBg || RGB(55, 58, 64);
+    const rBar = CTRL_SETTINGS.volBarRadius;
+    gr.FillRoundRect(vol_rect.x, vol_rect.y, vol_rect.w, vol_rect.h, rBar, rBar, trackBgCol);
+    const fillW = Math.round(vol_rect.w * vol_to_pos(vol));
+    const trackFillCol = isMuted ? CTRL_SETTINGS.volMutedTrackCol : (uiTheme.sliderFill || uiTheme.accent);
+    if (fillW > 0) {
+        gr.FillRoundRect(vol_rect.x, vol_rect.y, fillW, vol_rect.h, rBar, rBar, trackFillCol);
+    }
+    const ks = CTRL_SETTINGS.volKnobSize;
+    const halfKs = Math.round(ks / 2);
+    const knobCol = isMuted ? CTRL_SETTINGS.volMutedKnobCol : uiTheme.accent;
+    const knobBmp = getSmoothCircle(ks, knobCol, RGB(255, 255, 255), CTRL_SETTINGS.volKnobBorder);
+    gr.DrawImage(knobBmp, vol_rect.x + fillW - halfKs, vol_rect.y + Math.round(vol_rect.h / 2) - halfKs, ks, ks, 0, 0, knobBmp.Width, knobBmp.Height);
+    const dbText = isMuted ? "Mute" : vol.toFixed(1) + " dB";
+    gr.GdiDrawText(dbText, fontVol, uiTheme.text, vol_rect.x + vol_rect.w + 8, mute_rect.y, CTRL_SETTINGS.dbTextWidth, mute_rect.h, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+    for (let i = 0; i < buttons.length; i++) {
+        const b = buttons[i];
+        const t = hoverLevels[b.id] || 0.0;
+        let isActive = b.active || false;
+        if (b.id === "play" && fb.IsPlaying && !fb.IsPaused)
+            isActive = true;
+        if (b.id === "pause" && fb.IsPaused)
+            isActive = true;
+        if (b.id === "stop" && !fb.IsPlaying)
+            isActive = true;
+        drawAnimatedButtonCircle(gr, b.x, b.y, b.w, isActive, t);
+        if (b.id === "palette") {
+            const innerSize = Math.max(8, b.w - 10);
+            const ix = Math.round(b.x + (b.w - innerSize) / 2);
+            const iy = Math.round(b.y + (b.h - innerSize) / 2);
+            const idleFill = blendColor(resolveBtnColor(CTRL_SETTINGS.btnIdleBg), uiTheme.accent, CTRL_SETTINGS.paletteIdleBrightness);
+            const dotFill = blendColor(idleFill, uiTheme.accent, t);
+            const dotBorder = blendColor(0x77FFFFFF, 0xFFFFFFFF, t);
+            const dotBmp = getSmoothCircle(innerSize, dotFill, dotBorder, 1.0);
+            gr.DrawImage(dotBmp, ix, iy, innerSize, innerSize, 0, 0, dotBmp.Width, dotBmp.Height);
+        } else {
+            draw_button_icon_with_hover(gr, b.img, b.x, b.y, b.w, b.h, t);
+        }
+    }
+}
+function set_vol_by_x(x) {
+    if (vol_rect.w <= 0)
+        return;
+    const ratio = Math.max(0, Math.min(1, (x - vol_rect.x) / vol_rect.w));
+    const newVol = pos_to_vol(ratio);
+    fb.Volume = newVol;
+    if (newVol > -99.9)
+        saved_vol = newVol;
+    window.Repaint();
+}
+function hit_test(x, y) {
+    const mdx = x - mute_rect.cx;
+    const mdy = y - mute_rect.cy;
+    if (mdx * mdx + mdy * mdy <= mute_rect.r * mute_rect.r)
+        return "mute";
+    for (let i = 0; i < buttons.length; i++) {
+        const b = buttons[i];
+        const dx = x - b.cx;
+        const dy = y - b.cy;
+        if (dx * dx + dy * dy <= b.r * b.r)
+            return b.id;
+    }
+    return "";
+}
+function on_mouse_lbtn_down(x, y) {
+    if (x >= vol_rect.x - 6 && x <= vol_rect.x + vol_rect.w + 6 &&
+        y >= vol_rect.y - 8 && y <= vol_rect.y + vol_rect.h + 8) {
+        is_dragging_vol = true;
+        set_vol_by_x(x);
+        return;
+    }
+    const id = hit_test(x, y);
+    if (id === "mute") {
+        toggle_mute();
+        window.Repaint();
+        return;
+    }
+    for (let i = 0; i < buttons.length; i++) {
+        if (buttons[i].id === id) {
+            buttons[i].action();
+            window.Repaint();
+            return;
+        }
+    }
+}
+function on_mouse_rbtn_up(x, y) {
+    if (utils.IsKeyPressed(VK_SHIFT))
+        return false;
+    return true;
+}
+function on_mouse_move(x, y) {
+    if (is_dragging_vol) {
+        set_vol_by_x(x);
+        return;
+    }
+    const id = hit_test(x, y);
+    if (id !== hover_id) {
+        hover_id = id;
+        ensure_hover_anim();
+    }
+}
+function on_mouse_lbtn_up() {
+    is_dragging_vol = false;
+}
+function on_mouse_leave() {
+    if (hover_id !== "") {
+        hover_id = "";
+        ensure_hover_anim();
+    }
+    is_dragging_vol = false;
+}
+function on_mouse_wheel(step) {
+    if (step > 0)
+        fb.VolumeUp();
+    else
+        fb.VolumeDown();
+    if (fb.Volume > -99.9)
+        saved_vol = fb.Volume;
+    window.Repaint();
+}
+function on_volume_change(val) {
+    if (val > -99.9)
+        saved_vol = val;
+    window.Repaint();
+}
+function on_playback_new_track() {
+    window.Repaint();
+}
+function on_playback_stop() {
+    window.Repaint();
+}
+function on_playback_pause() {
+    window.Repaint();
+}
+function on_playback_order_changed() {
+    window.Repaint();
+}
+function on_main_menu(index) {
+    window.Repaint();
+}
+function on_drag_enter(action) {
+    action.Effect = 0;
+}
+function on_drag_over(action) {
+    action.Effect = 0;
+}
+function on_size() {
+    get_panel_global_pos();
+}
+function on_notify_data(name, info) {
+    if (handle_panel_geom_notify(name, info))
+        return;
+    if (name === "ui_theme_changed") {
+        try {
+            const parsed = JSON.parse(info);
+            uiTheme = Object.assign(uiTheme, parsed);
+            if (typeof set_active_language === "function" && uiTheme.lang) {
+                set_active_language(uiTheme.lang);
+            }
+            rebuild_ctrl_fonts();
+            reset_matte_cache();
+            window.Repaint();
+        } catch (e) {}
+    } else if (name === "modal_closed") {
+        isModalOpenInPlaylist = false;
+    } else if (name === "open_podcast_chapters") {
+        isModalOpenInPlaylist = true;
+    }
+}
+function on_key_down(vk) {
+    if (isModalOpenInPlaylist && (vk === VK_UP || vk === VK_DOWN || vk === VK_RETURN || vk === VK_ESCAPE || vk === VK_SPACE)) {
+        window.NotifyOthers("modal_key_down", String(vk));
+        return true;
+    }
+    if (vk === VK_SPACE) {
+        if (fb.IsPlaying)
+            fb.PlayOrPause();
+        else
+            fb.Play();
+        window.Repaint();
+        return true;
+    }
+    if (vk === VK_RETURN) {
+        const playing = plman.GetPlayingItemLocation();
+        if (fb.IsPlaying && playing.IsValid && plman.ActivePlaylist !== playing.PlaylistIndex) {
+            plman.ActivePlaylist = playing.PlaylistIndex;
+        }
+        window.NotifyOthers("scroll_to_playing", "");
+        return true;
+    }
+    return false;
+}
+function on_script_unload() {
+    if (hoverAnimTimer) {
+        window.ClearInterval(hoverAnimTimer);
+        hoverAnimTimer = null;
+    }
+    for (const k in imgCache) {
+        if (imgCache[k]) {
+            try {
+                imgCache[k].Dispose();
+            } catch (e) {}
+        }
+    }
+    for (const k in circleCache) {
+        if (circleCache[k]) {
+            try {
+                circleCache[k].Dispose();
+            } catch (e) {}
+        }
+    }
+    reset_matte_cache(true);
+}

@@ -1,0 +1,1528 @@
+var PANEL_ROLE = "np";
+var _fbRoot = (fb.FoobarPath || "").replace(/\//g, "\\").replace(/\\+$/, "");
+include(_fbRoot + "\\Data\\common.js");
+
+window.DefineScript('Now Playing', {
+    author: 'JS Panel'
+});
+
+/* ============================================================================
+НАСТРОЙКИ ВЕРХНЕЙ ПАНЕЛИ (NOW PLAYING) — можно менять значения ниже
+============================================================================
+--- СВЕЧЕНИЕ И ТЕНЬ ПОД ОБЛОЖКОЙ ("ЭФФЕКТ ПАРЕНИЯ") ---
+coverGlowEnabled    : true  — включить подсветку по периметру обложки при воспроизведении
+false — отключить подсветку
+coverGlowAutoColor  : true  — автоматически брать доминирующий цвет из самой обложки
+false — использовать акцентный цвет текущего пресета (uiTheme.accent)
+coverGlowSpread     : Толщина (разлёт) свечения за края обложки в пикселях (рекомендуется 10–18).
+coverGlowIntensity  : Яркость/насыщенность свечения (0.5 — едва заметно, 1.0 — стандарт, 1.8 — ярко).
+coverShadowSpread   : Ширина тёмной тени по периметру обложки в пикселях (рекомендуется 4–8, 0 — без тени).
+coverShadowAlpha    : Непрозрачность тени от 0 до 255 (180 — выраженная тень, 0 — убрать тень).
+============================================================================ */
+
+const NP_SETTINGS = {
+    fontFamily: "Segoe UI",
+    topFontSize: 18,
+    topFontBold: 1,
+    bottomFontSize: 15,
+    bottomFontBold: 0,
+    chapterFontSize: 13,
+    chapterFontBold: 1,
+    timeFontSize: 13,
+
+    chaptersOnlyPodcasts: true,
+    showChapterTicks: true,
+    chapterTickAlpha: 210,
+    chapterUseAccentCol: true,
+
+    maxContentWidth: 800,
+
+    showRadioTraffic: true,
+    trafficDisplayMode: "session",
+
+    coverTopPad: 10,
+    coverBottomGap: 12,
+    coverBorderPad: 2,
+
+    coverGlowEnabled: true,
+    coverGlowAutoColor: true,
+    coverGlowSpread: 10,
+    coverGlowIntensity: 1.4,
+    coverShadowSpread: 5,
+    coverShadowAlpha: 185,
+
+    textLinesGap: 5,
+    fadeSpeed: 22,
+
+    barHeight: 6,
+    barRadius: 3,
+    knobSize: 14,
+    knobBorderWidth: 1.0,
+    barTimeGap: 8,
+    barBottomPad: 18,
+    wheelSeekSec: 10,
+    wheelSeekShiftSec: 60,
+    showSeekTooltip: true,
+
+    hoverBorderAlpha: 0
+};
+
+function at(arr, idx) {
+    if (!arr || idx < 0 || idx >= arr.length)
+        return undefined;
+    return arr.slice(idx, idx + 1).pop();
+}
+
+const knobCache = {};
+function getSmoothKnob(size, fillCol) {
+    const key = size + "_" + fillCol + "_" + NP_SETTINGS.knobBorderWidth;
+    if (!knobCache[key]) {
+        const scale = 4;
+        const big = size * scale;
+        const bmp = gdi.CreateImage(big, big);
+        const g = bmp.GetGraphics();
+        g.SetSmoothingMode(4);
+        const bw = Math.round(NP_SETTINGS.knobBorderWidth * scale);
+        g.FillEllipse(1, 1, big - 2, big - 2, RGB(255, 255, 255));
+        g.FillEllipse(1 + bw, 1 + bw, big - 2 - bw * 2, big - 2 - bw * 2, fillCol);
+        bmp.ReleaseGraphics(g);
+        knobCache[key] = bmp;
+    }
+    return knobCache[key];
+}
+
+const tooltipBgCache = {};
+function getSmoothTooltipBg(w, h, fillCol) {
+    const key = w + "_" + h + "_" + (fillCol >>> 0);
+    if (!tooltipBgCache[key]) {
+        const scale = 4;
+        const bigW = w * scale;
+        const bigH = h * scale;
+        const bmp = gdi.CreateImage(bigW, bigH);
+        const g = bmp.GetGraphics();
+        g.SetSmoothingMode(4);
+
+        const shift = -2;
+        const bw = 1.2 * scale;
+        const rOuter = 5 * scale;
+        const rInner = Math.max(2, rOuter - bw);
+
+        g.FillRoundRect(2 + shift, 2 + shift, bigW - 4, bigH - 4, rOuter, rOuter, 0xCCFFFFFF);
+        g.FillRoundRect(2 + bw + shift, 2 + bw + shift, bigW - 4 - bw * 2, bigH - 4 - bw * 2, rInner, rInner, fillCol);
+
+        bmp.ReleaseGraphics(g);
+        tooltipBgCache[key] = bmp;
+    }
+    return tooltipBgCache[key];
+}
+
+// --- ИЗВЛЕЧЕНИЕ ДОМИНИРУЮЩЕГО ЦВЕТА ИЗ ОБЛОЖКИ ---
+function extract_cover_glow_color(img, fallbackCol) {
+    if (!img)
+        return fallbackCol;
+    let tiny = null;
+    try {
+        const sz = 20;
+        tiny = img.Resize(sz, sz);
+        if (!tiny)
+            return fallbackCol;
+        const raw = tiny.GetColourSchemeJSON(12);
+        const list = JSON.parse(raw);
+        if (!Array.isArray(list) || list.length === 0)
+            return fallbackCol;
+
+        let bestCol = null;
+        let bestScore = -1;
+
+        for (let i = 0; i < list.length; i++) {
+            const item = list[i];
+            if (!item || typeof item.col !== "number")
+                continue;
+            const c = item.col >>> 0;
+            const freq = typeof item.freq === "number" ? item.freq : 0.05;
+            const r = (c >> 16) & 0xFF;
+            const g = (c >> 8) & 0xFF;
+            const b = c & 0xFF;
+
+            const max = Math.max(r, g, b);
+            const min = Math.min(r, g, b);
+            const luma = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+            const sat = max === 0 ? 0 : (max - min) / max;
+
+            if (luma < 0.08 || luma > 0.94)
+                continue;
+
+            const score = freq * (0.35 + Math.pow(sat, 1.35) * 3.2) * (1.0 - Math.abs(luma - 0.52) * 0.6);
+            if (score > bestScore) {
+                bestScore = score;
+                bestCol = c;
+            }
+        }
+
+        if (bestCol !== null) {
+            let r = (bestCol >> 16) & 0xFF;
+            let g = (bestCol >> 8) & 0xFF;
+            let b = bestCol & 0xFF;
+            const max = Math.max(r, g, b);
+            if (max > 10 && max < 165) {
+                const boost = 165 / max;
+                r = Math.min(255, Math.round(r * boost));
+                g = Math.min(255, Math.round(g * boost));
+                b = Math.min(255, Math.round(b * boost));
+            }
+            return ((0xFF << 24) | (r << 16) | (g << 8) | b) >>> 0;
+        }
+    } catch (e) {}
+    finally {
+        if (tiny && typeof tiny.Dispose === "function") {
+            try {
+                tiny.Dispose();
+            } catch (e) {}
+        }
+    }
+    return fallbackCol;
+}
+
+// --- КЭШ СВЕЧЕНИЯ И ТЕНИ ПО ПЕРИМЕТРУ ОБЛОЖКИ ---
+const coverBackdropCache = {};
+function get_cover_backdrop_bmp(iw, ih, glowCol) {
+    const gcRgb = glowCol & 0x00FFFFFF;
+    const glowSpread = Math.max(2, Math.round(NP_SETTINGS.coverGlowSpread || 14));
+    const intensity = Math.max(0.1, Math.min(3.0, NP_SETTINGS.coverGlowIntensity || 1.05));
+    const shSpread = Math.max(0, Math.round(NP_SETTINGS.coverShadowSpread !== undefined ? NP_SETTINGS.coverShadowSpread : 5));
+    const shAlpha = Math.max(0, Math.min(255, NP_SETTINGS.coverShadowAlpha !== undefined ? NP_SETTINGS.coverShadowAlpha : 185));
+
+    const pad = Math.max(glowSpread, shSpread) + 4;
+    const bw = iw + pad * 2;
+    const bh = ih + pad * 2;
+    const key = iw + "_" + ih + "_" + gcRgb + "_" + glowSpread + "_" + intensity + "_" + shSpread + "_" + shAlpha;
+
+    if (!coverBackdropCache[key]) {
+        const keys = Object.keys(coverBackdropCache);
+        if (keys.length > 20) {
+            for (let k = 0; k < keys.length; k++) {
+                const entry = coverBackdropCache[keys[k]];
+                if (entry && entry.bmp && typeof entry.bmp.Dispose === "function") {
+                    try {
+                        entry.bmp.Dispose();
+                    } catch (e) {}
+                }
+                delete coverBackdropCache[keys[k]];
+            }
+        }
+
+        const bmp = gdi.CreateImage(bw, bh);
+        const g = bmp.GetGraphics();
+        g.SetSmoothingMode(4);
+
+        if (NP_SETTINGS.coverGlowEnabled) {
+            const steps = 18;
+            for (let i = steps; i >= 1; i--) {
+                const t = i / steps;
+                const d = glowSpread * t;
+                const falloff = Math.pow(1.0 - t * 0.88, 1.45);
+                const alpha = Math.max(1, Math.min(255, Math.round(18 * intensity * falloff)));
+                const col = ((alpha << 24) | gcRgb) >>> 0;
+                const rx = Math.round(pad - d);
+                const ry = Math.round(pad - d);
+                const rw = Math.round(iw + d * 2);
+                const rh = Math.round(ih + d * 2);
+                const rad = Math.max(2, Math.round(2 + d * 0.55));
+                g.FillRoundRect(rx, ry, rw, rh, rad, rad, col);
+            }
+        }
+
+        if (shAlpha > 0 && shSpread > 0) {
+            const shLayers = 6;
+            for (let s = shLayers; s >= 1; s--) {
+                const t = s / shLayers;
+                const d = shSpread * t;
+                const layerA = Math.max(1, Math.round((shAlpha / shLayers) * (1.0 - (t - 1 / shLayers) * 0.85)));
+                const shCol = ((layerA << 24) | 0x000000) >>> 0;
+                const rx = Math.round(pad - d);
+                const ry = Math.round(pad - d);
+                const rw = Math.round(iw + d * 2);
+                const rh = Math.round(ih + d * 2);
+                const rad = Math.max(2, Math.round(2 + d * 0.5));
+                g.FillRoundRect(rx, ry, rw, rh, rad, rad, shCol);
+            }
+        }
+
+        bmp.ReleaseGraphics(g);
+        coverBackdropCache[key] = {
+            bmp: bmp,
+            padX: pad,
+            padY: pad
+        };
+    }
+    return coverBackdropCache[key];
+}
+
+let fontTop = gdi.Font(NP_SETTINGS.fontFamily, NP_SETTINGS.topFontSize, NP_SETTINGS.topFontBold);
+let fontBottom = gdi.Font(NP_SETTINGS.fontFamily, NP_SETTINGS.bottomFontSize, NP_SETTINGS.bottomFontBold);
+let fontChapter = gdi.Font(NP_SETTINGS.fontFamily, NP_SETTINGS.chapterFontSize, NP_SETTINGS.chapterFontBold);
+let fontTime = gdi.Font(NP_SETTINGS.fontFamily, NP_SETTINGS.timeFontSize, 0);
+const fontTooltip = gdi.Font(NP_SETTINGS.fontFamily, 11, 1);
+
+let uiTheme = load_theme();
+if (typeof set_active_language === "function") {
+    set_active_language(uiTheme.lang || "ru");
+}
+
+let isModalOpenInPlaylist = false;
+function rebuild_np_fonts() {
+    const fam = uiTheme.fontFamily || NP_SETTINGS.fontFamily;
+    const baseSz = uiTheme.fontSize || 13;
+    const delta = baseSz - 13;
+    if (fontTop && typeof fontTop.Dispose === "function") {
+        try {
+            fontTop.Dispose();
+        } catch (e) {}
+    }
+    if (fontBottom && typeof fontBottom.Dispose === "function") {
+        try {
+            fontBottom.Dispose();
+        } catch (e) {}
+    }
+    if (fontChapter && typeof fontChapter.Dispose === "function") {
+        try {
+            fontChapter.Dispose();
+        } catch (e) {}
+    }
+    if (fontTime && typeof fontTime.Dispose === "function") {
+        try {
+            fontTime.Dispose();
+        } catch (e) {}
+    }
+    fontTop = gdi.Font(fam, Math.max(12, NP_SETTINGS.topFontSize + delta), NP_SETTINGS.topFontBold);
+    fontBottom = gdi.Font(fam, Math.max(10, NP_SETTINGS.bottomFontSize + delta), NP_SETTINGS.bottomFontBold);
+    fontChapter = gdi.Font(fam, Math.max(9, NP_SETTINGS.chapterFontSize + delta), NP_SETTINGS.chapterFontBold);
+    fontTime = gdi.Font(fam, Math.max(9, NP_SETTINGS.timeFontSize + delta), 0);
+}
+rebuild_np_fonts();
+const tfArtist = fb.TitleFormat("[%artist%]");
+const tfAlbumTitle = fb.TitleFormat("[%album% · ]%title%[ · $year(%date%)]");
+const tfRadioTop = fb.TitleFormat("$if2(%stream_name%,%title%)");
+const tfRadioBottom = fb.TitleFormat("[%artist% · ]%title%");
+const tfPath = fb.TitleFormat("%path%");
+const tfBitrate = fb.TitleFormat("[%bitrate%]");
+// ============================================================================
+// ПАРСЕР ГЛАВ MP3 (ID3v2 CHAP) ЧЕРЕЗ ВНЕШНИЙ Data\read_chapters.vbs
+// ============================================================================
+let currentChapters = new Array();
+let currentChaptersPath = "";
+let lastChapterDebug = "";
+let chapterRect = {
+    x: 0,
+    y: 0,
+    w: 0,
+    h: 0
+};
+let hoverChapter = false;
+let chapterTimer = null;
+let chapterPollTimer = null;
+let pendingOpenChaptersModal = false;
+let modalChapterRequest = null;
+const CHAPTER_VBS = ROOT_DIR + "Data" + BS + "read_chapters.vbs";
+function is_podcast_context() {
+    if (!NP_SETTINGS.chaptersOnlyPodcasts)
+        return true;
+    try {
+        if (!utils.IsFile(LAST_TRACKS_FILE))
+            return false;
+        const data = JSON.parse(utils.ReadTextFile(LAST_TRACKS_FILE));
+        if (!data || typeof data !== "object")
+            return false;
+        let plIdx = -1;
+        const playing = plman.GetPlayingItemLocation();
+        if (fb.IsPlaying && playing.IsValid) {
+            plIdx = playing.PlaylistIndex;
+        } else {
+            plIdx = plman.ActivePlaylist;
+        }
+        if (plIdx < 0 || plIdx >= plman.PlaylistCount)
+            return false;
+        const plName = plman.GetPlaylistName(plIdx);
+        const entry = data[plName];
+        return Boolean(entry && typeof entry === "object" && entry.podcast === true);
+    } catch (e) {
+        return false;
+    }
+}
+function parse_chapters_output_text(outText) {
+    const rawList = new Array();
+    const lines = outText.split("\n");
+    for (let i = 0; i < lines.length; i++) {
+        const line = at(lines, i);
+        if (!line)
+            continue;
+        const sep = line.indexOf("|");
+        if (sep < 0)
+            continue;
+        const startSec = parseFloat(line.slice(0, sep));
+        const title = line.slice(sep + 1).split("\0").join("").trim();
+        if (!isNaN(startSec)) {
+            rawList.push({
+                start: startSec,
+                title: title || L("chapter_default", rawList.length + 1)
+            });
+        }
+    }
+    rawList.sort(function (a, b) {
+        return a.start - b.start;
+    });
+    const dedup = new Array();
+    for (let j = 0; j < rawList.length; j++) {
+        const curItem = at(rawList, j);
+        const prevItem = dedup.length > 0 ? at(dedup, dedup.length - 1) : null;
+        if (!prevItem || Math.abs(curItem.start - prevItem.start) >= 0.5) {
+            dedup.push({
+                index: dedup.length,
+                start: curItem.start,
+                title: curItem.title
+            });
+        }
+    }
+    return dedup;
+}
+function broadcast_chapters_state(openModalNow) {
+    const payloadStr = JSON.stringify({
+        path: currentChaptersPath,
+        title: lastState.bottomText || lastState.topText || "",
+        chapters: currentChapters
+    });
+    if (openModalNow) {
+        if (currentChapters.length > 0) {
+            isModalOpenInPlaylist = true;
+            window.NotifyOthers("open_podcast_chapters", payloadStr);
+        }
+    } else {
+        window.NotifyOthers("update_podcast_chapters", payloadStr);
+    }
+}
+function schedule_refresh_chapters(forceRefresh) {
+    if (chapterTimer) {
+        window.ClearTimeout(chapterTimer);
+        chapterTimer = null;
+    }
+    if (chapterPollTimer) {
+        window.ClearInterval(chapterPollTimer);
+        chapterPollTimer = null;
+    }
+    chapterTimer = window.SetTimeout(function () {
+        chapterTimer = null;
+        const req = modalChapterRequest;
+        modalChapterRequest = null;
+        let path = "";
+        if (req && req.path) {
+            path = req.path;
+        } else {
+            const h = fb.GetNowPlaying() || fb.GetFocusItem();
+            if (!h) {
+                currentChapters = new Array();
+                currentChaptersPath = "";
+                pendingOpenChaptersModal = false;
+                broadcast_chapters_state(false);
+                window.Repaint();
+                return;
+            }
+            path = h.Path;
+            if (!forceRefresh && path === currentChaptersPath)
+                return;
+            currentChaptersPath = path;
+            currentChapters = new Array();
+            if (is_radio_handle(h)) {
+                lastChapterDebug = L("np_dbg_radio");
+                pendingOpenChaptersModal = false;
+                broadcast_chapters_state(false);
+                window.Repaint();
+                return;
+            }
+            if (!is_podcast_context()) {
+                lastChapterDebug = L("np_dbg_not_podcast");
+                pendingOpenChaptersModal = false;
+                broadcast_chapters_state(false);
+                window.Repaint();
+                return;
+            }
+        }
+        if (!path || !path.toLowerCase().endsWith(".mp3")) {
+            if (!req) {
+                lastChapterDebug = L("np_dbg_not_mp3");
+                pendingOpenChaptersModal = false;
+                broadcast_chapters_state(false);
+                window.Repaint();
+            }
+            return;
+        }
+        if (!utils.IsFile(CHAPTER_VBS)) {
+            if (!req) {
+                lastChapterDebug = L("np_dbg_no_vbs");
+                pendingOpenChaptersModal = false;
+                broadcast_chapters_state(false);
+                window.Repaint();
+            }
+            return;
+        }
+        const filePath = normalize_fs_path(path);
+        if (!utils.IsFile(filePath)) {
+            if (!req) {
+                lastChapterDebug = L("np_dbg_no_file");
+                pendingOpenChaptersModal = false;
+                broadcast_chapters_state(false);
+                window.Repaint();
+            }
+            return;
+        }
+        const reqId = Date.now() + "" + Math.floor(Math.random() * 100000);
+        const outFile = (SYS_TEMP_DIR || (ROOT_DIR + "Data" + BS)) + "fb2k_chap" + reqId + ".txt";
+        try {
+            const wsh = new ActiveXObject("WScript.Shell");
+            const t0 = Date.now();
+            wsh.Run('wscript.exe //B //Nologo "' + CHAPTER_VBS + '" "' + filePath + '" "' + outFile + '"', 0, false);
+            let attempts = 0;
+            chapterPollTimer = window.SetInterval(function () {
+                attempts++;
+                if (utils.IsFile(outFile)) {
+                    window.ClearInterval(chapterPollTimer);
+                    chapterPollTimer = null;
+                    const elapsed = Date.now() - t0;
+                    let outText = "";
+                    try {
+                        outText = utils.ReadTextFile(outFile);
+                    } catch (e) {}
+                    try {
+                        const fso2 = new ActiveXObject("Scripting.FileSystemObject");
+                        fso2.DeleteFile(outFile, true);
+                    } catch (e) {}
+                    const trimmed = String(outText || "").trim();
+                    let errStr = "";
+                    let chapters = new Array();
+                    if (!trimmed || trimmed === "NONE" || trimmed === "NO_ID3" || trimmed === "NO_FILE" || trimmed.indexOf("ERR:") === 0) {
+                        errStr = trimmed || "EMPTY";
+                    } else {
+                        chapters = parse_chapters_output_text(trimmed);
+                        if (chapters.length === 0)
+                            errStr = "EMPTY";
+                    }
+                    if (req) {
+                        if (!errStr && chapters.length > 0) {
+                            isModalOpenInPlaylist = true;
+                            window.NotifyOthers("open_podcast_chapters", JSON.stringify({
+                                    path: req.path,
+                                    title: req.title,
+                                    plIndex: req.plIndex,
+                                    rowIndex: req.rowIndex,
+                                    chapters: chapters
+                                }));
+                        }
+                    } else {
+                        if (errStr) {
+                            currentChapters = new Array();
+                            lastChapterDebug = "VBS: " + errStr + " [" + elapsed + " ms]";
+                        } else {
+                            currentChapters = chapters;
+                            lastChapterDebug = "ID3v2 CHAP (" + currentChapters.length + ") [" + elapsed + " ms]";
+                        }
+                        const shouldOpen = pendingOpenChaptersModal;
+                        pendingOpenChaptersModal = false;
+                        broadcast_chapters_state(shouldOpen);
+                        window.Repaint();
+                    }
+                } else if (attempts >= 120) {
+                    window.ClearInterval(chapterPollTimer);
+                    chapterPollTimer = null;
+                    if (!req) {
+                        lastChapterDebug = L("np_dbg_timeout");
+                        pendingOpenChaptersModal = false;
+                        broadcast_chapters_state(false);
+                        window.Repaint();
+                    }
+                }
+            }, 5);
+        } catch (e) {
+            if (!req) {
+                currentChapters = new Array();
+                lastChapterDebug = L("np_dbg_err", e.message);
+                pendingOpenChaptersModal = false;
+                broadcast_chapters_state(false);
+                window.Repaint();
+            }
+        }
+    }, 10);
+}
+function get_chapter_at_time(sec) {
+    if (!currentChapters || currentChapters.length === 0)
+        return null;
+    let found = at(currentChapters, 0);
+    for (let i = 0; i < currentChapters.length; i++) {
+        const item = at(currentChapters, i);
+        if (sec + 0.25 >= item.start) {
+            found = item;
+        } else {
+            break;
+        }
+    }
+    return found;
+}
+function open_chapters_menu() {
+    if (!currentChapters || currentChapters.length === 0)
+        return;
+    broadcast_chapters_state(true);
+}
+// --- Счётчик трафика и времени радио ---
+let sessionRadioBytes = 0;
+let totalRadioBytes = 0;
+let totalRadioSeconds = 0;
+let lastPlaybackPos = 0;
+let trafficSaveCounter = 0;
+let leftLabelRect = {
+    x: 0,
+    y: 0,
+    w: 0,
+    h: 0
+};
+let rightLabelRect = {
+    x: 0,
+    y: 0,
+    w: 0,
+    h: 0
+};
+let hoverLeftTime = false;
+let hoverTraffic = false;
+let hoverBar = false;
+let hoverBarX = 0;
+function load_traffic() {
+    try {
+        if (utils.IsFile(TRAFFIC_FILE)) {
+            const data = JSON.parse(utils.ReadTextFile(TRAFFIC_FILE));
+            if (data) {
+                if (typeof data.totalBytes === "number")
+                    totalRadioBytes = Math.max(0, data.totalBytes);
+                if (typeof data.totalSeconds === "number")
+                    totalRadioSeconds = Math.max(0, data.totalSeconds);
+            }
+        }
+    } catch (e) {}
+}
+function save_traffic() {
+    try {
+        utils.WriteTextFile(TRAFFIC_FILE, JSON.stringify({
+                totalBytes: Math.round(totalRadioBytes),
+                totalSeconds: Math.round(totalRadioSeconds)
+            }, null, 2));
+    } catch (e) {}
+}
+function format_bytes(bytes) {
+    if (bytes < 1024)
+        return Math.round(bytes) + " " + L("unit_b");
+    const kb = bytes / 1024;
+    if (kb < 1024)
+        return kb.toFixed(0) + " " + L("unit_kb");
+    const mb = kb / 1024;
+    if (mb < 1024)
+        return mb.toFixed(mb < 100 ? 1 : 0) + " " + L("unit_mb");
+    const gb = mb / 1024;
+    return gb.toFixed(2) + " " + L("unit_gb");
+}
+function confirm_reset_dialog(message, title) {
+    try {
+        const wsh = new ActiveXObject("WScript.Shell");
+        const ans = wsh.Popup(message, 0, title, 4 + 48 + 256);
+        return ans === 6;
+    } catch (e) {
+        return false;
+    }
+}
+function update_radio_traffic() {
+    if (!fb.IsPlaying || fb.IsPaused || !is_radio()) {
+        lastPlaybackPos = 0;
+        return;
+    }
+    const curPos = fb.PlaybackTime;
+    const dtSec = curPos - lastPlaybackPos;
+    if (lastPlaybackPos > 0 && dtSec > 0 && dtSec < 10) {
+        const kbps = parseFloat(tfBitrate.Eval()) || 128;
+        const addedBytes = (kbps * 1000 / 8) * dtSec;
+        sessionRadioBytes += addedBytes;
+        totalRadioBytes += addedBytes;
+        totalRadioSeconds += dtSec;
+        trafficSaveCounter++;
+        if (trafficSaveCounter >= 15) {
+            trafficSaveCounter = 0;
+            save_traffic();
+        }
+    }
+    lastPlaybackPos = curPos;
+}
+load_traffic();
+let hover = false;
+let is_dragging = false;
+let bar_rect = {
+    x: 0,
+    y: 0,
+    w: 0,
+    h: NP_SETTINGS.barHeight
+};
+let lockedStationUrl = "";
+let lockedStationName = "";
+let lockedRadioArt = null;
+let currentArt = null;
+let prevArt = null;
+let currentArtGlowCol = null;
+let prevArtGlowCol = null;
+let artAlpha = 255;
+let fadeTimer = null;
+let currentArtPath = "";
+let artLoaded = false;
+let retryTimer = null;
+let lastState = {
+    hasData: false,
+    topText: "",
+    bottomText: "",
+    len: 0,
+    wasRadio: false
+};
+function dispose_img_safe(img) {
+    if (img && img !== lockedRadioArt && typeof img.Dispose === "function") {
+        try {
+            img.Dispose();
+        } catch (e) {}
+    }
+}
+function start_cover_fade(newImg) {
+    if (currentArt === newImg)
+        return;
+    if (fadeTimer) {
+        window.ClearInterval(fadeTimer);
+        fadeTimer = null;
+    }
+    if (prevArt && prevArt !== newImg) {
+        dispose_img_safe(prevArt);
+    }
+    prevArt = currentArt;
+    prevArtGlowCol = currentArtGlowCol;
+    currentArt = newImg;
+    currentArtGlowCol = (newImg && NP_SETTINGS.coverGlowAutoColor)
+     ? extract_cover_glow_color(newImg, uiTheme.accent)
+     : null;
+    artAlpha = 0;
+    fadeTimer = window.SetInterval(function () {
+        artAlpha += NP_SETTINGS.fadeSpeed;
+        if (artAlpha >= 255) {
+            artAlpha = 255;
+            if (prevArt) {
+                dispose_img_safe(prevArt);
+                prevArt = null;
+                prevArtGlowCol = null;
+            }
+            window.ClearInterval(fadeTimer);
+            fadeTimer = null;
+        }
+        window.Repaint();
+    }, 16);
+}
+function get_art_fit_rect(img, artX, artY, artSize, aw, ah) {
+    if (!img || aw <= 0 || ah <= 0)
+        return null;
+    const s = Math.min(aw / img.Width, ah / img.Height);
+    const iw = Math.round(img.Width * s);
+    const ih = Math.round(img.Height * s);
+    const ix = artX + Math.round((artSize - iw) / 2);
+    const iy = artY + Math.round((artSize - ih) / 2);
+    return {
+        x: ix,
+        y: iy,
+        w: iw,
+        h: ih
+    };
+}
+function draw_art_with_glow(gr, img, artX, artY, artSize, aw, ah, alpha, showGlowAndShadow, customGlowCol) {
+    if (!img || aw <= 0 || ah <= 0 || alpha <= 0)
+        return;
+    const rect = get_art_fit_rect(img, artX, artY, artSize, aw, ah);
+    if (!rect || rect.w <= 0 || rect.h <= 0)
+        return;
+    if (showGlowAndShadow && (NP_SETTINGS.coverGlowEnabled || NP_SETTINGS.coverShadowAlpha > 0)) {
+        const activeGlowCol = (NP_SETTINGS.coverGlowAutoColor && customGlowCol)
+         ? customGlowCol
+         : uiTheme.accent;
+        const bd = get_cover_backdrop_bmp(rect.w, rect.h, activeGlowCol);
+        if (bd && bd.bmp) {
+            gr.DrawImage(
+                bd.bmp,
+                rect.x - bd.padX,
+                rect.y - bd.padY,
+                bd.bmp.Width,
+                bd.bmp.Height,
+                0,
+                0,
+                bd.bmp.Width,
+                bd.bmp.Height,
+                0,
+                alpha);
+        }
+    }
+    gr.DrawImage(img, rect.x, rect.y, rect.w, rect.h, 0, 0, img.Width, img.Height, 0, alpha);
+}
+function format_time(s) {
+    s = Math.max(0, Math.floor(s));
+    const days = Math.floor(s / 86400);
+    const hrs = Math.floor((s % 86400) / 3600);
+    const mins = Math.floor((s % 3600) / 60);
+    const secs = s % 60;
+    if (days > 0) {
+        return days + L("unit_days") + " " + String(hrs).padStart(2, "0") + ":" + String(mins).padStart(2, "0");
+    }
+    if (hrs > 0) {
+        return hrs + ":" + String(mins).padStart(2, "0") + ":" + String(secs).padStart(2, "0");
+    }
+    return mins + ":" + String(secs).padStart(2, "0");
+}
+function is_radio_handle(h) {
+    if (!h)
+        return false;
+    return is_http_url(h.Path);
+}
+function is_radio() {
+    if (!fb.IsPlaying)
+        return false;
+    return fb.PlaybackLength <= 0 || is_http_url(tfPath.Eval());
+}
+function stop_retry_timer() {
+    if (retryTimer) {
+        window.ClearInterval(retryTimer);
+        retryTimer = null;
+    }
+}
+function clear_locked_radio_art() {
+    if (lockedRadioArt) {
+        const old = lockedRadioArt;
+        lockedRadioArt = null;
+        if (old !== currentArt && old !== prevArt && typeof old.Dispose === "function") {
+            try {
+                old.Dispose();
+            } catch (e) {}
+        }
+    }
+}
+function find_radio_cover(handle) {
+    if (!handle)
+        return null;
+    const url = handle.Path;
+    if (url === lockedStationUrl && lockedRadioArt) {
+        return lockedRadioArt;
+    }
+    let title = (url === lockedStationUrl && lockedStationName)
+     ? lockedStationName
+     : tfRadioTop.EvalWithMetadb(handle);
+        title = title.split(BS).join('_').split('/').join('_').replace(/[:*?"<>|]/g, '_').trim();
+    if (!title)
+        return null;
+    for (let i = 0; i < IMG_EXTS.length; i++) {
+        const ext = at(IMG_EXTS, i);
+        const p = RADIO_DIR + title + '.' + ext;
+        if (utils.IsFile(p)) {
+            const img = gdi.Image(p);
+            if (img) {
+                clear_locked_radio_art();
+                lockedStationUrl = url;
+                lockedRadioArt = img;
+                return img;
+            }
+        }
+    }
+    return null;
+}
+function start_radio_cover_timer() {
+    if (retryTimer)
+        return;
+    retryTimer = window.SetInterval(function () {
+        if (currentArt) {
+            stop_retry_timer();
+            return;
+        }
+        const h = fb.GetNowPlaying() || fb.GetFocusItem();
+        if (h && is_radio_handle(h)) {
+            if (fb.IsPlaying)
+                sync_radio_station(false);
+            const img = find_radio_cover(h);
+            if (img) {
+                artLoaded = true;
+                start_cover_fade(img);
+                stop_retry_timer();
+                window.Repaint();
+            }
+        } else {
+            stop_retry_timer();
+        }
+    }, 2000);
+}
+function load_cover(forceReload) {
+    stop_retry_timer();
+    const h = fb.GetNowPlaying() || fb.GetFocusItem();
+    if (!h) {
+        currentArtPath = "";
+        currentChapters = new Array();
+        currentChaptersPath = "";
+        artLoaded = true;
+        start_cover_fade(null);
+        window.Repaint();
+        return;
+    }
+    const path = h.Path;
+    schedule_refresh_chapters(forceReload);
+    if (!forceReload && path === currentArtPath && currentArt)
+        return;
+    currentArtPath = path;
+    artLoaded = false;
+    if (is_radio_handle(h)) {
+        if (path !== lockedStationUrl) {
+            lockedStationUrl = "";
+            lockedStationName = "";
+            clear_locked_radio_art();
+        }
+        const img = find_radio_cover(h);
+        artLoaded = true;
+        start_cover_fade(img);
+        if (!img) {
+            start_radio_cover_timer();
+        }
+    } else {
+        lockedStationUrl = "";
+        lockedStationName = "";
+        clear_locked_radio_art();
+        utils.GetAlbumArtAsync(window.ID, h, 0);
+    }
+    window.Repaint();
+}
+function on_get_album_art_done(handle, id, image) {
+    if (handle && handle.Path === currentArtPath) {
+        artLoaded = true;
+        start_cover_fade(image);
+        window.Repaint();
+    } else if (image && typeof image.Dispose === "function") {
+        try {
+            image.Dispose();
+        } catch (e) {}
+    }
+}
+function sync_radio_station(isNewTrack) {
+    if (!is_radio()) {
+        lockedStationUrl = "";
+        lockedStationName = "";
+        clear_locked_radio_art();
+        return;
+    }
+    const url = tfPath.Eval().trim();
+    if (isNewTrack || lockedStationUrl !== url) {
+        lockedStationUrl = url;
+        lockedStationName = "";
+        clear_locked_radio_art();
+    }
+    const currentTop = tfRadioTop.Eval().trim();
+    if (is_raw_url(lockedStationName, url) && !is_raw_url(currentTop, url)) {
+        lockedStationName = currentTop;
+        if (!currentArt) {
+            const h = fb.GetNowPlaying();
+            if (h) {
+                const img = find_radio_cover(h);
+                if (img)
+                    start_cover_fade(img);
+            }
+        }
+    }
+}
+function is_over_seek_bar(x, y) {
+    return (bar_rect.w > 0 &&
+        x >= bar_rect.x - 5 && x <= bar_rect.x + bar_rect.w + 5 &&
+        y >= bar_rect.y - 10 && y <= bar_rect.y + bar_rect.h + 10);
+}
+function on_paint(gr) {
+    const w = window.Width,
+    h = window.Height;
+    if (w <= 0 || h <= 0)
+        return;
+    draw_matte_bg(gr, w, h, uiTheme);
+    const centerFlags = DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS;
+    if (fb.IsPlaying) {
+        let topText = "";
+        let bottomText = "";
+        const radioNow = is_radio();
+        if (radioNow) {
+            sync_radio_station(false);
+            const url = tfPath.Eval().trim();
+            topText = lockedStationName || tfRadioTop.Eval().trim() || url;
+            const rawTrack = tfRadioBottom.Eval().trim();
+            if (!is_raw_url(rawTrack, url) && rawTrack !== topText) {
+                bottomText = rawTrack;
+            }
+        } else {
+            topText = tfArtist.Eval();
+            bottomText = tfAlbumTitle.Eval();
+        }
+        lastState.hasData = true;
+        lastState.topText = topText;
+        lastState.bottomText = bottomText;
+        lastState.len = fb.PlaybackLength;
+        lastState.wasRadio = radioNow;
+    }
+    chapterRect = {
+        x: 0,
+        y: 0,
+        w: 0,
+        h: 0
+    };
+    if (fb.IsPlaying || lastState.hasData || currentArt || prevArt) {
+        const isStopped = !fb.IsPlaying;
+        const topColor = isStopped ? RGB(170, 170, 170) : uiTheme.text;
+        const bottomColor = isStopped ? RGB(130, 130, 130) : uiTheme.text;
+        const cw = Math.min(w, NP_SETTINGS.maxContentWidth);
+        const sx = Math.floor((w - cw) / 2);
+        const areaX = sx + 8;
+        const areaW = Math.max(0, cw - 16);
+        const barH = NP_SETTINGS.barHeight;
+        const barY = Math.round(h - NP_SETTINGS.barBottomPad - barH / 2);
+        const artX = areaX;
+        const artY = NP_SETTINGS.coverTopPad;
+        const artSize = Math.max(0, barY - NP_SETTINGS.coverBottomGap - artY);
+        const artCenterY = artY + Math.round(artSize / 2);
+        const hasVisibleArt = Boolean(artSize > 16 && (currentArt || prevArt));
+        if (hasVisibleArt) {
+            const innerPad = NP_SETTINGS.coverBorderPad;
+            const aw = Math.max(0, artSize - innerPad * 2);
+            const ah = Math.max(0, artSize - innerPad * 2);
+            const showFloatEffect = !isStopped;
+            if (prevArt && artAlpha < 255) {
+                if (NP_SETTINGS.coverGlowAutoColor && !prevArtGlowCol) {
+                    prevArtGlowCol = extract_cover_glow_color(prevArt, uiTheme.accent);
+                }
+                draw_art_with_glow(gr, prevArt, artX, artY, artSize, aw, ah, 255 - artAlpha, showFloatEffect, prevArtGlowCol);
+            }
+            if (currentArt) {
+                if (NP_SETTINGS.coverGlowAutoColor && !currentArtGlowCol) {
+                    currentArtGlowCol = extract_cover_glow_color(currentArt, uiTheme.accent);
+                }
+                draw_art_with_glow(gr, currentArt, artX, artY, artSize, aw, ah, artAlpha, showFloatEffect, currentArtGlowCol);
+            }
+        }
+        const len = fb.IsPlaying ? fb.PlaybackLength : lastState.len;
+        const pos = fb.IsPlaying ? fb.PlaybackTime : 0;
+        const rem = len > 0 ? Math.max(0, len - pos) : 0;
+        const radioMode = fb.IsPlaying ? is_radio() : lastState.wasRadio;
+        const activeChap = (!radioMode && currentChapters.length > 0)
+         ? get_chapter_at_time(pos)
+         : null;
+        const hasChapterLine = Boolean(activeChap && activeChap.title);
+        const sideReserve = hasVisibleArt ? (artSize + 14) : 0;
+        let textBlockX = areaX + sideReserve;
+        let textBlockW = areaW - sideReserve * 2;
+        if (textBlockW < 140 && hasVisibleArt) {
+            textBlockX = artX + artSize + 10;
+            textBlockW = Math.max(40, areaX + areaW - textBlockX);
+        } else {
+            textBlockW = Math.max(40, textBlockW);
+        }
+        const fontDelta = (uiTheme.fontSize || 13) - 13;
+        const topLineH = Math.max(12, NP_SETTINGS.topFontSize + fontDelta) + 6;
+        const botLineH = Math.max(10, NP_SETTINGS.bottomFontSize + fontDelta) + 6;
+        const chapLineH = Math.max(9, NP_SETTINGS.chapterFontSize + fontDelta) + 6;
+        const hasBottom = Boolean(lastState.bottomText && lastState.bottomText.trim() !== "");
+        if (hasBottom && hasChapterLine) {
+            const totalTextH = topLineH + NP_SETTINGS.textLinesGap + botLineH + NP_SETTINGS.textLinesGap + chapLineH;
+            const textStartY = Math.max(2, Math.round(artCenterY - totalTextH / 2));
+            const botY = textStartY + topLineH + NP_SETTINGS.textLinesGap;
+            const chapY = botY + botLineH + NP_SETTINGS.textLinesGap;
+            gr.GdiDrawText(lastState.topText, fontTop, topColor, textBlockX, textStartY, textBlockW, topLineH, centerFlags);
+            gr.GdiDrawText(lastState.bottomText, fontBottom, bottomColor, textBlockX, botY, textBlockW, botLineH, centerFlags);
+            const chapLabel = activeChap.title;
+            const chapCol = isStopped
+                 ? RGB(140, 140, 140)
+                 : (NP_SETTINGS.chapterUseAccentCol ? uiTheme.accent : uiTheme.text);
+            const measuredW = Math.min(textBlockW, Math.ceil(gr.CalcTextWidth(chapLabel, fontChapter)) + 16);
+            const chapHitX = textBlockX + Math.round((textBlockW - measuredW) / 2);
+            if (hoverChapter) {
+                const pillCol = ((0x26 << 24) | (uiTheme.accent & 0x00FFFFFF)) >>> 0;
+                gr.FillRoundRect(chapHitX, chapY, measuredW, chapLineH, 4, 4, pillCol);
+            }
+            gr.GdiDrawText(chapLabel, fontChapter, chapCol, textBlockX, chapY, textBlockW, chapLineH, centerFlags);
+            chapterRect = {
+                x: chapHitX,
+                y: chapY,
+                w: measuredW,
+                h: chapLineH
+            };
+        } else if (hasBottom) {
+            const totalTextH = topLineH + NP_SETTINGS.textLinesGap + botLineH;
+            const textStartY = Math.round(artCenterY - totalTextH / 2);
+            gr.GdiDrawText(lastState.topText, fontTop, topColor, textBlockX, textStartY, textBlockW, topLineH, centerFlags);
+            gr.GdiDrawText(lastState.bottomText, fontBottom, bottomColor, textBlockX, textStartY + topLineH + NP_SETTINGS.textLinesGap, textBlockW, botLineH, centerFlags);
+        } else {
+            const textStartY = Math.round(artCenterY - topLineH / 2);
+            gr.GdiDrawText(lastState.topText, fontTop, topColor, textBlockX, textStartY, textBlockW, topLineH, centerFlags);
+        }
+        let leftText = format_time(pos);
+        if (radioMode && hoverLeftTime) {
+            leftText = "Σ " + format_time(totalRadioSeconds);
+        }
+        let rightText = len > 0 ? "-" + format_time(rem) : "-0:00";
+        if (radioMode && NP_SETTINGS.showRadioTraffic) {
+            if (hoverTraffic || NP_SETTINGS.trafficDisplayMode === "total") {
+                rightText = "Σ " + format_bytes(totalRadioBytes);
+            } else if (NP_SETTINGS.trafficDisplayMode === "both") {
+                rightText = format_bytes(sessionRadioBytes) + " / " + format_bytes(totalRadioBytes);
+            } else {
+                rightText = format_bytes(sessionRadioBytes);
+            }
+        }
+        const leftTextW = Math.ceil(gr.CalcTextWidth(leftText, fontTime)) + 2;
+        const rightTextW = Math.ceil(gr.CalcTextWidth(rightText, fontTime)) + 2;
+        const gap = NP_SETTINGS.barTimeGap;
+        const barX = areaX + leftTextW + gap;
+        const barW = Math.max(0, areaW - leftTextW - rightTextW - gap * 2);
+        bar_rect = {
+            x: barX,
+            y: barY,
+            w: barW,
+            h: barH
+        };
+        leftLabelRect = {
+            x: areaX,
+            y: barY - 8,
+            w: leftTextW,
+            h: 22
+        };
+        gr.GdiDrawText(leftText, fontTime, bottomColor,
+            leftLabelRect.x, leftLabelRect.y, leftLabelRect.w, leftLabelRect.h, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+        rightLabelRect = {
+            x: barX + barW + gap,
+            y: barY - 8,
+            w: rightTextW,
+            h: 22
+        };
+        gr.GdiDrawText(rightText, fontTime, bottomColor,
+            rightLabelRect.x, rightLabelRect.y, rightLabelRect.w, rightLabelRect.h, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        const trackBgCol = uiTheme.sliderBg || RGB(55, 58, 64);
+        gr.FillRoundRect(barX, barY, barW, barH, NP_SETTINGS.barRadius, NP_SETTINGS.barRadius, trackBgCol);
+        const fillW = (fb.IsPlaying && len > 0 && barW > 0)
+         ? Math.min(barW, Math.max(0, Math.round(barW * pos / len)))
+         : 0;
+        if (fillW > 0) {
+            gr.FillRoundRect(barX, barY, fillW, barH, NP_SETTINGS.barRadius, NP_SETTINGS.barRadius, (uiTheme.sliderFill || uiTheme.accent));
+        }
+        if (NP_SETTINGS.showChapterTicks && !radioMode && len > 0 && barW > 10 && currentChapters.length > 0) {
+            const tickAlpha = Math.max(20, Math.min(255, NP_SETTINGS.chapterTickAlpha));
+            const tickOnFillCol = ((tickAlpha << 24) | (uiTheme.selText & 0x00FFFFFF)) >>> 0;
+            const tickOnBgCol = ((tickAlpha << 24) | (uiTheme.text & 0x00FFFFFF)) >>> 0;
+            for (let c = 0; c < currentChapters.length; c++) {
+                const ch = at(currentChapters, c);
+                const startSec = ch.start;
+                if (startSec <= 1.0 || startSec >= len - 1.0)
+                    continue;
+                const tx = barX + Math.round(barW * (startSec / len));
+                if (tx <= barX + 1 || tx >= barX + barW - 1)
+                    continue;
+                const isPassed = (tx <= barX + fillW);
+                gr.FillSolidRect(tx, barY - 1, 2, barH + 2, isPassed ? tickOnFillCol : tickOnBgCol);
+            }
+        }
+        if (fb.IsPlaying && len > 0 && barW > 0) {
+            const ks = NP_SETTINGS.knobSize;
+            const halfKs = Math.round(ks / 2);
+            const knobBmp = getSmoothKnob(ks, uiTheme.accent);
+            gr.DrawImage(knobBmp, barX + fillW - halfKs, barY + Math.round(barH / 2) - halfKs, ks, ks, 0, 0, knobBmp.Width, knobBmp.Height);
+            if (NP_SETTINGS.showSeekTooltip && (hoverBar || is_dragging)) {
+                const ratio = Math.max(0, Math.min(1, (hoverBarX - barX) / barW));
+                const hoverSec = len * ratio;
+                const hoverChap = (!radioMode && currentChapters.length > 0) ? get_chapter_at_time(hoverSec) : null;
+                const tipText = hoverChap
+                     ? (format_time(hoverSec) + " · " + hoverChap.title)
+                     : format_time(hoverSec);
+                const maxTipW = Math.max(80, barW);
+                const tipW = Math.min(maxTipW, Math.ceil(gr.CalcTextWidth(tipText, fontTooltip)) + 16);
+                const tipH = 20;
+                const tipX = Math.max(barX, Math.min(barX + barW - tipW, Math.round(hoverBarX - tipW / 2)));
+                const tipY = Math.max(2, barY - tipH - 7);
+                gr.SetInterpolationMode(7);
+                const tipBmp = getSmoothTooltipBg(tipW, tipH, uiTheme.accent);
+                gr.DrawImage(tipBmp, tipX, tipY, tipW, tipH, 0, 0, tipBmp.Width, tipBmp.Height);
+                gr.GdiDrawText(tipText, fontTooltip, uiTheme.selText, tipX + 6, tipY, tipW - 12, tipH, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            }
+        }
+    }
+    if (hover && NP_SETTINGS.hoverBorderAlpha > 0) {
+        gr.DrawRect(1, 1, w - 3, h - 3, 1, RGBA(255, 255, 255, NP_SETTINGS.hoverBorderAlpha));
+    }
+}
+function seek_by_x(x) {
+    if (!fb.IsPlaying || fb.PlaybackLength <= 0 || bar_rect.w <= 0)
+        return;
+    const ratio = Math.max(0, Math.min(1, (x - bar_rect.x) / bar_rect.w));
+    fb.PlaybackTime = fb.PlaybackLength * ratio;
+    window.Repaint();
+}
+function is_over_chapter_label(x, y) {
+    return (chapterRect.w > 0 &&
+        x >= chapterRect.x && x <= chapterRect.x + chapterRect.w &&
+        y >= chapterRect.y && y <= chapterRect.y + chapterRect.h);
+}
+function on_mouse_lbtn_down(x, y) {
+    if (is_over_chapter_label(x, y) && currentChapters.length > 0) {
+        open_chapters_menu();
+        return;
+    }
+    if (fb.IsPlaying && fb.PlaybackLength > 0 && is_over_seek_bar(x, y)) {
+        is_dragging = true;
+        hoverBarX = x;
+        seek_by_x(x);
+    } else {
+        fb.PlayOrPause();
+    }
+}
+function on_mouse_rbtn_up(x, y) {
+    if (utils.IsKeyPressed(VK_SHIFT))
+        return false;
+    const menu = window.CreatePopupMenu();
+    if (currentChapters.length > 0) {
+        menu.AppendMenuItem(0, 10, L("np_chapters_menu", currentChapters.length));
+        menu.AppendMenuItem(0x0001, 11, L("np_chapters_diag", lastChapterDebug));
+    } else {
+        menu.AppendMenuItem(0x0001, 10, L("np_chapters_none", lastChapterDebug || L("np_no_data")));
+    }
+    menu.AppendMenuSeparator();
+    menu.AppendMenuItem(0, 1, L("np_refresh_art"));
+    menu.AppendMenuSeparator();
+    menu.AppendMenuItem(0, 3, L("np_reset_session_traffic", format_bytes(sessionRadioBytes)));
+    menu.AppendMenuItem(0, 4, L("np_reset_total_traffic", format_bytes(totalRadioBytes)));
+    menu.AppendMenuItem(0, 5, L("np_reset_total_time", format_time(totalRadioSeconds)));
+    const idx = menu.TrackPopupMenu(x, y);
+    if (idx === 10) {
+        open_chapters_menu();
+    } else if (idx === 1) {
+        lockedStationUrl = '';
+        lockedStationName = '';
+        clear_locked_radio_art();
+        schedule_refresh_chapters(true);
+        load_cover(true);
+    } else if (idx === 3) {
+        sessionRadioBytes = 0;
+        window.Repaint();
+    } else if (idx === 4) {
+        if (confirm_reset_dialog(
+                L("np_confirm_traffic_msg", format_bytes(totalRadioBytes)),
+                L("np_confirm_traffic_title"))) {
+            sessionRadioBytes = 0;
+            totalRadioBytes = 0;
+            save_traffic();
+            window.Repaint();
+        }
+    } else if (idx === 5) {
+        if (confirm_reset_dialog(
+                L("np_confirm_time_msg", format_time(totalRadioSeconds)),
+                L("np_confirm_time_title"))) {
+            totalRadioSeconds = 0;
+            save_traffic();
+            window.Repaint();
+        }
+    }
+    return true;
+}
+function on_mouse_move(x, y) {
+    const overLeft = (x >= leftLabelRect.x && x <= leftLabelRect.x + leftLabelRect.w &&
+        y >= leftLabelRect.y && y <= leftLabelRect.y + leftLabelRect.h);
+    const overRight = (x >= rightLabelRect.x && x <= rightLabelRect.x + rightLabelRect.w &&
+        y >= rightLabelRect.y && y <= rightLabelRect.y + rightLabelRect.h);
+    const overBarNow = (fb.IsPlaying && fb.PlaybackLength > 0 && is_over_seek_bar(x, y));
+    const overChapNow = is_over_chapter_label(x, y);
+    if (!hover || overLeft !== hoverLeftTime || overRight !== hoverTraffic ||
+        overBarNow !== hoverBar || overChapNow !== hoverChapter || (overBarNow && x !== hoverBarX)) {
+        hover = true;
+        hoverLeftTime = overLeft;
+        hoverTraffic = overRight;
+        hoverBar = overBarNow;
+        hoverChapter = overChapNow;
+        hoverBarX = x;
+        window.Repaint();
+    }
+    if (is_dragging) {
+        hoverBarX = x;
+        seek_by_x(x);
+    }
+}
+function on_mouse_lbtn_up(x, y) {
+    if (is_dragging) {
+        hoverBarX = x;
+        seek_by_x(x);
+        is_dragging = false;
+        window.Repaint();
+    }
+}
+function on_mouse_leave() {
+    hover = false;
+    hoverLeftTime = false;
+    hoverTraffic = false;
+    hoverBar = false;
+    hoverChapter = false;
+    is_dragging = false;
+    window.Repaint();
+}
+function on_mouse_wheel(step) {
+    if (hoverBar || is_dragging) {
+        if (!fb.IsPlaying || fb.PlaybackLength <= 0)
+            return;
+        const isShift = utils.IsKeyPressed(VK_SHIFT);
+        const deltaSec = step * (isShift ? NP_SETTINGS.wheelSeekShiftSec : NP_SETTINGS.wheelSeekSec);
+        const target = Math.max(0, Math.min(fb.PlaybackLength - 1, fb.PlaybackTime + deltaSec));
+        fb.PlaybackTime = target;
+        window.Repaint();
+        return;
+    }
+    if (step > 0)
+        fb.VolumeUp();
+    else
+        fb.VolumeDown();
+    window.Repaint();
+}
+function on_key_down(vk) {
+    if (isModalOpenInPlaylist && (vk === VK_UP || vk === VK_DOWN || vk === VK_RETURN || vk === VK_ESCAPE || vk === VK_SPACE)) {
+        window.NotifyOthers("modal_key_down", String(vk));
+        return true;
+    }
+    if (vk === VK_SPACE) {
+        if (fb.IsPlaying)
+            fb.PlayOrPause();
+        else
+            fb.Play();
+        window.Repaint();
+        return true;
+    }
+    if (vk === VK_RETURN) {
+        const playing = plman.GetPlayingItemLocation();
+        if (fb.IsPlaying && playing.IsValid && plman.ActivePlaylist !== playing.PlaylistIndex) {
+            plman.ActivePlaylist = playing.PlaylistIndex;
+        }
+        window.NotifyOthers("scroll_to_playing", "");
+        return true;
+    }
+    return false;
+}
+function on_playback_new_track() {
+    save_traffic();
+    sessionRadioBytes = 0;
+    lastPlaybackPos = 0;
+    sync_radio_station(true);
+    schedule_refresh_chapters(true);
+    load_cover(true);
+    window.Repaint();
+}
+function on_playback_stop(reason) {
+    save_traffic();
+    lastPlaybackPos = 0;
+    stop_retry_timer();
+    if (reason !== 2) {
+        sessionRadioBytes = 0;
+        lockedStationUrl = "";
+        lockedStationName = "";
+        clear_locked_radio_art();
+        load_cover(true);
+    }
+    window.Repaint();
+}
+function on_item_focus_change() {
+    if (!fb.IsPlaying) {
+        schedule_refresh_chapters(false);
+        load_cover(false);
+    }
+}
+function on_metadb_changed() {
+    schedule_refresh_chapters(true);
+    if (!currentArt)
+        load_cover(true);
+    else
+        window.Repaint();
+}
+function on_playback_pause(state) {
+    if (state) {
+        save_traffic();
+        lastPlaybackPos = 0;
+    } else if (is_radio()) {
+        lastPlaybackPos = fb.PlaybackTime;
+    }
+    window.Repaint();
+}
+function on_playback_time() {
+    update_radio_traffic();
+    window.Repaint();
+}
+function on_playback_seek() {
+    window.Repaint();
+}
+function on_playback_dynamic_info() {
+    sync_radio_station(false);
+    window.Repaint();
+}
+function on_playback_dynamic_info_track() {
+    sync_radio_station(false);
+    if (!currentArt)
+        load_cover(false);
+    window.Repaint();
+}
+function on_focus(is_focused) {
+    if (is_focused && !currentArt) {
+        load_cover(true);
+    }
+}
+function on_playlist_switch() {
+    schedule_refresh_chapters(false);
+    window.Repaint();
+}
+function on_drag_enter(action) {
+    action.Effect = 0;
+}
+function on_drag_over(action) {
+    action.Effect = 0;
+}
+function on_size() {
+    get_panel_global_pos();
+}
+function on_notify_data(name, info) {
+    if (handle_panel_geom_notify(name, info))
+        return;
+    if (name === "ui_theme_changed") {
+        try {
+            const parsed = JSON.parse(info);
+            uiTheme = Object.assign(uiTheme, parsed);
+            if (typeof set_active_language === "function" && uiTheme.lang) {
+                set_active_language(uiTheme.lang);
+            }
+            rebuild_np_fonts();
+            reset_matte_cache();
+            if (typeof bgCache !== "undefined")
+                bgCache = null;
+            window.Repaint();
+        } catch (e) {}
+    } else if (name === "modal_closed") {
+        isModalOpenInPlaylist = false;
+    } else if (name === "open_theme_presets" || name === "open_font_settings" || name === "open_effect_settings") {
+        isModalOpenInPlaylist = true;
+    } else if (name === "podcast_mode_changed") {
+        schedule_refresh_chapters(true);
+        window.Repaint();
+    } else if (name === "request_open_podcast_chapters") {
+        let req = null;
+        try {
+            req = JSON.parse(info);
+        } catch (e) {
+            req = {
+                path: String(info || "")
+            };
+        }
+        const reqPath = req && req.path ? String(req.path) : "";
+        if (currentChapters.length > 0 && (!reqPath || normalize_fs_path(reqPath).toLowerCase() === normalize_fs_path(currentChaptersPath).toLowerCase())) {
+            isModalOpenInPlaylist = true;
+            window.NotifyOthers("open_podcast_chapters", JSON.stringify({
+                    path: currentChaptersPath,
+                    title: (req && req.title) ? req.title : (lastState.bottomText || lastState.topText || ""),
+                    plIndex: req && typeof req.plIndex === "number" ? req.plIndex : -1,
+                    rowIndex: req && typeof req.rowIndex === "number" ? req.rowIndex : -1,
+                    chapters: currentChapters
+                }));
+        } else if (reqPath) {
+            modalChapterRequest = {
+                path: reqPath,
+                title: (req && req.title) ? String(req.title) : "",
+                plIndex: req && typeof req.plIndex === "number" ? req.plIndex : -1,
+                rowIndex: req && typeof req.rowIndex === "number" ? req.rowIndex : -1
+            };
+            schedule_refresh_chapters(true);
+        }
+    }
+}
+function cleanup_stale_chapter_temp_files() {
+    const dirs = [SYS_TEMP_DIR, ROOT_DIR + "Data" + BS];
+    const seen = {};
+    const now = Date.now();
+    for (let d = 0; d < dirs.length; d++) {
+        const dir = dirs[d];
+        if (!dir)
+            continue;
+        const lowDir = dir.toLowerCase();
+        if (seen[lowDir])
+            continue;
+        seen[lowDir] = true;
+        try {
+            const files = utils.Glob(dir + "fb2k_chap*.txt");
+            if (Array.isArray(files)) {
+                const fso = new ActiveXObject("Scripting.FileSystemObject");
+                for (let i = 0; i < files.length; i++) {
+                    const f = String(files[i] || "");
+                    if (!f || !fso.FileExists(f))
+                        continue;
+                    try {
+                        const fileObj = fso.GetFile(f);
+                        const ageMs = now - new Date(fileObj.DateLastModified).getTime();
+                        if (ageMs > 15000) {
+                            fso.DeleteFile(f, true);
+                        }
+                    } catch (e) {}
+                }
+            }
+        } catch (e) {}
+    }
+}
+cleanup_stale_chapter_temp_files();
+if (fb.IsPlaying) {
+    sync_radio_station(true);
+    if (is_radio() && !fb.IsPaused)
+        lastPlaybackPos = fb.PlaybackTime;
+}
+schedule_refresh_chapters(true);
+load_cover(true);
+function on_script_unload() {
+    if (fadeTimer) {
+        window.ClearInterval(fadeTimer);
+        fadeTimer = null;
+    }
+    if (retryTimer) {
+        window.ClearInterval(retryTimer);
+        retryTimer = null;
+    }
+    if (chapterTimer) {
+        window.ClearTimeout(chapterTimer);
+        chapterTimer = null;
+    }
+    if (chapterPollTimer) {
+        window.ClearInterval(chapterPollTimer);
+        chapterPollTimer = null;
+    }
+    dispose_img_safe(currentArt);
+    dispose_img_safe(prevArt);
+    clear_locked_radio_art();
+    for (const k in knobCache) {
+        try {
+            knobCache[k].Dispose();
+        } catch (e) {}
+    }
+    for (const k in tooltipBgCache) {
+        try {
+            tooltipBgCache[k].Dispose();
+        } catch (e) {}
+    }
+    for (const k in coverBackdropCache) {
+        if (coverBackdropCache[k] && coverBackdropCache[k].bmp) {
+            try {
+                coverBackdropCache[k].bmp.Dispose();
+            } catch (e) {}
+        }
+    }
+    const npFonts = new Array(fontTop, fontBottom, fontChapter, fontTime, fontTooltip);
+    for (let i = 0; i < npFonts.length; i++) {
+        const f = at(npFonts, i);
+        if (f && typeof f.Dispose === "function") {
+            try {
+                f.Dispose();
+            } catch (e) {}
+        }
+    }
+    reset_matte_cache(true);
+}

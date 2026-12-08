@@ -1,0 +1,62 @@
+[
+  {
+    "id": "preset_dark_amber",
+    "name": "Dark Amber",
+    "theme": {
+      "bg": 4279308563,
+      "accent": 4294937600,
+      "sliderFill": 4294937600,
+      "sliderBg": 4281809472,
+      "text": 4294309365,
+      "selText": 4278190080,
+      "effect": "carbon_mesh.js",
+      "fontFamily": "Segoe UI",
+      "fontSize": 13
+    }
+  },
+  {
+    "id": "preset_cold_neon",
+    "name": "Cold Neon",
+    "theme": {
+      "bg": 4279112474,
+      "accent": 4278244095,
+      "sliderFill": 4278244095,
+      "sliderBg": 4280824898,
+      "text": 4293457144,
+      "selText": 4278190080,
+      "effect": "star_dust.js",
+      "fontFamily": "Segoe UI",
+      "fontSize": 13
+    }
+  },
+  {
+    "id": "preset_emerald_graphite",
+    "name": "Emerald Graphite",
+    "theme": {
+      "bg": 4279375380,
+      "accent": 4281257073,
+      "sliderFill": 4281257073,
+      "sliderBg": 4281219123,
+      "text": 4293981682,
+      "selText": 4278190080,
+      "effect": "digital_rain.js",
+      "fontFamily": "Segoe UI",
+      "fontSize": 13
+    }
+  },
+  {
+    "id": "preset_vintage_bordeaux",
+    "name": "Vintage Bordeaux",
+    "theme": {
+      "bg": 4279898388,
+      "accent": 4294921581,
+      "sliderFill": 4294921581,
+      "sliderBg": 4282198320,
+      "text": 4294503920,
+      "selText": 4278190080,
+      "effect": "soft_matrix.js",
+      "fontFamily": "Segoe UI",
+      "fontSize": 13
+    }
+  }
+]

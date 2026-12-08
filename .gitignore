@@ -26,6 +26,7 @@
 !/Data/effects_engine.js
 !/Data/i18n.js
 !/Data/read_chapters.vbs
+!/Data/ui_presets.json
 
 # 5. Внутри Data/Radio_Covers следим ТОЛЬКО за .gitkeep
 !/Data/Radio_Covers/

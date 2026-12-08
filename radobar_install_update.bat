@@ -56,7 +56,7 @@ function Format-Bytes([long]$bytes) {
 
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType](3072 -bor 12288)
 
-$radobarRepo = 'killadog/test01'
+$radobarRepo = 'killadog/Radobar'
 $jsPanelRepo = 'santiagorod92/foo_js_panel'
 
 $ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
@@ -69,7 +69,6 @@ $fbExe = Join-Path $targetDir 'foobar2000.exe'
 $profileDir = Join-Path $targetDir 'profile'
 $compDestDir = Join-Path $profileDir 'user-components-x64\foo_js_panel'
 $compDll = Join-Path $compDestDir 'foo_js_panel.dll'
-$fbVerFile = Join-Path $profileDir 'version.txt'
 $rbVerFile = Join-Path $targetDir 'Data\radobar_version.txt'
 $isAlreadyInstalled = Test-Path $fbExe
 
@@ -145,12 +144,7 @@ try {
     Write-Host '[2/5] Checking foobar2000 (x64)...'
     $localFbVer = $null
     if (Test-Path $fbExe) {
-        if (Test-Path $fbVerFile) {
-            $localFbVer = Parse-SemVer (Get-Content -Path $fbVerFile -Raw -ErrorAction SilentlyContinue)
-        }
-        if (-not $localFbVer) {
-            $localFbVer = Parse-SemVer (Get-Item $fbExe).VersionInfo.ProductVersion
-        }
+        $localFbVer = Parse-SemVer (Get-Item $fbExe).VersionInfo.ProductVersion
     }
 
     $winBase = [Uri]($proto + 'www.foobar2000.org/windows')
@@ -312,8 +306,19 @@ $radobarSrcDir = $foundData.Parent.FullName
 $srcData = Join-Path $radobarSrcDir 'Data'
 $dstData = Join-Path $targetDir 'Data'
 New-Item -ItemType Directory -Path $dstData -Force | Out-Null
-& robocopy $srcData $dstData /E /NFL /NDL /NJH /NJS /NC /NS /NP | Out-Null
+$excludeDataFiles = @()
+foreach ($userJson in @('ui_theme.json', 'ui_presets.json', 'radio_traffic.json', 'radio_names.json', 'playlist_last_tracks.json', 'playlist_locks.json', 'playlist_folders.json')) {
+    if (Test-Path (Join-Path $dstData $userJson)) {
+        $excludeDataFiles += $userJson
+    }
+}
+if ($excludeDataFiles.Count -gt 0) {
+    & robocopy $srcData $dstData /E /XF $excludeDataFiles /NFL /NDL /NJH /NJS /NC /NS /NP | Out-Null
+} else {
+    & robocopy $srcData $dstData /E /NFL /NDL /NJH /NJS /NC /NS /NP | Out-Null
+}
 if ($LASTEXITCODE -ge 8) { throw ('Robocopy failed while copying Data (code ' + $LASTEXITCODE + ')') }
+
 $srcProfile = Join-Path $radobarSrcDir 'profile'
 $srcJsDir = Join-Path $srcProfile 'foo_js_panel'
 $dstJsDir = Join-Path $profileDir 'foo_js_panel'

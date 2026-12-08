@@ -1,17 +1,50 @@
-# 1. ������㥬 ��᮫�⭮ ��� � ��୥ �� 㬮�砭��
+# 1. Игнорируем абсолютно всё в корне по умолчанию
 /*
 
-# 2. ����蠥� �㦭� ����� � ��� �� ᮤ�ন���
-!/Data/
-!/Data/**
+# 2. Разрешаем корневые папки и файлы
 !/img/
 !/img/**
-!/profile/
-!/profile/**
-
-# 3. ����蠥� ������� 䠩�� � ��୥
 !/.gitattributes
 !/.gitignore
 !/LICENSE
 !/README.md
-!/*.bat
+!/radobar_backup.bat
+!/radobar_install_update.bat
+
+# 3. Разрешаем папку Data, но блокируем всё её содержимое
+!/Data/
+/Data/*
+
+# 4. Разрешаем нужные папки и файлы внутри Data
+!/Data/Effects/
+!/Data/Effects/**
+!/Data/img/
+!/Data/img/**
+!/Data/Langs/
+!/Data/Langs/**
+!/Data/common.js
+!/Data/effects_engine.js
+!/Data/i18n.js
+!/Data/read_chapters.vbs
+
+# 5. Внутри Data/Radio_Covers следим ТОЛЬКО за .gitkeep
+!/Data/Radio_Covers/
+/Data/Radio_Covers/*
+!/Data/Radio_Covers/.gitkeep
+
+# 6. Разрешаем папку profile, но блокируем всё её содержимое
+!/profile/
+/profile/*
+
+# 7. Разрешаем только два нужных файла в корне profile
+!/profile/config.sqlite
+!/profile/theme.fth
+
+# 8. Разрешаем папку foo_js_panel внутри profile, блокируем лишнее и открываем 5 файлов
+!/profile/foo_js_panel/
+/profile/foo_js_panel/*
+!/profile/foo_js_panel/controls.js
+!/profile/foo_js_panel/now_playing.js
+!/profile/foo_js_panel/playlist.js
+!/profile/foo_js_panel/playlist_manager.js
+!/profile/foo_js_panel/visualizer.js

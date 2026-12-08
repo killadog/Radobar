@@ -156,65 +156,6 @@ const DEFAULT_THEME = {
     lang: "en",
 };
 
-const BUILTIN_PRESETS = [{
-        id: "preset_dark_amber",
-        name: "Dark Amber",
-        theme: {
-            bg: 0xFF111113,
-            accent: 0xFFFF8C00,
-            sliderFill: 0xFFFF8C00,
-            sliderBg: 0xFF373A40,
-            text: 0xFFF5F5F5,
-            selText: 0xFF000000,
-            effect: "carbon_mesh.js",
-            fontFamily: "Segoe UI",
-            fontSize: 13
-        }
-    }, {
-        id: "preset_cold_neon",
-        name: "Cold Neon",
-        theme: {
-            bg: 0xFF0E131A,
-            accent: 0xFF00D2FF,
-            sliderFill: 0xFF00D2FF,
-            sliderBg: 0xFF283442,
-            text: 0xFFE8F4F8,
-            selText: 0xFF000000,
-            effect: "matte_bg.js",
-            fontFamily: "Segoe UI",
-            fontSize: 13
-        }
-    }, {
-        id: "preset_emerald_graphite",
-        name: "Emerald Graphite",
-        theme: {
-            bg: 0xFF121614,
-            accent: 0xFF2ECC71,
-            sliderFill: 0xFF2ECC71,
-            sliderBg: 0xFF2E3833,
-            text: 0xFFF0F5F2,
-            selText: 0xFF000000,
-            effect: "matte_bg.js",
-            fontFamily: "Segoe UI",
-            fontSize: 13
-        }
-    }, {
-        id: "preset_vintage_bordeaux",
-        name: "Vintage Bordeaux",
-        theme: {
-            bg: 0xFF1A1114,
-            accent: 0xFFFF4D6D,
-            sliderFill: 0xFFFF4D6D,
-            sliderBg: 0xFF3D2930,
-            text: 0xFFF8EDF0,
-            selText: 0xFF000000,
-            effect: "matte_bg.js",
-            fontFamily: "Segoe UI",
-            fontSize: 13
-        }
-    }
-];
-
 function load_theme() {
     try {
         if (utils.IsFile(THEME_FILE)) {
@@ -234,18 +175,6 @@ function save_presets(list) {
     } catch (e) {}
 }
 
-function get_localized_builtin_presets() {
-    const copy = JSON.parse(JSON.stringify(BUILTIN_PRESETS));
-    if (typeof L === "function") {
-        for (let i = 0; i < copy.length; i++) {
-            if (copy[i].id) {
-                copy[i].name = L(copy[i].id);
-            }
-        }
-    }
-    return copy;
-}
-
 function load_presets() {
     try {
         if (utils.IsFile(PRESETS_FILE)) {
@@ -262,10 +191,16 @@ function load_presets() {
             }
         }
     } catch (e) {}
-    const fresh = get_localized_builtin_presets();
+    const fallbackName = (typeof L === "function") ? L("preset_dark_amber") : "Dark Amber";
+    const fresh = [{
+        id: "preset_dark_amber",
+        name: fallbackName,
+        theme: Object.assign({}, DEFAULT_THEME)
+    }];
     save_presets(fresh);
     return fresh;
 }
+
 
 function describe_color(col) {
     const r = (col >> 16) & 0xFF;

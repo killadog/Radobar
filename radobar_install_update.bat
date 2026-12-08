@@ -306,8 +306,19 @@ $radobarSrcDir = $foundData.Parent.FullName
 $srcData = Join-Path $radobarSrcDir 'Data'
 $dstData = Join-Path $targetDir 'Data'
 New-Item -ItemType Directory -Path $dstData -Force | Out-Null
-& robocopy $srcData $dstData /E /NFL /NDL /NJH /NJS /NC /NS /NP | Out-Null
+$excludeDataFiles = @()
+foreach ($userJson in @('ui_theme.json', 'ui_presets.json', 'radio_traffic.json', 'radio_names.json', 'playlist_last_tracks.json', 'playlist_locks.json', 'playlist_folders.json')) {
+    if (Test-Path (Join-Path $dstData $userJson)) {
+        $excludeDataFiles += $userJson
+    }
+}
+if ($excludeDataFiles.Count -gt 0) {
+    & robocopy $srcData $dstData /E /XF $excludeDataFiles /NFL /NDL /NJH /NJS /NC /NS /NP | Out-Null
+} else {
+    & robocopy $srcData $dstData /E /NFL /NDL /NJH /NJS /NC /NS /NP | Out-Null
+}
 if ($LASTEXITCODE -ge 8) { throw ('Robocopy failed while copying Data (code ' + $LASTEXITCODE + ')') }
+
 $srcProfile = Join-Path $radobarSrcDir 'profile'
 $srcJsDir = Join-Path $srcProfile 'foo_js_panel'
 $dstJsDir = Join-Path $profileDir 'foo_js_panel'

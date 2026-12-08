@@ -9,19 +9,11 @@
 ![JS Panel](https://img.shields.io/badge/JS%20Panel-1.13%2B-blue)
 ![123](https://img.shields.io/badge/Windows-10-blue)
 
-Features · Install · Usage · Settings · Contributing · Building
-
 </div>
 
 <p align="center">
-<img src="img/10_Radobar_preview.png2" alt="Radobar preview" width="800" alt="Логотип" />
+<img src="img/10_Radobar_preview_12.2" alt="Radobar preview" width="800" />
 </p>
-
-<div align="center">
-<img src="img/20_Radobar_preview.png2" alt="Radobar preview" width="264" alt="Логотип" />
-<img src="img/30_Radobar_preview.png2" alt="Radobar preview" width="264" alt="Логотип" />
-<img src="img/40_Radobar_preview.png2" alt="Radobar preview" width="264" alt="Логотип" />
-</div>
 
 ---
 
@@ -159,6 +151,8 @@ If you prefer a classic real-time FFT spectrum analyzer or oscilloscope, you can
 **Rad**ical **o**verhaul for foo**bar** — лёгкий набор JS-скриптов и портативная x64-сборка для foobar2000.
 
 </div>
+
+---
 
 **Radobar** — модульный интерфейс и набор скриптов для **[foobar2000](https://foobar2000.org)** (x64)**, построенный вокруг одного-единственного компонента — **[JS Panel](https://github.com/santiagorod92/foo_js_panel) (`foo_js_panel`)**. Сборка отличается единым бесшовным фоном для всех 5 панелей, гибкой системой тем и анимированных обоев, умным режимом подкастов и развёртыванием с помощью одного файла.
 

@@ -305,7 +305,7 @@ function update_animation() {
             window.Repaint();
         } else if (isBgAnimated) {
             const now = Date.now();
-            if (now - lastIdleBgRepaint >= 105) {
+            if (now - lastIdleBgRepaint >= 35) {
                 lastIdleBgRepaint = now;
                 window.Repaint();
             }

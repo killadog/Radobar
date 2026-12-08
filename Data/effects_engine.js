@@ -71,7 +71,7 @@ function update_bg_anim_timer(effectFile) {
     if (needAnim) {
         bgAnimActiveEffect = id;
         if (!bgAnimTimer && typeof window !== "undefined") {
-            const intervalMs = (role === "pl") ? 150 : 105;
+            const intervalMs = 35;
             bgAnimTimer = window.SetInterval(function () {
                 if (typeof window !== "undefined" && window.IsVisible) {
                     window.Repaint();

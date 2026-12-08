@@ -111,5 +111,11 @@ Get-ChildItem -Path $targetDir -Filter '*.bat' -File | ForEach-Object {
     Copy-Item -Path $_.FullName -Destination $backupDir -Force
 }
 
+$portMarker = Join-Path $targetDir 'portable_mode_enabled'
+if (Test-Path $portMarker) {
+    Copy-Item -Path $portMarker -Destination $backupDir -Force
+}
+
 Write-Host ''
 Write-Host ('[DONE] Backup created: ' + $backupDir) -ForegroundColor Green
+

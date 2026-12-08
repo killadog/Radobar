@@ -5,12 +5,8 @@
 
 **Rad**ical **o**verhaul for foo**bar** — a lightweight JS UI script suite and portable x64 setup for foobar2000.
 
-![Release](https://shields.io)
-
-TEST!!!!!!!!!!!!!!!!!!!!
-
 ![123](https://img.shields.io/badge/foobar2000-x64-blue)
-![JS Panel](https://img.shields.io/badge/JS%20Panel-1.13.0%2B-blue)
+![JS Panel](https://img.shields.io/badge/JS%20Panel-1.13%2B-blue)
 ![123](https://img.shields.io/badge/Windows-10-blue)
 
 Features · Install · Usage · Settings · Contributing · Building
@@ -53,7 +49,7 @@ Features · Install · Usage · Settings · Contributing · Building
 ---
 
 ### 🚀 Quick Start (Single-File Installation & Update)
-1. Download **`radobar_install_update.bat`** from the latest release (or from the `Radobar/` folder in this repository) and place it into any empty folder.
+1. Download **`radobar_install_update.bat`** from the latest release (or from this repository) and place it into any empty folder.
 2. Run **`radobar_install_update.bat`**.
    > *Note on Windows SmartScreen / Antivirus:* Because `.bat` files downloaded from the internet are unsigned, Windows SmartScreen may display a warning (*"Windows protected your PC"*). Click **More info → Run anyway**.
 3. The script will automatically:
@@ -148,17 +144,21 @@ If you prefer a classic real-time FFT spectrum analyzer or oscilloscope, you can
 ---
 
 ### 🙏 Credits & License
-* **License:** Distributed under the **MIT License**. See `LICENSE` for details.
 * **Components & Assets:**
   * [foobar2000](https://foobar2000.org) — audio player by [Peter Pawlowski](https://perkele.cc).
   * [JS Panel](https://github.com/santiagorod92/foo_js_panel) (foo_js_panel) — component by [Santiago Rodriguez](https://santirod.com).
-  * [Eole](https://github.com/Ottodix/Eole-foobar-theme) — UI control icons (Data\img\Eole\...) are borrowed from the Eole theme by [Ottodix](https://github.com/Ottodix).
+  * [Eole](https://github.com/Ottodix/Eole-foobar-theme) — UI control icons (Data\img\Eole) are borrowed from the Eole theme by [Ottodix](https://github.com/Ottodix).
 
+* **License:** Distributed under the **MIT License**. See `LICENSE` for details.
 <a name="русский"></a>
 ## Русский
+<div align="center">
+
 # Radobar
 
-> **Rad**ical **o**verhaul for foo**bar** — лёгкий набор JS-скриптов и портативная x64-сборка для foobar2000.
+**Rad**ical **o**verhaul for foo**bar** — лёгкий набор JS-скриптов и портативная x64-сборка для foobar2000.
+
+</div>
 
 **Radobar** — модульный интерфейс и набор скриптов для **[foobar2000](https://foobar2000.org)** (x64)**, построенный вокруг одного-единственного компонента — **[JS Panel](https://github.com/santiagorod92/foo_js_panel) (`foo_js_panel`)**. Сборка отличается единым бесшовным фоном для всех 5 панелей, гибкой системой тем и анимированных обоев, умным режимом подкастов и развёртыванием с помощью одного файла.
 
@@ -181,17 +181,17 @@ If you prefer a classic real-time FFT spectrum analyzer or oscilloscope, you can
 ---
 
 ### 🚀 Быстрый старт (установка и обновление одним файлом)
-1. Скачайте **`radobar_install_update.bat`** из последнего релиза (или из папки `Radobar/` в этом репозитории) и поместите его в любую пустую папку.
+1. Скачайте **`radobar_install_update.bat`** из последнего релиза (или из этого репозитория) и поместите его в любую пустую папку.
 2. Запустите **`radobar_install_update.bat`**.
    > *Примечание про Windows SmartScreen / антивирусы:* Поскольку скачанные из интернета `.bat`-файлы не имеют цифровой подписи, фильтр Windows SmartScreen может показать предупреждение (*«Система Windows защитила ваш компьютер»*). Нажмите **Подробнее → Выполнить в любом случае**.
 3. Скрипт автоматически:
-   * Проверит установленные версии **foobar2000 (x64)**, **[`foo_js_panel`](https://foobar2000.org)** и **Radobar**, пропуская компоненты, которые уже обновлены до последней версии.
+   * Проверит установленные версии **foobar2000 (x64)**, **[`foo_js_panel`]** и **Radobar**, пропуская компоненты, которые уже обновлены до последней версии.
    * Скачает и распакует недостающие или обновлённые компоненты в портативном режиме (без записей в реестр и изменения ассоциаций файлов), сохранив все ваши настройки, базы и плейлисты.
    * При первой установке предложит создать символьную ссылку (`Data\Music`) на вашу системную папку «Музыка» (по умолчанию `Y` — да).
    * Выведет итоговую сводку с временем выполнения, объёмом скачанного трафика и статусом каждого компонента.
 4. Запустите `foobar2000.exe` (или просто нажмите `Enter` в конце работы скрипта).
 
-*Совет: Повторный запуск `radobar_install_update.bat` проверит обновления foobar2000, `foo_js_panel` и Radobar, обновив только то, что устарело.*
+> *Совет*: Повторный запуск `radobar_install_update.bat` проверит обновления foobar2000, `foo_js_panel` и Radobar, обновив только то, что устарело.*
 
 ---
 
@@ -231,7 +231,7 @@ If you prefer a classic real-time FFT spectrum analyzer or oscilloscope, you can
 2. Кликните правой кнопкой мыши по панели визуализатора и выберите **Replace UI Element...**
 3. Выберите нужный элемент визуализации из списка и снова отключите режим редактирования макета (**View → Layout → Enable layout editing mode**).
 
-> *Обратите внимание:* при замене панели на сторонний UI-элемент в этой области перестанет отображаться единый бесшовный фон и цветовая схема Radobar (они заместятся фоном выбранного компонента).
+> *Обратите внимание:* при замене панели на сторонний UI-элемент в этой области перестанет отображаться единый бесшовный фон и цветовая схема Radobar (они заменятся фоном выбранного компонента).
 
 ---
 
@@ -276,8 +276,9 @@ If you prefer a classic real-time FFT spectrum analyzer or oscilloscope, you can
 ---
 
 ### 🙏 Благодарности и лицензия
-* **Лицензия:** Распространяется под лицензией **MIT**. Подробности в файле `LICENSE`.
+
 * **Компоненты и ресурсы:**
   * **[foobar2000](https://foobar2000.org)** — аудиоплеер от [Peter Pawlowski](https://perkele.cc).
   * **[JS Panel](https://github.com/santiagorod92/foo_js_panel) (`foo_js_panel`)** — компонент от [Santiago Rodriguez](https://santirod.com).
-  * **[Eole](https://github.com/Ottodix/Eole-foobar-theme)** — иконки кнопок управления (`Data\img\Eole\...`) позаимствованы из темы оформления Eole от [Ottodix](https://github.com/Ottodix).
+  * **[Eole](https://github.com/Ottodix/Eole-foobar-theme)** — иконки кнопок управления (`Data\img\Eole`) позаимствованы из темы оформления Eole от [Ottodix](https://github.com/Ottodix).
+* **Лицензия:** Распространяется под лицензией **MIT**. Подробности в файле `LICENSE`.

@@ -94,7 +94,7 @@ const SYS_TEMP_DIR = (function () {
             const p = String(tmpFolder.Path);
             return p.endsWith(BS) ? p : (p + BS);
         }
-    } catch (e) {}
+    } catch (e) { }
     return ROOT_DIR + "Data" + BS;
 })();
 
@@ -157,62 +157,62 @@ const DEFAULT_THEME = {
 };
 
 const BUILTIN_PRESETS = [{
-        id: "preset_dark_amber",
-        name: "Dark Amber",
-        theme: {
-            bg: 0xFF111113,
-            accent: 0xFFFF8C00,
-            sliderFill: 0xFFFF8C00,
-            sliderBg: 0xFF373A40,
-            text: 0xFFF5F5F5,
-            selText: 0xFF000000,
-            effect: "carbon_mesh.js",
-            fontFamily: "Segoe UI",
-            fontSize: 13
-        }
-    }, {
-        id: "preset_cold_neon",
-        name: "Cold Neon",
-        theme: {
-            bg: 0xFF0E131A,
-            accent: 0xFF00D2FF,
-            sliderFill: 0xFF00D2FF,
-            sliderBg: 0xFF283442,
-            text: 0xFFE8F4F8,
-            selText: 0xFF000000,
-            effect: "matte_bg.js",
-            fontFamily: "Segoe UI",
-            fontSize: 13
-        }
-    }, {
-        id: "preset_emerald_graphite",
-        name: "Emerald Graphite",
-        theme: {
-            bg: 0xFF121614,
-            accent: 0xFF2ECC71,
-            sliderFill: 0xFF2ECC71,
-            sliderBg: 0xFF2E3833,
-            text: 0xFFF0F5F2,
-            selText: 0xFF000000,
-            effect: "matte_bg.js",
-            fontFamily: "Segoe UI",
-            fontSize: 13
-        }
-    }, {
-        id: "preset_vintage_bordeaux",
-        name: "Vintage Bordeaux",
-        theme: {
-            bg: 0xFF1A1114,
-            accent: 0xFFFF4D6D,
-            sliderFill: 0xFFFF4D6D,
-            sliderBg: 0xFF3D2930,
-            text: 0xFFF8EDF0,
-            selText: 0xFF000000,
-            effect: "matte_bg.js",
-            fontFamily: "Segoe UI",
-            fontSize: 13
-        }
+    id: "preset_dark_amber",
+    name: "Dark Amber",
+    theme: {
+        bg: 0xFF111113,
+        accent: 0xFFFF8C00,
+        sliderFill: 0xFFFF8C00,
+        sliderBg: 0xFF373A40,
+        text: 0xFFF5F5F5,
+        selText: 0xFF000000,
+        effect: "carbon_mesh.js",
+        fontFamily: "Segoe UI",
+        fontSize: 13
     }
+}, {
+    id: "preset_cold_neon",
+    name: "Cold Neon",
+    theme: {
+        bg: 0xFF0E131A,
+        accent: 0xFF00D2FF,
+        sliderFill: 0xFF00D2FF,
+        sliderBg: 0xFF283442,
+        text: 0xFFE8F4F8,
+        selText: 0xFF000000,
+        effect: "live_fireflies.js",
+        fontFamily: "Segoe UI",
+        fontSize: 13
+    }
+}, {
+    id: "preset_emerald_graphite",
+    name: "Emerald Graphite",
+    theme: {
+        bg: 0xFF121614,
+        accent: 0xFF2ECC71,
+        sliderFill: 0xFF2ECC71,
+        sliderBg: 0xFF2E3833,
+        text: 0xFFF0F5F2,
+        selText: 0xFF000000,
+        effect: "circuit_board.js",
+        fontFamily: "Segoe UI",
+        fontSize: 13
+    }
+}, {
+    id: "preset_vintage_bordeaux",
+    name: "Vintage Bordeaux",
+    theme: {
+        bg: 0xFF1A1114,
+        accent: 0xFFFF4D6D,
+        sliderFill: 0xFFFF4D6D,
+        sliderBg: 0xFF3D2930,
+        text: 0xFFF8EDF0,
+        selText: 0xFF000000,
+        effect: "water_horizon.js",
+        fontFamily: "Segoe UI",
+        fontSize: 13
+    }
+}
 ];
 
 function load_theme() {
@@ -224,14 +224,14 @@ function load_theme() {
             }
             return Object.assign({}, DEFAULT_THEME, parsed);
         }
-    } catch (e) {}
+    } catch (e) { }
     return Object.assign({}, DEFAULT_THEME);
 }
 
 function save_presets(list) {
     try {
         utils.WriteTextFile(PRESETS_FILE, JSON.stringify(list, null, 2));
-    } catch (e) {}
+    } catch (e) { }
 }
 
 function get_localized_builtin_presets() {
@@ -261,7 +261,7 @@ function load_presets() {
                 return list;
             }
         }
-    } catch (e) {}
+    } catch (e) { }
     const fresh = get_localized_builtin_presets();
     save_presets(fresh);
     return fresh;
@@ -331,14 +331,14 @@ function normalize_effect_id(t) {
 
 function is_same_theme(t1, t2) {
     return (t1.bg >>> 0) === (t2.bg >>> 0) &&
-    (t1.accent >>> 0) === (t2.accent >>> 0) &&
-    (t1.text >>> 0) === (t2.text >>> 0) &&
-    (t1.selText >>> 0) === (t2.selText >>> 0) &&
-    ((t1.sliderFill || t1.accent) >>> 0) === ((t2.sliderFill || t2.accent) >>> 0) &&
-    ((t1.sliderBg || 0xFF373A40) >>> 0) === ((t2.sliderBg || 0xFF373A40) >>> 0) &&
-    normalize_effect_id(t1) === normalize_effect_id(t2) &&
-    (t1.fontFamily || "Segoe UI") === (t2.fontFamily || "Segoe UI") &&
-    (t1.fontSize || 13) === (t2.fontSize || 13);
+        (t1.accent >>> 0) === (t2.accent >>> 0) &&
+        (t1.text >>> 0) === (t2.text >>> 0) &&
+        (t1.selText >>> 0) === (t2.selText >>> 0) &&
+        ((t1.sliderFill || t1.accent) >>> 0) === ((t2.sliderFill || t2.accent) >>> 0) &&
+        ((t1.sliderBg || 0xFF373A40) >>> 0) === ((t2.sliderBg || 0xFF373A40) >>> 0) &&
+        normalize_effect_id(t1) === normalize_effect_id(t2) &&
+        (t1.fontFamily || "Segoe UI") === (t2.fontFamily || "Segoe UI") &&
+        (t1.fontSize || 13) === (t2.fontSize || 13);
 }
 
 // --- БЕСШОВНАЯ КООРДИНАТНАЯ СЕТКА ПАНЕЛЕЙ ---
@@ -363,12 +363,12 @@ function broadcast_my_geom(askOthers) {
     };
     try {
         window.NotifyOthers("panel_geom_sync", JSON.stringify({
-                role: role,
-                w: w,
-                h: h,
-                ask: Boolean(askOthers)
-            }));
-    } catch (e) {}
+            role: role,
+            w: w,
+            h: h,
+            ask: Boolean(askOthers)
+        }));
+    } catch (e) { }
 }
 function handle_panel_geom_notify(name, info) {
     if (name === "panel_geom_sync") {
@@ -389,7 +389,7 @@ function handle_panel_geom_notify(name, info) {
                     broadcast_my_geom(false);
                 }
             }
-        } catch (e) {}
+        } catch (e) { }
         return true;
     }
     if (name === "preload_effect") {
@@ -403,9 +403,9 @@ function handle_panel_geom_notify(name, info) {
                 tmp.ReleaseGraphics(g);
                 try {
                     tmp.Dispose();
-                } catch (e) {}
+                } catch (e) { }
             }
-        } catch (e) {}
+        } catch (e) { }
         return true;
     }
     return false;

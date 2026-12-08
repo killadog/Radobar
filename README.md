@@ -59,7 +59,7 @@ Features · Install · Usage · Settings · Contributing · Building
    * Display a summary with elapsed time, downloaded traffic volume, and the status of each component.
 4. Launch `foobar2000.exe` (or simply press `Enter` at the end of the script).
 
-*Tip: Running `radobar_install_update.bat` again at any time will check for updates to foobar2000, `foo_js_panel`, and Radobar, updating only what is outdated.*
+*Tip: Running `radobar_install_update.bat` again at any time will check for updates to foobar2000, `foo_js_panel` and Radobar, updating only what is outdated.*
 
 ---
 

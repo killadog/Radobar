@@ -69,7 +69,6 @@ $fbExe = Join-Path $targetDir 'foobar2000.exe'
 $profileDir = Join-Path $targetDir 'profile'
 $compDestDir = Join-Path $profileDir 'user-components-x64\foo_js_panel'
 $compDll = Join-Path $compDestDir 'foo_js_panel.dll'
-$fbVerFile = Join-Path $profileDir 'version.txt'
 $rbVerFile = Join-Path $targetDir 'Data\radobar_version.txt'
 $isAlreadyInstalled = Test-Path $fbExe
 
@@ -145,12 +144,7 @@ try {
     Write-Host '[2/5] Checking foobar2000 (x64)...'
     $localFbVer = $null
     if (Test-Path $fbExe) {
-        if (Test-Path $fbVerFile) {
-            $localFbVer = Parse-SemVer (Get-Content -Path $fbVerFile -Raw -ErrorAction SilentlyContinue)
-        }
-        if (-not $localFbVer) {
-            $localFbVer = Parse-SemVer (Get-Item $fbExe).VersionInfo.ProductVersion
-        }
+        $localFbVer = Parse-SemVer (Get-Item $fbExe).VersionInfo.ProductVersion
     }
 
     $winBase = [Uri]($proto + 'www.foobar2000.org/windows')

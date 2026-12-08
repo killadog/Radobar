@@ -30,7 +30,7 @@ Features · Install · Usage · Settings · Contributing · Building
 
 **Radobar** is a modular UI and script suite for **[foobar2000](https://foobar2000.org) (x64)** built around a single component — **[JS Panel](https://github.com/santiagorod92/foo_js_panel) (foo_js_panel)**. Designed with a seamless unified background across all 5 panels, customizable color schemes and live animated wallpapers, a smart podcast mode, and single-file deployment.
 
-> **Note:** No binary files (`foobar2000.exe` or `.dll`) are stored in this repository. The installer script automatically checks for updates and downloads foobar2000 (x64), `foo_js_panel` and the latest Radobar release directly from their official sources.
+> **Note:** No binary files (`foobar2000.exe` or `.dll`) are stored in this repository. The installer script automatically checks for updates and downloads foobar2000 (x64), `foo_js_panel`, the latest Radobar release, and a temporary portable copy of `7-Zip` (used strictly in `%TEMP%` to unpack installers and archives, then automatically deleted) directly from their official sources.
 
 ---
 
@@ -94,7 +94,7 @@ To display clean station logos both in the playlist and in the top panel:
 ### 📊 About the Visualizer & Replacing It with a Third-Party Component
 Currently, the `foo_js_panel` scripting API does not provide direct out-of-the-box access to the live audio stream (real-time PCM/FFT data). Therefore, **Radobar's** built-in visualizer is written in pure JS and renders using the track's pre-calculated peak and RMS envelope (`utils.GetWaveformAsync`), while using rhythmic simulation for internet radio streams. This ensures minimal CPU usage, native x64 support without extra plugins, and a unified seamless background.
 
-If you prefer a classic real-time FFT spectrum analyzer or oscilloscope, you can easily replace the bottom-left panel with any built-in or third-party foobar2000 component (such as the native *Spectrum* element or [`foo_vis_spectrum_analyzer`]([GITHUB_URL]/stuerp/foo_vis_spectrum_analyzer)):
+If you prefer a classic real-time FFT spectrum analyzer or oscilloscope, you can easily replace the bottom-left panel with any built-in or third-party foobar2000 component (such as the native *Spectrum* element or [`foo_vis_spectrum_analyzer`](https://github.com/stuerp/foo_vis_spectrum_analyzer):
 1. Open **View → Layout → Enable layout editing mode** in the player's top menu.
 2. Right-click the visualizer panel and select **Replace UI Element...**
 3. Pick your desired visualization element from the list, then turn off layout editing mode (**View → Layout → Enable layout editing mode**).
@@ -162,7 +162,7 @@ If you prefer a classic real-time FFT spectrum analyzer or oscilloscope, you can
 
 **Radobar** — модульный интерфейс и набор скриптов для **[foobar2000](https://foobar2000.org)** (x64)**, построенный вокруг одного-единственного компонента — **[JS Panel](https://github.com/santiagorod92/foo_js_panel) (`foo_js_panel`)**. Сборка отличается единым бесшовным фоном для всех 5 панелей, гибкой системой тем и анимированных обоев, умным режимом подкастов и развёртыванием с помощью одного файла.
 
-> **Примечание:** В репозитории не хранятся бинарные файлы (`foobar2000.exe` и `.dll`). Установочный скрипт сам проверяет актуальные версии и скачивает foobar2000 (x64), компонент `foo_js_panel` и последний релиз Radobar напрямую из официальных источников.
+> **Примечание:** В репозитории не хранятся бинарные файлы (`foobar2000.exe` и `.dll`). Установочный скрипт сам проверяет актуальные версии и скачивает foobar2000 (x64), компонент `foo_js_panel`, последний релиз Radobar, а также временную портативную копию `7-Zip` (используется исключительно во временной папке `%TEMP%` для распаковки установщиков и архивов, после чего автоматически удаляется) напрямую из официальных источников.
 
 ---
 

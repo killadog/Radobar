@@ -12,7 +12,7 @@
 </div>
 
 <p align="center">
-<img src="img/10_Radobar_preview_12.2" alt="Radobar preview" width="800" />
+<img src="img/Radobar_Preview_12.webp" alt="Radobar preview" width="800" />
 </p>
 
 ---

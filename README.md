@@ -51,7 +51,7 @@
    * Display a summary with elapsed time, downloaded traffic volume, and the status of each component.
 4. Launch `foobar2000.exe` (or simply press `Enter` at the end of the script).
 
-*Tip: Running `radobar_install_update.bat` again at any time will check for updates to foobar2000, `foo_js_panel` and Radobar, updating only what is outdated.*
+*Tip: Running `radobar_install_update.bat` again at any time will check for updates to foobar2000, `foo_js_panel` and Radobar, updating **only** what is outdated.*
 
 ---
 
@@ -185,7 +185,7 @@ If you prefer a classic real-time FFT spectrum analyzer or oscilloscope, you can
    * Выведет итоговую сводку с временем выполнения, объёмом скачанного трафика и статусом каждого компонента.
 4. Запустите `foobar2000.exe` (или просто нажмите `Enter` в конце работы скрипта).
 
-> *Совет*: Повторный запуск `radobar_install_update.bat` проверит обновления foobar2000, `foo_js_panel` и Radobar, обновив только то, что устарело.*
+> *Совет: Повторный запуск `radobar_install_update.bat` проверит обновления foobar2000, `foo_js_panel` и Radobar, обновив **только то**, что устарело.*
 
 ---
 

@@ -157,7 +157,7 @@ function set_vis_mode(newMode) {
     uiTheme.visMode = newMode;
     try {
         utils.WriteTextFile(THEME_FILE, JSON.stringify(uiTheme, null, 2));
-    } catch (e) {}
+    } catch (e) { }
     window.Repaint();
 }
 
@@ -295,8 +295,8 @@ let lastIdleBgRepaint = 0;
 function update_animation() {
     const isPlaying = fb.IsPlaying && !fb.IsPaused && !visPaused;
     const effInst = (typeof get_cached_effect_inst === "function" && uiTheme)
-     ? get_cached_effect_inst(uiTheme.effect, false)
-     : null;
+        ? get_cached_effect_inst(uiTheme.effect, false)
+        : null;
     const isBgAnimated = Boolean(effInst && effInst.isAnimated);
 
     if (!isPlaying) {
@@ -384,8 +384,8 @@ function draw_spectrum(gr, x, y, w, h, col) {
         const pkVal = at(peakSpec, i);
         const activeSegs = Math.round(val * segs);
         const peakSegIdx = VIS_SETTINGS.showPeakCaps
-             ? Math.min(segs - 1, Math.round(pkVal * segs) - 1)
-             : -1;
+            ? Math.min(segs - 1, Math.round(pkVal * segs) - 1)
+            : -1;
         for (let s = 0; s < segs; s++) {
             const sy = y + h - (s + 1) * segH - s * VIS_SETTINGS.specGapY;
             if (sy < y)
@@ -436,7 +436,7 @@ function draw_meter(gr, x, y, w, h, col) {
 }
 function on_paint(gr) {
     const w = window.Width,
-    h = window.Height;
+        h = window.Height;
     if (w <= 0 || h <= 0)
         return;
     draw_matte_bg(gr, w, h, uiTheme);
@@ -483,12 +483,18 @@ function on_mouse_rbtn_up(x, y) {
     }
     return true;
 }
+
 function on_notify_data(name, info) {
     if (handle_panel_geom_notify(name, info))
         return;
     if (name === "ui_theme_changed") {
         try {
-            uiTheme = Object.assign(uiTheme, JSON.parse(info));
+            const parsed = JSON.parse(info);
+            uiTheme = Object.assign(uiTheme, parsed);
+            if (parsed._forceReloadEffect && typeof invalidate_effect_cache === "function") {
+                invalidate_effect_cache(uiTheme.effect);
+                delete uiTheme._forceReloadEffect;
+            }
             if (uiTheme.visMode === "spectrum" || uiTheme.visMode === "meter" || uiTheme.visMode === "both") {
                 VIS_SETTINGS.mode = uiTheme.visMode;
             }
@@ -499,7 +505,7 @@ function on_notify_data(name, info) {
             if (typeof bgCache !== "undefined")
                 bgCache = null;
             window.Repaint();
-        } catch (e) {}
+        } catch (e) { }
     }
 }
 
@@ -554,7 +560,7 @@ function on_script_unload() {
     if (fontDb) {
         try {
             fontDb.Dispose();
-        } catch (e) {}
+        } catch (e) { }
     }
     waveData = null;
     reset_matte_cache(true);

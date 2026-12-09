@@ -59,7 +59,7 @@ function rebuild_ctrl_fonts() {
     if (fontVol) {
         try {
             fontVol.Dispose();
-        } catch (e) {}
+        } catch (e) { }
     }
     const fam = uiTheme.fontFamily || CTRL_SETTINGS.fontFamily;
     const baseSize = uiTheme.fontSize || 13;
@@ -69,7 +69,7 @@ function rebuild_ctrl_fonts() {
 function save_and_broadcast_theme() {
     try {
         utils.WriteTextFile(THEME_FILE, JSON.stringify(uiTheme, null, 2));
-    } catch (e) {}
+    } catch (e) { }
     reset_matte_cache();
     window.NotifyOthers("ui_theme_changed", JSON.stringify(uiTheme));
     window.Repaint();
@@ -108,9 +108,9 @@ function open_theme_menu(btn) {
     const menu = window.CreatePopupMenu();
     const langSubMenu = window.CreatePopupMenu();
     const langsList = (typeof scan_available_languages === "function") ? scan_available_languages() : [{
-            code: "ru",
-            name: "Русский"
-        }
+        code: "ru",
+        name: "Русский"
+    }
     ];
     const curLang = (uiTheme.lang || "ru").toLowerCase();
 
@@ -214,8 +214,8 @@ function loadImgFromDir(dir, name) {
     const key = dir + "|" + name;
     if (imgCache[key] === undefined) {
         const fullPath = dir.indexOf(":") === 1
-             ? dir + name
-             : ROOT_DIR + dir + name;
+            ? dir + name
+            : ROOT_DIR + dir + name;
         imgCache[key] = utils.IsFile(fullPath) ? gdi.Image(fullPath) : null;
     }
     return imgCache[key];
@@ -235,13 +235,13 @@ function blendColor(c1, c2, t) {
     if (t >= 0.99)
         return c2;
     const a1 = (c1 >>> 24) & 0xFF,
-    r1 = (c1 >>> 16) & 0xFF,
-    g1 = (c1 >>> 8) & 0xFF,
-    b1 = c1 & 0xFF;
+        r1 = (c1 >>> 16) & 0xFF,
+        g1 = (c1 >>> 8) & 0xFF,
+        b1 = c1 & 0xFF;
     const a2 = (c2 >>> 24) & 0xFF,
-    r2 = (c2 >>> 16) & 0xFF,
-    g2 = (c2 >>> 8) & 0xFF,
-    b2 = c2 & 0xFF;
+        r2 = (c2 >>> 16) & 0xFF,
+        g2 = (c2 >>> 8) & 0xFF,
+        b2 = c2 & 0xFF;
     const a = Math.round(a1 + (a2 - a1) * t);
     const r = Math.round(r1 + (r2 - r1) * t);
     const g = Math.round(g1 + (g2 - g1) * t);
@@ -284,11 +284,11 @@ function drawAnimatedButtonCircle(gr, x, y, size, isActive, hoverT) {
     const colActiveHoverBg = resolveBtnColor(CTRL_SETTINGS.btnActiveHoverBg);
     const colActiveHoverBorder = resolveBtnColor(CTRL_SETTINGS.btnActiveHoverBorder);
     const bgCol = isActive
-         ? blendColor(colActiveBg, colActiveHoverBg, hoverT)
-         : blendColor(colIdleBg, colHoverBg, hoverT);
+        ? blendColor(colActiveBg, colActiveHoverBg, hoverT)
+        : blendColor(colIdleBg, colHoverBg, hoverT);
     const borderCol = isActive
-         ? blendColor(colActiveBorder, colActiveHoverBorder, hoverT)
-         : blendColor(colIdleBorder, colHoverBorder, hoverT);
+        ? blendColor(colActiveBorder, colActiveHoverBorder, hoverT)
+        : blendColor(colIdleBorder, colHoverBorder, hoverT);
     const bmp = getSmoothCircle(size, bgCol, borderCol);
     gr.DrawImage(bmp, x, y, size, size, 0, 0, bmp.Width, bmp.Height);
 }
@@ -427,48 +427,57 @@ function build_layout() {
         h: barH
     };
     const mainDefs = [{
-            id: "prev",
-            img: "prev.png",
-            action: () => {
-                window.NotifyOthers("manual_track_switch", "");
-                fb.Prev();
+        id: "prev",
+        img: "prev.png",
+        action: () => {
+            window.NotifyOthers("manual_track_switch", "");
+            fb.Prev();
+        }
+    }, {
+        id: "play",
+        img: "play.png",
+        action: () => {
+            if (fb.IsPlaying && !fb.IsPaused) {
+                return;
             }
-        }, {
-            id: "play",
-            img: "play.png",
-            action: () => {
-                window.NotifyOthers("manual_track_switch", "");
-                if (fb.IsPaused) {
-                    fb.PlayOrPause();
-                    return;
-                }
-                const p = plman.ActivePlaylist;
-                const focus = p >= 0 ? plman.GetPlaylistFocusItemIndex(p) : -1;
-                if (p >= 0 && focus >= 0)
-                    plman.ExecutePlaylistDefaultAction(p, focus);
-                else if (!fb.IsPlaying)
-                    fb.Play();
+            window.NotifyOthers("manual_track_switch", "");
+            if (fb.IsPaused) {
+                fb.PlayOrPause();
+                return;
             }
-        }, {
-            id: "pause",
-            img: "pause.png",
-            action: () => {
-                if (fb.IsPlaying)
-                    fb.PlayOrPause();
-            }
-        }, {
-            id: "stop",
-            img: "stop.png",
-            action: () => fb.Stop()
-        }, {
-            id: "next",
-            img: "next.png",
-            action: () => {
-                window.NotifyOthers("manual_track_switch", "");
-                fb.Next();
+            const p = plman.ActivePlaylist;
+            const focus = p >= 0 ? plman.GetPlaylistFocusItemIndex(p) : -1;
+            if (p >= 0 && focus >= 0)
+                plman.ExecutePlaylistDefaultAction(p, focus);
+            else
+                fb.Play();
+        }
+    }, {
+        id: "pause",
+        img: "pause.png",
+        action: () => {
+            if (fb.IsPlaying)
+                fb.PlayOrPause();
+        }
+    }, {
+        id: "stop",
+        img: "stop.png",
+        action: () => {
+            if (fb.IsPlaying) {
+                window.NotifyOthers("reset_current_track_pos", "");
+                fb.Stop();
             }
         }
+    }, {
+        id: "next",
+        img: "next.png",
+        action: () => {
+            window.NotifyOthers("manual_track_switch", "");
+            fb.Next();
+        }
+    }
     ];
+
     const d2 = Math.max(CTRL_SETTINGS.mainBtnMinSize, Math.min(CTRL_SETTINGS.mainBtnMaxSize, rowH - 2));
     const gap2 = CTRL_SETTINGS.mainBtnGap;
     const totalW2 = mainDefs.length * d2 + (mainDefs.length - 1) * gap2;
@@ -496,37 +505,37 @@ function build_layout() {
     const repImg = isRepeatOne ? "repeat_track.png" : (isRepeatAll ? "repeat_all.png" : "repeat.png");
     const shufImg = isShuffle ? "shuffle.png" : "shuffle_off.png";
     const subDefs = [{
-            id: "repeat",
-            img: repImg,
-            active: isRepeatAll || isRepeatOne,
-            action: () => {
-                plman.PlaybackOrder = (ord === 0) ? 1 : (ord === 1 ? 2 : 0);
-            }
-        }, {
-            id: "shuffle",
-            img: shufImg,
-            active: isShuffle,
-            action: () => {
-                plman.PlaybackOrder = isShuffle ? 0 : 4;
-            }
-        }, {
-            id: "open",
-            img: "open.png",
-            active: false,
-            action: () => fb.RunMainMenuCommand("File/Open...")
-        }, {
-            id: "eq",
-            img: "equalizer.png",
-            active: false,
-            action: () => fb.RunMainMenuCommand("View/DSP/Equalizer")
-        }, {
-            id: "palette",
-            img: "",
-            active: false,
-            action: function () {
-                open_theme_menu(this);
-            }
+        id: "repeat",
+        img: repImg,
+        active: isRepeatAll || isRepeatOne,
+        action: () => {
+            plman.PlaybackOrder = (ord === 0) ? 1 : (ord === 1 ? 2 : 0);
         }
+    }, {
+        id: "shuffle",
+        img: shufImg,
+        active: isShuffle,
+        action: () => {
+            plman.PlaybackOrder = isShuffle ? 0 : 4;
+        }
+    }, {
+        id: "open",
+        img: "open.png",
+        active: false,
+        action: () => fb.RunMainMenuCommand("File/Open...")
+    }, {
+        id: "eq",
+        img: "equalizer.png",
+        active: false,
+        action: () => fb.RunMainMenuCommand("View/DSP/Equalizer")
+    }, {
+        id: "palette",
+        img: "",
+        active: false,
+        action: function () {
+            open_theme_menu(this);
+        }
+    }
     ];
     const gap3 = CTRL_SETTINGS.subBtnGap;
     const totalW3 = subDefs.length * d3 + (subDefs.length - 1) * gap3;
@@ -580,7 +589,7 @@ function draw_button_icon_with_hover(gr, imgName, x, y, w, h, hoverT) {
 function on_paint(gr) {
     build_layout();
     const w = window.Width,
-    h = window.Height;
+        h = window.Height;
     draw_matte_bg(gr, w, h, uiTheme);
     gr.SetInterpolationMode(7);
     const vol = fb.Volume;
@@ -610,8 +619,6 @@ function on_paint(gr) {
         if (b.id === "play" && fb.IsPlaying && !fb.IsPaused)
             isActive = true;
         if (b.id === "pause" && fb.IsPaused)
-            isActive = true;
-        if (b.id === "stop" && !fb.IsPlaying)
             isActive = true;
         drawAnimatedButtonCircle(gr, b.x, b.y, b.w, isActive, t);
         if (b.id === "palette") {
@@ -744,13 +751,18 @@ function on_notify_data(name, info) {
         try {
             const parsed = JSON.parse(info);
             uiTheme = Object.assign(uiTheme, parsed);
+            if (parsed._forceReloadEffect && typeof invalidate_effect_cache === "function") {
+                invalidate_effect_cache(uiTheme.effect);
+                delete uiTheme._forceReloadEffect;
+            }
+
             if (typeof set_active_language === "function" && uiTheme.lang) {
                 set_active_language(uiTheme.lang);
             }
             rebuild_ctrl_fonts();
             reset_matte_cache();
             window.Repaint();
-        } catch (e) {}
+        } catch (e) { }
     } else if (name === "modal_closed") {
         isModalOpenInPlaylist = false;
     } else if (name === "open_podcast_chapters") {
@@ -789,14 +801,14 @@ function on_script_unload() {
         if (imgCache[k]) {
             try {
                 imgCache[k].Dispose();
-            } catch (e) {}
+            } catch (e) { }
         }
     }
     for (const k in circleCache) {
         if (circleCache[k]) {
             try {
                 circleCache[k].Dispose();
-            } catch (e) {}
+            } catch (e) { }
         }
     }
     reset_matte_cache(true);

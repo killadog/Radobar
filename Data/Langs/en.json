@@ -11,26 +11,21 @@
     "menu_col_sel_text": "Selected item font color...",
     "menu_effects": "Background effects...",
     "menu_lang": "Interface language",
-    "menu_reset_colors": "Reset colors to default",
-
+    "menu_reset_colors": "Reset theme to default",
     "modal_presets_title": "Color Scheme Presets",
     "modal_presets_save": "+ Save as new",
     "modal_presets_overwrite": "Overwrite",
     "modal_rename_preset_prompt": "New preset name:",
     "modal_rename_preset_title": "Rename",
-
     "modal_chapters_title": "Episode Chapters ({0})",
     "modal_chapters_title_ep": "Episode Chapters ({0}) · {1}",
     "chapter_default": "Chapter {0}",
-
     "modal_font_title": "Interface Font & Size",
     "modal_font_apply": "Apply font ({0}, {1} px)",
-
     "modal_effects_title": "Background Effects",
     "modal_effects_title_ms": "Background Effects · {0} ms",
     "modal_effects_apply": "Apply effect ({0})",
     "effect_none": "None",
-
     "pl_no_playlist": "No playlist",
     "pl_empty": "Empty playlist: drop files here",
     "pl_default_name": "Default",
@@ -43,7 +38,6 @@
     "pl_ctx_sort": "Sort",
     "pl_ctx_chapters": "Episode chapters...",
     "pl_ctx_reset_pod": "Reset playback progress",
-
     "del_confirm_one": "Send file to Windows Recycle Bin and remove from playlist?\n\n{0}",
     "del_confirm_many": "Send selected files ({0}) to Windows Recycle Bin and remove from playlist?",
     "del_confirm_title": "Delete from disk (Recycle Bin)",
@@ -52,7 +46,6 @@
     "del_perm_title": "Permanent deletion",
     "del_err_msg": "Failed to delete (file is in use or write-protected):\n\n{0}",
     "del_err_title": "Deletion error",
-
     "pm_empty": "No playlists (double-click to create)",
     "pm_new_prompt": "New playlist name:",
     "pm_new_title": "New Playlist",
@@ -73,7 +66,6 @@
     "pm_folder_manual": "Enter path manually...",
     "pm_folder_prompt": "Specify music folder path (full path will be trimmed automatically):",
     "pm_folder_title": "Auto-sync playlist «{0}»",
-
     "np_chapters_menu": "Episode chapters ({0})...",
     "np_chapters_diag": "Diagnostics: {0}",
     "np_chapters_none": "No chapters found ({0})",
@@ -93,11 +85,9 @@
     "np_dbg_no_file": "File not found",
     "np_dbg_timeout": "VBS timeout",
     "np_dbg_err": "VBS error: {0}",
-
     "vis_spectrum": "Spectrum",
     "vis_meter": "Peak Meter",
     "vis_both": "Spectrum & Peak Meter",
-
     "color_black": "Black",
     "color_white": "White",
     "color_dark_gray": "Dark Gray",
@@ -116,21 +106,17 @@
     "color_blue": "Blue",
     "color_purple": "Purple",
     "color_pink": "Pink",
-
     "unit_b": "B",
     "unit_kb": "KB",
     "unit_mb": "MB",
     "unit_gb": "GB",
     "unit_days": "d",
-
     "preset_dark_amber": "Dark Amber",
     "preset_cold_neon": "Cold Neon",
     "preset_emerald_graphite": "Emerald Graphite",
     "preset_vintage_bordeaux": "Vintage Bordeaux",
-
     "pm_sync_not_found": "Folder not found:\n{0}",
     "pm_sync_title": "Playlist Sync",
-
     "vis_err_ver": "JS Panel 1.13+ required",
     "vis_err_no_wave": "No waveform data",
     "vis_err_analysis": "Analysis error"

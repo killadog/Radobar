@@ -76,35 +76,12 @@ function sdGetTile(bgCol, accentCol, seed) {
     });
 }
 
-function sdTileTexture(gr, w, h, tile) {
-    const ts = sdTileSize;
-    const pos = (typeof get_panel_global_pos === "function") ? get_panel_global_pos() : { x: 0, y: 0 };
-    const ox = ((pos.x % ts) + ts) % ts;
-    const oy = ((pos.y % ts) + ts) % ts;
-
-    for (let y = -oy; y < h; y += ts) {
-        const dstY = Math.max(0, y);
-        const srcY = dstY - y;
-        const dh = Math.min(ts - srcY, h - dstY);
-        if (dh <= 0) continue;
-
-        for (let x = -ox; x < w; x += ts) {
-            const dstX = Math.max(0, x);
-            const srcX = dstX - x;
-            const dw = Math.min(ts - srcX, w - dstX);
-            if (dw <= 0) continue;
-
-            gr.DrawImage(tile, dstX, dstY, dw, dh, srcX, srcY, dw, dh);
-        }
-    }
-}
-
 function draw_matte_bg(gr, w, h, theme) {
     if (w <= 0 || h <= 0) return;
     const bgCol = (theme && theme.bg !== undefined) ? (theme.bg >>> 0) : 0xFF111113;
     const accentCol = (theme && theme.accent !== undefined) ? (theme.accent >>> 0) : 0xFFFF8C00;
     const seed = (theme && theme.effectSeed) || 0;
-    sdTileTexture(gr, w, h, sdGetTile(bgCol, accentCol, seed));
+    draw_tiled_effect(gr, w, h, sdGetTile(bgCol, accentCol, seed));
 }
 
 function draw_matte_overlay(gr, w, h, theme) {
@@ -112,7 +89,7 @@ function draw_matte_overlay(gr, w, h, theme) {
     const bgCol = (theme && theme.bg !== undefined) ? (theme.bg >>> 0) : 0xFF111113;
     const accentCol = (theme && theme.accent !== undefined) ? (theme.accent >>> 0) : 0xFFFF8C00;
     const seed = (theme && theme.effectSeed) || 0;
-    sdTileTexture(gr, w, h, sdGetTile(bgCol, accentCol, seed));
+    draw_tiled_effect(gr, w, h, sdGetTile(bgCol, accentCol, seed));
 }
 
 function reset_matte_cache() {}

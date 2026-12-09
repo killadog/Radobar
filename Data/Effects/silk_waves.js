@@ -1,7 +1,7 @@
 // @name.ru: Шёлковые волны
 // @name.en: Silk Waves
 
-const swTileSize = 256;
+const swTileSize = 384;
 
 function swIsLightBg(bgCol) {
     const r = (bgCol >> 16) & 0xFF;
@@ -10,13 +10,74 @@ function swIsLightBg(bgCol) {
     return (0.299 * r + 0.587 * g + 0.114 * b) > 135;
 }
 
+function swDrawSilkVeil(g, ts, centerY, ampA, ampB, phaseA, phaseB, widthHalf, rgb, peakAlpha, lightMode) {
+    const segs = 24;
+    const stepX = ts / segs;
+    const twoPi = Math.PI * 2.0;
+    const steps = 4;
+
+    const topHw = new Float32Array(segs + 1);
+    const botHw = new Float32Array(segs + 1);
+    const midY = new Float32Array(segs + 1);
+
+    for (let s = 0; s <= segs; s++) {
+        const u = (s / segs) * twoPi;
+        const cy = centerY + Math.sin(u + phaseA) * ampA + Math.cos(u * 2.0 + phaseB) * ampB;
+        const pinch = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(u + phaseB * 1.3));
+        midY[s] = cy;
+        topHw[s] = widthHalf * pinch;
+        botHw[s] = widthHalf * (0.55 + 0.45 * (1.0 - pinch));
+    }
+
+    for (let l = steps; l >= 1; l--) {
+        const k = l / steps;
+        const alpha = Math.max(1, Math.round(peakAlpha * (1.0 - k * 0.65)));
+        const col = ((alpha << 24) | rgb) >>> 0;
+
+        const poly = new Array((segs + 1) * 4);
+        let pIdx = 0;
+        for (let s = 0; s <= segs; s++) {
+            poly[pIdx++] = s * stepX;
+            poly[pIdx++] = midY[s] - topHw[s] * k;
+        }
+        for (let s = segs; s >= 0; s--) {
+            poly[pIdx++] = s * stepX;
+            poly[pIdx++] = midY[s] + botHw[s] * k;
+        }
+
+        for (let oy = -ts; oy <= ts; oy += ts) {
+            const shifted = new Array(poly.length);
+            for (let idx = 0; idx < poly.length; idx += 2) {
+                shifted[idx] = poly[idx];
+                shifted[idx + 1] = poly[idx + 1] + oy;
+            }
+            g.FillPolygon(col, 0, shifted);
+        }
+    }
+
+    const edgeAlpha = Math.max(5, Math.round(peakAlpha * (lightMode ? 2.2 : 2.8)));
+    const edgeCol = ((edgeAlpha << 24) | rgb) >>> 0;
+    for (let oy = -ts; oy <= ts; oy += ts) {
+        for (let s = 0; s < segs; s++) {
+            const x1 = s * stepX;
+            const y1 = midY[s] + oy;
+            const x2 = (s + 1) * stepX;
+            const y2 = midY[s + 1] + oy;
+            if ((y1 >= -4 && y1 <= ts + 4) || (y2 >= -4 && y2 <= ts + 4)) {
+                g.DrawLine(x1, y1, x2, y2, 1.05, edgeCol);
+            }
+        }
+    }
+}
+
 function swGetTile(bgCol, accentCol, seed) {
     const lightMode = swIsLightBg(bgCol);
     const acRgb = accentCol & 0x00FFFFFF;
     const s = seed || 0;
-    const cacheName = "silk-waves-" + (lightMode ? "L-" : "D-") + acRgb + "-s" + s;
+    const cacheName = "silk-waves-v7-" + (lightMode ? "L-" : "D-") + acRgb + "-s" + s;
 
     return get_or_create_effect_tile(cacheName, swTileSize, swTileSize, function (g, ts) {
+        g.SetSmoothingMode(4);
         let st = (s >>> 0) || 555333;
         function rnd() {
             st = (Math.imul(st, 1664525) + 1013904223) >>> 0;
@@ -26,71 +87,15 @@ function swGetTile(bgCol, accentCol, seed) {
         const baseRgb = lightMode ? 0x000000 : 0xFFFFFF;
         const twoPi = Math.PI * 2.0;
 
-        const phaseA = rnd() * twoPi;
-        const phaseB = rnd() * twoPi;
-        const freqA = rnd() < 0.5 ? 1.0 : 2.0;
-        const ampA = 16 + rnd() * 14;
-        const ampB = 8 + rnd() * 10;
+        const p1 = rnd() * twoPi;
+        const p2 = rnd() * twoPi;
+        const p3 = rnd() * twoPi;
+        const shiftY = rnd() * ts;
 
-        const ribbonCount = 14;
-        const stepX = 8;
-
-        for (let r = 0; r < ribbonCount; r++) {
-            const baseY = (r / ribbonCount) * ts;
-            const isAccent = (r === 3 || r === 9 || r === 12);
-            const colRgb = isAccent ? acRgb : baseRgb;
-            const alpha = isAccent ? (lightMode ? 44 : 52) : (lightMode ? 16 : 20);
-            const col = ((alpha << 24) | colRgb) >>> 0;
-            const lw = isAccent ? 1.35 : 0.95;
-            const rShift = r * 0.38;
-
-            for (let oy = -ts; oy <= ts; oy += ts) {
-                let prevX = 0;
-                let prevY = baseY + oy +
-                    Math.sin(phaseA + rShift) * ampA +
-                    Math.cos(phaseB - rShift * 0.7) * ampB;
-
-                for (let x = stepX; x <= ts; x += stepX) {
-                    const u = (x / ts) * twoPi;
-                    const y = baseY + oy +
-                        Math.sin(u * freqA + phaseA + rShift) * ampA +
-                        Math.cos(u * 2.0 + phaseB - rShift * 0.7) * ampB;
-
-                    if ((prevY >= -4 && prevY <= ts + 4) || (y >= -4 && y <= ts + 4)) {
-                        g.DrawLine(prevX, prevY, x, y, lw, col);
-                    }
-                    prevX = x;
-                    prevY = y;
-                }
-            }
-        }
+        swDrawSilkVeil(g, ts, (ts * 0.16 + shiftY) % ts, 24, 9, p1, p2, 36, acRgb, lightMode ? 5 : 7, lightMode);
+        swDrawSilkVeil(g, ts, (ts * 0.50 + shiftY) % ts, 18, 11, p2 + 1.4, p3, 28, baseRgb, lightMode ? 4 : 5, lightMode);
+        swDrawSilkVeil(g, ts, (ts * 0.84 + shiftY) % ts, 26, 8, p3 + 2.5, p1, 32, acRgb, lightMode ? 4 : 6, lightMode);
     });
-}
-
-function swTileTexture(gr, w, h, tile) {
-    const tw = tile.Width;
-    const th = tile.Height;
-    if (tw <= 0 || th <= 0) return;
-
-    const pos = (typeof get_panel_global_pos === "function") ? get_panel_global_pos() : { x: 0, y: 0 };
-    const ox = ((pos.x % tw) + tw) % tw;
-    const oy = ((pos.y % th) + th) % th;
-
-    for (let y = -oy; y < h; y += th) {
-        const dstY = Math.max(0, y);
-        const srcY = dstY - y;
-        const dh = Math.min(th - srcY, h - dstY);
-        if (dh <= 0) continue;
-
-        for (let x = -ox; x < w; x += tw) {
-            const dstX = Math.max(0, x);
-            const srcX = dstX - x;
-            const dw = Math.min(tw - srcX, w - dstX);
-            if (dw <= 0) continue;
-
-            gr.DrawImage(tile, dstX, dstY, dw, dh, srcX, srcY, dw, dh);
-        }
-    }
 }
 
 function draw_matte_bg(gr, w, h, theme) {
@@ -99,7 +104,7 @@ function draw_matte_bg(gr, w, h, theme) {
     const accentCol = (theme && theme.accent !== undefined) ? (theme.accent >>> 0) : 0xFFFF8C00;
     const seed = (theme && theme.effectSeed) || 0;
     gr.FillSolidRect(0, 0, w, h, bgCol);
-    swTileTexture(gr, w, h, swGetTile(bgCol, accentCol, seed));
+    draw_tiled_effect(gr, w, h, swGetTile(bgCol, accentCol, seed));
 }
 
 function draw_matte_overlay(gr, w, h, theme) {
@@ -107,7 +112,7 @@ function draw_matte_overlay(gr, w, h, theme) {
     const bgCol = (theme && theme.bg !== undefined) ? (theme.bg >>> 0) : 0xFF111113;
     const accentCol = (theme && theme.accent !== undefined) ? (theme.accent >>> 0) : 0xFFFF8C00;
     const seed = (theme && theme.effectSeed) || 0;
-    swTileTexture(gr, w, h, swGetTile(bgCol, accentCol, seed));
+    draw_tiled_effect(gr, w, h, swGetTile(bgCol, accentCol, seed));
 }
 
 function reset_matte_cache() {}

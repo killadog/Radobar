@@ -172,12 +172,12 @@ function extract_cover_glow_color(img, fallbackCol) {
             }
             return ((0xFF << 24) | (r << 16) | (g << 8) | b) >>> 0;
         }
-    } catch (e) {}
+    } catch (e) { }
     finally {
         if (tiny && typeof tiny.Dispose === "function") {
             try {
                 tiny.Dispose();
-            } catch (e) {}
+            } catch (e) { }
         }
     }
     return fallbackCol;
@@ -205,7 +205,7 @@ function get_cover_backdrop_bmp(iw, ih, glowCol) {
                 if (entry && entry.bmp && typeof entry.bmp.Dispose === "function") {
                     try {
                         entry.bmp.Dispose();
-                    } catch (e) {}
+                    } catch (e) { }
                 }
                 delete coverBackdropCache[keys[k]];
             }
@@ -277,22 +277,22 @@ function rebuild_np_fonts() {
     if (fontTop && typeof fontTop.Dispose === "function") {
         try {
             fontTop.Dispose();
-        } catch (e) {}
+        } catch (e) { }
     }
     if (fontBottom && typeof fontBottom.Dispose === "function") {
         try {
             fontBottom.Dispose();
-        } catch (e) {}
+        } catch (e) { }
     }
     if (fontChapter && typeof fontChapter.Dispose === "function") {
         try {
             fontChapter.Dispose();
-        } catch (e) {}
+        } catch (e) { }
     }
     if (fontTime && typeof fontTime.Dispose === "function") {
         try {
             fontTime.Dispose();
-        } catch (e) {}
+        } catch (e) { }
     }
     fontTop = gdi.Font(fam, Math.max(12, NP_SETTINGS.topFontSize + delta), NP_SETTINGS.topFontBold);
     fontBottom = gdi.Font(fam, Math.max(10, NP_SETTINGS.bottomFontSize + delta), NP_SETTINGS.bottomFontBold);
@@ -490,11 +490,11 @@ function schedule_refresh_chapters(forceRefresh) {
                     let outText = "";
                     try {
                         outText = utils.ReadTextFile(outFile);
-                    } catch (e) {}
+                    } catch (e) { }
                     try {
                         const fso2 = new ActiveXObject("Scripting.FileSystemObject");
                         fso2.DeleteFile(outFile, true);
-                    } catch (e) {}
+                    } catch (e) { }
                     const trimmed = String(outText || "").trim();
                     let errStr = "";
                     let chapters = new Array();
@@ -509,12 +509,12 @@ function schedule_refresh_chapters(forceRefresh) {
                         if (!errStr && chapters.length > 0) {
                             isModalOpenInPlaylist = true;
                             window.NotifyOthers("open_podcast_chapters", JSON.stringify({
-                                    path: req.path,
-                                    title: req.title,
-                                    plIndex: req.plIndex,
-                                    rowIndex: req.rowIndex,
-                                    chapters: chapters
-                                }));
+                                path: req.path,
+                                title: req.title,
+                                plIndex: req.plIndex,
+                                rowIndex: req.rowIndex,
+                                chapters: chapters
+                            }));
                         }
                     } else {
                         if (errStr) {
@@ -603,15 +603,15 @@ function load_traffic() {
                     totalRadioSeconds = Math.max(0, data.totalSeconds);
             }
         }
-    } catch (e) {}
+    } catch (e) { }
 }
 function save_traffic() {
     try {
         utils.WriteTextFile(TRAFFIC_FILE, JSON.stringify({
-                totalBytes: Math.round(totalRadioBytes),
-                totalSeconds: Math.round(totalRadioSeconds)
-            }, null, 2));
-    } catch (e) {}
+            totalBytes: Math.round(totalRadioBytes),
+            totalSeconds: Math.round(totalRadioSeconds)
+        }, null, 2));
+    } catch (e) { }
 }
 function format_bytes(bytes) {
     if (bytes < 1024)
@@ -687,7 +687,7 @@ function dispose_img_safe(img) {
     if (img && img !== lockedRadioArt && typeof img.Dispose === "function") {
         try {
             img.Dispose();
-        } catch (e) {}
+        } catch (e) { }
     }
 }
 function start_cover_fade(newImg) {
@@ -704,8 +704,8 @@ function start_cover_fade(newImg) {
     prevArtGlowCol = currentArtGlowCol;
     currentArt = newImg;
     currentArtGlowCol = (newImg && NP_SETTINGS.coverGlowAutoColor)
-     ? extract_cover_glow_color(newImg, uiTheme.accent)
-     : null;
+        ? extract_cover_glow_color(newImg, uiTheme.accent)
+        : null;
     artAlpha = 0;
     fadeTimer = window.SetInterval(function () {
         artAlpha += NP_SETTINGS.fadeSpeed;
@@ -745,8 +745,8 @@ function draw_art_with_glow(gr, img, artX, artY, artSize, aw, ah, alpha, showGlo
         return;
     if (showGlowAndShadow && (NP_SETTINGS.coverGlowEnabled || NP_SETTINGS.coverShadowAlpha > 0)) {
         const activeGlowCol = (NP_SETTINGS.coverGlowAutoColor && customGlowCol)
-         ? customGlowCol
-         : uiTheme.accent;
+            ? customGlowCol
+            : uiTheme.accent;
         const bd = get_cover_backdrop_bmp(rect.w, rect.h, activeGlowCol);
         if (bd && bd.bmp) {
             gr.DrawImage(
@@ -802,7 +802,7 @@ function clear_locked_radio_art() {
         if (old !== currentArt && old !== prevArt && typeof old.Dispose === "function") {
             try {
                 old.Dispose();
-            } catch (e) {}
+            } catch (e) { }
         }
     }
 }
@@ -814,9 +814,9 @@ function find_radio_cover(handle) {
         return lockedRadioArt;
     }
     let title = (url === lockedStationUrl && lockedStationName)
-     ? lockedStationName
-     : tfRadioTop.EvalWithMetadb(handle);
-        title = title.split(BS).join('_').split('/').join('_').replace(/[:*?"<>|]/g, '_').trim();
+        ? lockedStationName
+        : tfRadioTop.EvalWithMetadb(handle);
+    title = title.split(BS).join('_').split('/').join('_').replace(/[:*?"<>|]/g, '_').trim();
     if (!title)
         return null;
     for (let i = 0; i < IMG_EXTS.length; i++) {
@@ -904,7 +904,7 @@ function on_get_album_art_done(handle, id, image) {
     } else if (image && typeof image.Dispose === "function") {
         try {
             image.Dispose();
-        } catch (e) {}
+        } catch (e) { }
     }
 }
 function sync_radio_station(isNewTrack) {
@@ -940,7 +940,7 @@ function is_over_seek_bar(x, y) {
 }
 function on_paint(gr) {
     const w = window.Width,
-    h = window.Height;
+        h = window.Height;
     if (w <= 0 || h <= 0)
         return;
     draw_matte_bg(gr, w, h, uiTheme);
@@ -1011,8 +1011,8 @@ function on_paint(gr) {
         const rem = len > 0 ? Math.max(0, len - pos) : 0;
         const radioMode = fb.IsPlaying ? is_radio() : lastState.wasRadio;
         const activeChap = (!radioMode && currentChapters.length > 0)
-         ? get_chapter_at_time(pos)
-         : null;
+            ? get_chapter_at_time(pos)
+            : null;
         const hasChapterLine = Boolean(activeChap && activeChap.title);
         const sideReserve = hasVisibleArt ? (artSize + 14) : 0;
         let textBlockX = areaX + sideReserve;
@@ -1037,8 +1037,8 @@ function on_paint(gr) {
             gr.GdiDrawText(lastState.bottomText, fontBottom, bottomColor, textBlockX, botY, textBlockW, botLineH, centerFlags);
             const chapLabel = activeChap.title;
             const chapCol = isStopped
-                 ? RGB(140, 140, 140)
-                 : (NP_SETTINGS.chapterUseAccentCol ? uiTheme.accent : uiTheme.text);
+                ? RGB(140, 140, 140)
+                : (NP_SETTINGS.chapterUseAccentCol ? uiTheme.accent : uiTheme.text);
             const measuredW = Math.min(textBlockW, Math.ceil(gr.CalcTextWidth(chapLabel, fontChapter)) + 16);
             const chapHitX = textBlockX + Math.round((textBlockW - measuredW) / 2);
             if (hoverChapter) {
@@ -1105,8 +1105,8 @@ function on_paint(gr) {
         const trackBgCol = uiTheme.sliderBg || RGB(55, 58, 64);
         gr.FillRoundRect(barX, barY, barW, barH, NP_SETTINGS.barRadius, NP_SETTINGS.barRadius, trackBgCol);
         const fillW = (fb.IsPlaying && len > 0 && barW > 0)
-         ? Math.min(barW, Math.max(0, Math.round(barW * pos / len)))
-         : 0;
+            ? Math.min(barW, Math.max(0, Math.round(barW * pos / len)))
+            : 0;
         if (fillW > 0) {
             gr.FillRoundRect(barX, barY, fillW, barH, NP_SETTINGS.barRadius, NP_SETTINGS.barRadius, (uiTheme.sliderFill || uiTheme.accent));
         }
@@ -1136,8 +1136,8 @@ function on_paint(gr) {
                 const hoverSec = len * ratio;
                 const hoverChap = (!radioMode && currentChapters.length > 0) ? get_chapter_at_time(hoverSec) : null;
                 const tipText = hoverChap
-                     ? (format_time(hoverSec) + " · " + hoverChap.title)
-                     : format_time(hoverSec);
+                    ? (format_time(hoverSec) + " · " + hoverChap.title)
+                    : format_time(hoverSec);
                 const maxTipW = Math.max(80, barW);
                 const tipW = Math.min(maxTipW, Math.ceil(gr.CalcTextWidth(tipText, fontTooltip)) + 16);
                 const tipH = 20;
@@ -1209,8 +1209,8 @@ function on_mouse_rbtn_up(x, y) {
         window.Repaint();
     } else if (idx === 4) {
         if (confirm_reset_dialog(
-                L("np_confirm_traffic_msg", format_bytes(totalRadioBytes)),
-                L("np_confirm_traffic_title"))) {
+            L("np_confirm_traffic_msg", format_bytes(totalRadioBytes)),
+            L("np_confirm_traffic_title"))) {
             sessionRadioBytes = 0;
             totalRadioBytes = 0;
             save_traffic();
@@ -1218,8 +1218,8 @@ function on_mouse_rbtn_up(x, y) {
         }
     } else if (idx === 5) {
         if (confirm_reset_dialog(
-                L("np_confirm_time_msg", format_time(totalRadioSeconds)),
-                L("np_confirm_time_title"))) {
+            L("np_confirm_time_msg", format_time(totalRadioSeconds)),
+            L("np_confirm_time_title"))) {
             totalRadioSeconds = 0;
             save_traffic();
             window.Repaint();
@@ -1392,6 +1392,10 @@ function on_notify_data(name, info) {
         try {
             const parsed = JSON.parse(info);
             uiTheme = Object.assign(uiTheme, parsed);
+            if (parsed._forceReloadEffect && typeof invalidate_effect_cache === "function") {
+                invalidate_effect_cache(uiTheme.effect);
+                delete uiTheme._forceReloadEffect;
+            }
             if (typeof set_active_language === "function" && uiTheme.lang) {
                 set_active_language(uiTheme.lang);
             }
@@ -1400,7 +1404,7 @@ function on_notify_data(name, info) {
             if (typeof bgCache !== "undefined")
                 bgCache = null;
             window.Repaint();
-        } catch (e) {}
+        } catch (e) { }
     } else if (name === "modal_closed") {
         isModalOpenInPlaylist = false;
     } else if (name === "open_theme_presets" || name === "open_font_settings" || name === "open_effect_settings") {
@@ -1421,12 +1425,12 @@ function on_notify_data(name, info) {
         if (currentChapters.length > 0 && (!reqPath || normalize_fs_path(reqPath).toLowerCase() === normalize_fs_path(currentChaptersPath).toLowerCase())) {
             isModalOpenInPlaylist = true;
             window.NotifyOthers("open_podcast_chapters", JSON.stringify({
-                    path: currentChaptersPath,
-                    title: (req && req.title) ? req.title : (lastState.bottomText || lastState.topText || ""),
-                    plIndex: req && typeof req.plIndex === "number" ? req.plIndex : -1,
-                    rowIndex: req && typeof req.rowIndex === "number" ? req.rowIndex : -1,
-                    chapters: currentChapters
-                }));
+                path: currentChaptersPath,
+                title: (req && req.title) ? req.title : (lastState.bottomText || lastState.topText || ""),
+                plIndex: req && typeof req.plIndex === "number" ? req.plIndex : -1,
+                rowIndex: req && typeof req.rowIndex === "number" ? req.rowIndex : -1,
+                chapters: currentChapters
+            }));
         } else if (reqPath) {
             modalChapterRequest = {
                 path: reqPath,
@@ -1464,10 +1468,10 @@ function cleanup_stale_chapter_temp_files() {
                         if (ageMs > 15000) {
                             fso.DeleteFile(f, true);
                         }
-                    } catch (e) {}
+                    } catch (e) { }
                 }
             }
-        } catch (e) {}
+        } catch (e) { }
     }
 }
 cleanup_stale_chapter_temp_files();
@@ -1501,18 +1505,18 @@ function on_script_unload() {
     for (const k in knobCache) {
         try {
             knobCache[k].Dispose();
-        } catch (e) {}
+        } catch (e) { }
     }
     for (const k in tooltipBgCache) {
         try {
             tooltipBgCache[k].Dispose();
-        } catch (e) {}
+        } catch (e) { }
     }
     for (const k in coverBackdropCache) {
         if (coverBackdropCache[k] && coverBackdropCache[k].bmp) {
             try {
                 coverBackdropCache[k].bmp.Dispose();
-            } catch (e) {}
+            } catch (e) { }
         }
     }
     const npFonts = new Array(fontTop, fontBottom, fontChapter, fontTime, fontTooltip);
@@ -1521,7 +1525,7 @@ function on_script_unload() {
         if (f && typeof f.Dispose === "function") {
             try {
                 f.Dispose();
-            } catch (e) {}
+            } catch (e) { }
         }
     }
     reset_matte_cache(true);

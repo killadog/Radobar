@@ -3,8 +3,7 @@
 // @animated: true
 
 const smStep = 28;
-const smPeriod = 14; // Бесшовный макро-блок 14x14 ячеек (392x392 px)
-const smBaseCache = {};
+const smPeriod = 14;
 let smCellsCache = null;
 let smLastSeed = -1;
 
@@ -30,47 +29,36 @@ function smGetCells(seed) {
     const total = smPeriod * smPeriod;
     const list = new Array(total);
     for (let i = 0; i < total; i++) {
-        // 24% ячеек периодически «дышат» (оптимально для скорости и чистоты рисунка)
-        const active = rnd() < 0.24;
         list[i] = {
-            active: active,
+            active: rnd() < 0.24,
             freq: 0.5 + rnd() * 0.85,
             phase: rnd() * Math.PI * 2,
             accent: rnd() < 0.68,
-            power: rnd() < 0.35 ? 1.7 : 2.4
+            cubic: rnd() >= 0.35
         };
     }
     smCellsCache = list;
     return list;
 }
 
-// Запекаем статичный рельеф микроплитки 8x8 (224x224 px)
 function smGetBaseTile(lightMode) {
-    const key = lightMode ? "L" : "D";
-    if (smBaseCache[key]) {
-        return smBaseCache[key];
-    }
-
     const count = 8;
     const ts = smStep * count;
-    const bmp = gdi.CreateImage(ts, ts);
-    const g = bmp.GetGraphics();
+    const cacheName = "soft-matrix-grid-" + (lightMode ? "L" : "D");
 
-    const seamCol = lightMode ? ((20 << 24) | 0x000000) >>> 0 : ((24 << 24) | 0x000000) >>> 0;
-    const hiCol = lightMode ? ((32 << 24) | 0xFFFFFF) >>> 0 : ((14 << 24) | 0xFFFFFF) >>> 0;
+    return get_or_create_effect_tile(cacheName, ts, ts, function (g) {
+        const seamCol = lightMode ? ((20 << 24) | 0x000000) >>> 0 : ((24 << 24) | 0x000000) >>> 0;
+        const hiCol = lightMode ? ((32 << 24) | 0xFFFFFF) >>> 0 : ((14 << 24) | 0xFFFFFF) >>> 0;
 
-    for (let r = 0; r < count; r++) {
-        const y = r * smStep;
-        for (let c = 0; c < count; c++) {
-            const x = c * smStep;
-            g.DrawRect(x, y, smStep - 2, smStep - 2, 1, seamCol);
-            g.DrawLine(x + 1, y + 1, x + smStep - 3, y + 1, 1, hiCol);
+        for (let r = 0; r < count; r++) {
+            const y = r * smStep;
+            for (let c = 0; c < count; c++) {
+                const x = c * smStep;
+                g.DrawRect(x, y, smStep - 2, smStep - 2, 1, seamCol);
+                g.DrawLine(x + 1, y + 1, x + smStep - 3, y + 1, 1, hiCol);
+            }
         }
-    }
-
-    bmp.ReleaseGraphics(g);
-    smBaseCache[key] = bmp;
-    return bmp;
+    });
 }
 
 function smRender(gr, w, h, theme, withBg) {
@@ -85,26 +73,9 @@ function smRender(gr, w, h, theme, withBg) {
         gr.FillSolidRect(0, 0, w, h, bgCol);
     }
 
+    draw_tiled_effect(gr, w, h, smGetBaseTile(lightMode));
+
     const pos = (typeof get_panel_global_pos === "function") ? get_panel_global_pos() : { x: 0, y: 0 };
-    const tile = smGetBaseTile(lightMode);
-    const ts = tile.Width;
-
-    const ox = ((pos.x % ts) + ts) % ts;
-    const oy = ((pos.y % ts) + ts) % ts;
-    for (let y = -oy; y < h; y += ts) {
-        const dstY = Math.max(0, y);
-        const srcY = dstY - y;
-        const dh = Math.min(ts - srcY, h - dstY);
-        if (dh <= 0) continue;
-        for (let x = -ox; x < w; x += ts) {
-            const dstX = Math.max(0, x);
-            const srcX = dstX - x;
-            const dw = Math.min(ts - srcX, w - dstX);
-            if (dw <= 0) continue;
-            gr.DrawImage(tile, dstX, dstY, dw, dh, srcX, srcY, dw, dh);
-        }
-    }
-
     const cells = smGetCells(seed);
     const t = Date.now() * 0.001;
     const step = smStep;
@@ -132,11 +103,12 @@ function smRender(gr, w, h, theme, withBg) {
             if (!cell.active) continue;
 
             const wave = 0.5 + 0.5 * Math.sin(t * cell.freq + cell.phase);
-            const k = Math.pow(wave, cell.power);
+            const w2 = wave * wave;
+            const k = cell.cubic ? (w2 * wave) : w2;
             if (k <= 0.06) continue;
 
             const peak = cell.accent ? maxAcAlpha : maxNtAlpha;
-            const alpha = Math.round(peak * k);
+            const alpha = (peak * k) | 0;
             if (alpha <= 3) continue;
 
             const lx = col * step - pos.x + 1;
@@ -158,8 +130,4 @@ function draw_matte_overlay(gr, w, h, theme) {
 
 function reset_matte_cache() {
     smCellsCache = null;
-    for (const k in smBaseCache) {
-        try { smBaseCache[k].Dispose(); } catch (e) {}
-        delete smBaseCache[k];
-    }
 }

@@ -38,8 +38,8 @@
 /profile/*
 
 # 7. Разрешаем только два нужных файла в корне profile
-!/profile/config.sqlite
-!/profile/theme.fth
+# !/profile/config.sqlite
+# !/profile/theme.fth
 
 # 8. Разрешаем папку foo_js_panel внутри profile, блокируем лишнее и открываем 5 файлов
 !/profile/foo_js_panel/
@@ -49,3 +49,4 @@
 !/profile/foo_js_panel/playlist.js
 !/profile/foo_js_panel/playlist_manager.js
 !/profile/foo_js_panel/visualizer.js
+

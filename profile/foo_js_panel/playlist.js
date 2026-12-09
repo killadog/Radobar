@@ -887,6 +887,7 @@ function draw_font_modal(gr, w, h) {
     gr.GdiDrawText(L("modal_font_apply", fontSelectedFamily, fontSelectedSize), fontPresetBold, applyTxt, m.applyRect.x, m.applyRect.y, m.applyRect.w, m.applyRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 }
 let effectModalOpen = false;
+let effectPreviewAnimTimer = null;
 let effectLastRenderMs = -1;
 let effectItemsList = [];
 let effectSelectedId = "none";
@@ -899,6 +900,27 @@ let effectUpHover = false;
 let effectDownHover = false;
 let effectPreviewBmp = null;
 let effectPreviewKey = "";
+
+function update_effect_preview_timer() {
+    let needAnim = false;
+    if (effectModalOpen && effectSelectedId && effectSelectedId !== "none") {
+        const inst = (typeof get_preview_effect_inst === "function") ? get_preview_effect_inst(effectSelectedId) : null;
+        needAnim = Boolean(inst && inst.isAnimated);
+    }
+    if (needAnim) {
+        if (!effectPreviewAnimTimer) {
+            effectPreviewAnimTimer = window.SetInterval(function () {
+                if (effectModalOpen && window.IsVisible) {
+                    window.Repaint();
+                }
+            }, 35);
+        }
+    } else if (effectPreviewAnimTimer) {
+        window.ClearInterval(effectPreviewAnimTimer);
+        effectPreviewAnimTimer = null;
+    }
+}
+
 function clear_effect_preview_bmp() {
     if (effectPreviewBmp && typeof effectPreviewBmp.Dispose === "function") {
         try {
@@ -908,8 +930,10 @@ function clear_effect_preview_bmp() {
     effectPreviewBmp = null;
     effectPreviewKey = "";
 }
+
 function close_effect_modal() {
     effectModalOpen = false;
+    update_effect_preview_timer();
     clear_effect_preview_bmp();
     clear_preview_effect_cache();
     try {
@@ -918,6 +942,7 @@ function close_effect_modal() {
     window.NotifyOthers("modal_closed", "");
     window.Repaint();
 }
+
 function get_effect_modal_layout(w, h) {
     const headerH = 34;
     const footerH = 36;
@@ -1012,7 +1037,14 @@ function draw_effect_modal(gr, w, h) {
         if (isActive) {
             gr.GdiDrawText("✓", fontPresetBold, col, m.listX + 6, ry, 18, m.rowH, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         }
-        gr.GdiDrawText(item.name, (isHover || isActive) ? fontPresetBold : fontPreset, isHover ? uiTheme.selText : uiTheme.text, m.listX + 26, ry, m.listW - 34, m.rowH, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        let fileTagW = 0;
+        if (isHover && item.id && item.id !== "none") {
+            fileTagW = Math.ceil(gr.CalcTextWidth(item.id, fontChapTime)) + 12;
+            const tagCol = ((0xBB << 24) | (uiTheme.selText & 0x00FFFFFF)) >>> 0;
+            gr.GdiDrawText(item.id, fontChapTime, tagCol, m.listX + m.listW - fileTagW - 6, ry, fileTagW, m.rowH, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+        }
+        const nameMaxW = Math.max(20, m.listW - 34 - fileTagW);
+        gr.GdiDrawText(item.name, (isHover || isActive) ? fontPresetBold : fontPreset, isHover ? uiTheme.selText : uiTheme.text, m.listX + 26, ry, nameMaxW, m.rowH, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     }
     const canUp = effectListScroll > 0;
     const canDown = effectListScroll < m.maxScroll;
@@ -1087,6 +1119,7 @@ function apply_selected_font_settings() {
     window.NotifyOthers("modal_closed", "");
     save_and_broadcast_theme();
 }
+
 function apply_selected_effect_settings() {
     const t0 = Date.now();
     if (uiTheme.effect === effectSelectedId) {
@@ -1095,8 +1128,12 @@ function apply_selected_effect_settings() {
     uiTheme.effect = effectSelectedId;
     uiTheme.effectSeed = effectPreviewSeed;
     clear_effect_preview_bmp();
+    if (typeof invalidate_effect_cache === "function") {
+        invalidate_effect_cache(effectSelectedId);
+    }
     reset_matte_cache();
-    window.NotifyOthers("ui_theme_changed", JSON.stringify(uiTheme));
+    const payload = Object.assign({}, uiTheme, { _forceReloadEffect: true });
+    window.NotifyOthers("ui_theme_changed", JSON.stringify(payload));
     window.Repaint();
     window.SetTimeout(function () {
         effectLastRenderMs = Date.now() - t0;
@@ -1104,6 +1141,7 @@ function apply_selected_effect_settings() {
             window.Repaint();
     }, 0);
 }
+
 function load_playlist_locks() {
     try {
         if (utils.IsFile(LOCKS_FILE)) {
@@ -1528,9 +1566,15 @@ function reset_podcast_progress_for_selection(p) {
     if (!is_podcast_playlist(plName))
         return;
     const list = plman.GetPlaylistItems(p);
+    const activePlayIdx = get_active_playing_index(p);
     let changed = false;
+    let resetActiveTrack = false;
+
     for (let i = 0; i < list.Count; i++) {
         if (plman.IsPlaylistItemSelected(p, i)) {
+            if (i === activePlayIdx) {
+                resetActiveTrack = true;
+            }
             const k = normalize_track_key(list[i].Path, list[i].SubSong);
             if (playlistLastTracks[plName] && playlistLastTracks[plName].positions) {
                 const keys = Object.keys(playlistLastTracks[plName].positions);
@@ -1543,11 +1587,22 @@ function reset_podcast_progress_for_selection(p) {
             }
         }
     }
+
+    if (resetActiveTrack && fb.IsPlaying) {
+        lastTimeSaveSec = -1;
+        lastKnownPlaybackTime = 0;
+        if (fb.PlaybackLength > 0) {
+            fb.PlaybackTime = 0;
+        }
+        changed = true;
+    }
+
     if (changed) {
         save_playlist_last_tracks(playlistLastTracks);
         window.Repaint();
     }
 }
+
 function send_file_to_recycle_bin(filePath) {
     if (!filePath || is_http_url(filePath))
         return;
@@ -2507,6 +2562,7 @@ function on_mouse_lbtn_down(x, y) {
                 if (idx >= 0 && idx < effectItemsList.length) {
                     effectSelectedId = effectItemsList[idx].id;
                     effectPreviewSeed = Math.floor(Math.random() * 1000000);
+                    update_effect_preview_timer();
                     const previewTheme = Object.assign({}, uiTheme, {
                         effect: effectSelectedId,
                         effectSeed: effectPreviewSeed
@@ -2533,14 +2589,20 @@ function on_mouse_lbtn_down(x, y) {
         return;
     }
     const r = row_at(y);
+    const curPl = playlist();
+    const activePlayIdx = get_active_playing_index(curPl);
+    const isAlreadyActive = (r >= 0 && fb.IsPlaying && r === activePlayIdx &&
+        plman.GetPlaylistFocusItemIndex(curPl) === r &&
+        plman.GetPlaylistSelectedItems(curPl).Count === 1);
     downAt = r >= 0 ? {
         x: x,
         y: y,
-        row: r
+        row: r,
+        wasActive: isAlreadyActive
     }
         : null;
     if (r < 0) {
-        plman.ClearPlaylistSelection(playlist());
+        plman.ClearPlaylistSelection(curPl);
         window.Repaint();
         return;
     }
@@ -2579,6 +2641,9 @@ function on_mouse_lbtn_up(x, y) {
         plman.ClearPlaylistSelection(p);
         plman.SetPlaylistSelectionSingle(p, r, true);
         anchor = r;
+        if (downAt.wasActive && downAt.row === r && !internalDrag && fb.IsPlaying) {
+            fb.PlayOrPause();
+        }
         window.Repaint();
     }
     downAt = null;
@@ -3099,6 +3164,7 @@ function on_key_down(vk) {
             const nextIdx = Math.max(0, Math.min(effectItemsList.length - 1, curIdx + delta));
             effectSelectedId = effectItemsList[nextIdx].id;
             effectPreviewSeed = Math.floor(Math.random() * 1000000);
+            update_effect_preview_timer();
             const previewTheme = Object.assign({}, uiTheme, {
                 effect: effectSelectedId,
                 effectSeed: effectPreviewSeed
@@ -3396,6 +3462,7 @@ function on_metadb_changed() {
     clear_img_cache();
     refresh();
 }
+
 function on_playback_stop(reason) {
     update_eq_timer();
     const isEndReached = (reason === 1) ||
@@ -3431,6 +3498,7 @@ function on_playback_stop(reason) {
     }
     window.Repaint();
 }
+
 function on_colours_changed() {
     window.Repaint();
 }
@@ -3517,6 +3585,7 @@ function on_notify_data(name, info) {
         effectCloseHover = false;
         effectApplyHover = false;
         effectModalOpen = true;
+        update_effect_preview_timer();
         window.Repaint();
     } else if (name === "open_podcast_chapters") {
         try {
@@ -3567,6 +3636,18 @@ function on_notify_data(name, info) {
         window.Repaint();
     } else if (name === "manual_track_switch") {
         mark_manual_track_switch();
+    } else if (name === "reset_current_track_pos") {
+        const p = playlist();
+        const plName = p >= 0 ? plman.GetPlaylistName(p) : "";
+        if (is_podcast_playlist(plName)) {
+            return;
+        }
+        ignoreNextStopSave = true;
+        lastTimeSaveSec = -1;
+        const focus = p >= 0 ? plman.GetPlaylistFocusItemIndex(p) : -1;
+        if (p >= 0 && focus >= 0) {
+            remember_track(p, focus, 0, Math.floor(lastKnownPlaybackLen), false);
+        }
     } else if (name === "playlist_locks_changed") {
         try {
             customLocks = JSON.parse(info) || {};
@@ -3650,6 +3731,10 @@ window.SetTimeout(() => {
     restore_track_on_boot();
 }, 120);
 function on_script_unload() {
+    if (effectPreviewAnimTimer) {
+        window.ClearInterval(effectPreviewAnimTimer);
+        effectPreviewAnimTimer = null;
+    }
     if (scrollTimer) {
         window.ClearInterval(scrollTimer);
         scrollTimer = null;
@@ -3693,6 +3778,17 @@ function on_script_unload() {
             prevFontActive.Dispose();
         } catch (e) { }
         prevFontActive = null;
+    }
+    const allPlFonts = [
+        font, bold, fontPreset, fontPresetBold, fontPresetTitle,
+        fontChap, fontChapBold, fontChapTime, fontChapTitle, fontRowTooltip
+    ];
+    for (let i = 0; i < allPlFonts.length; i++) {
+        if (allPlFonts[i] && typeof allPlFonts[i].Dispose === "function") {
+            try {
+                allPlFonts[i].Dispose();
+            } catch (e) { }
+        }
     }
     clear_img_cache();
     clear_bg_cache();

@@ -94,7 +94,7 @@ const SYS_TEMP_DIR = (function () {
             const p = String(tmpFolder.Path);
             return p.endsWith(BS) ? p : (p + BS);
         }
-    } catch (e) {}
+    } catch (e) { }
     return ROOT_DIR + "Data" + BS;
 })();
 
@@ -165,14 +165,14 @@ function load_theme() {
             }
             return Object.assign({}, DEFAULT_THEME, parsed);
         }
-    } catch (e) {}
+    } catch (e) { }
     return Object.assign({}, DEFAULT_THEME);
 }
 
 function save_presets(list) {
     try {
         utils.WriteTextFile(PRESETS_FILE, JSON.stringify(list, null, 2));
-    } catch (e) {}
+    } catch (e) { }
 }
 
 function load_presets() {
@@ -190,7 +190,7 @@ function load_presets() {
                 return list;
             }
         }
-    } catch (e) {}
+    } catch (e) { }
     const fallbackName = (typeof L === "function") ? L("preset_dark_amber") : "Dark Amber";
     const fresh = [{
         id: "preset_dark_amber",
@@ -266,14 +266,14 @@ function normalize_effect_id(t) {
 
 function is_same_theme(t1, t2) {
     return (t1.bg >>> 0) === (t2.bg >>> 0) &&
-    (t1.accent >>> 0) === (t2.accent >>> 0) &&
-    (t1.text >>> 0) === (t2.text >>> 0) &&
-    (t1.selText >>> 0) === (t2.selText >>> 0) &&
-    ((t1.sliderFill || t1.accent) >>> 0) === ((t2.sliderFill || t2.accent) >>> 0) &&
-    ((t1.sliderBg || 0xFF373A40) >>> 0) === ((t2.sliderBg || 0xFF373A40) >>> 0) &&
-    normalize_effect_id(t1) === normalize_effect_id(t2) &&
-    (t1.fontFamily || "Segoe UI") === (t2.fontFamily || "Segoe UI") &&
-    (t1.fontSize || 13) === (t2.fontSize || 13);
+        (t1.accent >>> 0) === (t2.accent >>> 0) &&
+        (t1.text >>> 0) === (t2.text >>> 0) &&
+        (t1.selText >>> 0) === (t2.selText >>> 0) &&
+        ((t1.sliderFill || t1.accent) >>> 0) === ((t2.sliderFill || t2.accent) >>> 0) &&
+        ((t1.sliderBg || 0xFF373A40) >>> 0) === ((t2.sliderBg || 0xFF373A40) >>> 0) &&
+        normalize_effect_id(t1) === normalize_effect_id(t2) &&
+        (t1.fontFamily || "Segoe UI") === (t2.fontFamily || "Segoe UI") &&
+        (t1.fontSize || 13) === (t2.fontSize || 13);
 }
 
 // --- БЕСШОВНАЯ КООРДИНАТНАЯ СЕТКА ПАНЕЛЕЙ ---
@@ -298,12 +298,12 @@ function broadcast_my_geom(askOthers) {
     };
     try {
         window.NotifyOthers("panel_geom_sync", JSON.stringify({
-                role: role,
-                w: w,
-                h: h,
-                ask: Boolean(askOthers)
-            }));
-    } catch (e) {}
+            role: role,
+            w: w,
+            h: h,
+            ask: Boolean(askOthers)
+        }));
+    } catch (e) { }
 }
 function handle_panel_geom_notify(name, info) {
     if (name === "panel_geom_sync") {
@@ -324,23 +324,27 @@ function handle_panel_geom_notify(name, info) {
                     broadcast_my_geom(false);
                 }
             }
-        } catch (e) {}
+        } catch (e) { }
         return true;
     }
     if (name === "preload_effect") {
         try {
             const previewTheme = JSON.parse(info);
+            if (typeof invalidate_effect_cache === "function") {
+                invalidate_effect_cache(previewTheme.effect);
+            }
             const inst = get_cached_effect_inst(previewTheme.effect);
             if (inst && inst.drawBg) {
+
                 const tmp = gdi.CreateImage(8, 8);
                 const g = tmp.GetGraphics();
                 inst.drawBg(g, 8, 8, previewTheme);
                 tmp.ReleaseGraphics(g);
                 try {
                     tmp.Dispose();
-                } catch (e) {}
+                } catch (e) { }
             }
-        } catch (e) {}
+        } catch (e) { }
         return true;
     }
     return false;

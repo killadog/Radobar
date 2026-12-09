@@ -31,7 +31,7 @@ Dim sz: sz = ((AscB(MidB(hdr, 7, 1)) And 127) * 2097152) + ((AscB(MidB(hdr, 8, 1
 
 ' Читаем весь ID3v2-блок (до 2 МБ), чтобы не обрезать CHAP после обложки APIC
 Dim readLen: readLen = sz
-If readLen > 2097152 Then readLen = 2097152
+If readLen > 10485760 Then readLen = 10485760
 If readLen < 16 Then stm.Close: sp.Close: WriteUtf8 outPath, "NONE": WScript.Quit
 
 Dim bodyBytes: sp.Read bodyBytes, readLen

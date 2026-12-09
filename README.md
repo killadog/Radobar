@@ -7,7 +7,7 @@
 
 ![123](https://img.shields.io/badge/foobar2000-x64-blue)
 ![JS Panel](https://img.shields.io/badge/JS%20Panel-1.13%2B-blue)
-![123](https://img.shields.io/badge/Windows-10-blue)
+![123](https://img.shields.io/badge/Windows-10%20%7C%2011-blue)
 
 </div>
 
@@ -86,7 +86,7 @@ To display clean station logos both in the playlist and in the top panel:
 ### 📊 About the Visualizer & Replacing It with a Third-Party Component
 Currently, the `foo_js_panel` scripting API does not provide direct out-of-the-box access to the live audio stream (real-time PCM/FFT data). Therefore, **Radobar's** built-in visualizer is written in pure JS and renders using the track's pre-calculated peak and RMS envelope (`utils.GetWaveformAsync`), while using rhythmic simulation for internet radio streams. This ensures minimal CPU usage, native x64 support without extra plugins, and a unified seamless background.
 
-If you prefer a classic real-time FFT spectrum analyzer or oscilloscope, you can easily replace the bottom-left panel with any built-in or third-party foobar2000 component (such as the native *Spectrum* element or [`foo_vis_spectrum_analyzer`](https://github.com/stuerp/foo_vis_spectrum_analyzer):
+If you prefer a classic real-time FFT spectrum analyzer or oscilloscope, you can easily replace the bottom-left panel with any built-in or third-party foobar2000 component (such as the native *Spectrum* element or [`foo_vis_spectrum_analyzer`](https://github.com/stuerp/foo_vis_spectrum_analyzer)):
 1. Open **View → Layout → Enable layout editing mode** in the player's top menu.
 2. Right-click the visualizer panel and select **Replace UI Element...**
 3. Pick your desired visualization element from the list, then turn off layout editing mode (**View → Layout → Enable layout editing mode**).
@@ -115,22 +115,22 @@ If you prefer a classic real-time FFT spectrum analyzer or oscilloscope, you can
 ```text
 ├── README.md
 ├── LICENSE
-└── Radobar\
-    ├── radobar_install_update.bat   # Automated portable installer & updater
-    ├── radobar_backup.bat           # Creates timestamped backups in \Backup
-    ├── Data\
-    │   ├── common.js                # Shared constants, themes, presets & coordinate grid
-    │   ├── effects_engine.js        # Modular background rendering engine
-    │   ├── i18n.js                  # Localization engine
-    │   ├── read_chapters.vbs        # Fast ID3v2 CHAP podcast chapter parser
-    │   ├── Effects\                 # Static & animated background effects (*.js)
-    │   ├── Langs\                   # Language dictionaries (en.json, ru.json)
-    │   ├── Radio_Covers\            # Custom cover images for radio stations
-    │   └── img\                     # UI control icons
-    └── profile\
-        ├── config.sqlite            # Base foobar2000 configuration
-        ├── theme.fth                # Default UI panel layout
-        └── foo_js_panel\            # Panel scripts (controls, now_playing, playlist, playlist_manager, visualizer)
+├── radobar_install_update.bat   # Automated portable installer & updater
+├── radobar_backup.bat           # Creates timestamped backups in \Backup
+├── Data\
+│   ├── common.js                # Shared constants, themes, presets & coordinate grid
+│   ├── effects_engine.js        # Modular background rendering engine
+│   ├── i18n.js                  # Localization engine
+│   ├── read_chapters.vbs        # Fast ID3v2 CHAP podcast chapter parser
+│   ├── ui_presets.json          # Default theme presets template
+│   ├── Effects\                 # Static & animated background effects (*.js)
+│   ├── Langs\                   # Language dictionaries (en.json, ru.json)
+│   ├── Radio_Covers\            # Custom cover images for radio stations
+│   └── img\                     # UI control icons
+└── profile\
+    ├── config.sqlite            # Base foobar2000 configuration
+    ├── theme.fth                # Default UI panel layout
+    └── foo_js_panel\            # Panel scripts (controls, now_playing, playlist, playlist_manager, visualizer)
 ```
 
 ---
@@ -179,7 +179,7 @@ If you prefer a classic real-time FFT spectrum analyzer or oscilloscope, you can
 2. Запустите **`radobar_install_update.bat`**.
    > *Примечание про Windows SmartScreen / антивирусы:* Поскольку скачанные из интернета `.bat`-файлы не имеют цифровой подписи, фильтр Windows SmartScreen может показать предупреждение (*«Система Windows защитила ваш компьютер»*). Нажмите **Подробнее → Выполнить в любом случае**.
 3. Скрипт автоматически:
-   * Проверит установленные версии **foobar2000 (x64)**, **[`foo_js_panel`]** и **Radobar**, пропуская компоненты, которые уже обновлены до последней версии.
+   * Проверит установленные версии **foobar2000 (x64)**, **foo_js_panel** и **Radobar**, пропуская компоненты, которые уже обновлены до последней версии.
    * Скачает и распакует недостающие или обновлённые компоненты в портативном режиме (без записей в реестр и изменения ассоциаций файлов), сохранив все ваши настройки, базы и плейлисты.
    * При первой установке предложит создать символьную ссылку (`Data\Music`) на вашу системную папку «Музыка» (по умолчанию `Y` — да).
    * Выведет итоговую сводку с временем выполнения, объёмом скачанного трафика и статусом каждого компонента.
@@ -249,22 +249,22 @@ If you prefer a classic real-time FFT spectrum analyzer or oscilloscope, you can
 ```text
 ├── README.md
 ├── LICENSE
-└── Radobar\
-    ├── radobar_install_update.bat   # Автоматический портативный установщик и апдейтер
-    ├── radobar_backup.bat           # Создание резервных копий с датой и временем в \Backup
-    ├── Data\
-    │   ├── common.js                # Общие константы, темы, пресеты и координатная сетка
-    │   ├── effects_engine.js        # Модульный движок фоновых эффектов
-    │   ├── i18n.js                  # Движок локализации
-    │   ├── read_chapters.vbs        # Быстрый парсер глав подкастов ID3v2 CHAP
-    │   ├── Effects\                 # Статичные и анимированные фоновые эффекты (*.js)
-    │   ├── Langs\                   # Языковые словари (en.json, ru.json)
-    │   ├── Radio_Covers\            # Пользовательские обложки для радиостанций
-    │   └── img\                     # Иконки кнопок управления
-    └── profile\
-        ├── config.sqlite            # Базовая конфигурация foobar2000
-        ├── theme.fth                # Разметка панелей Default UI
-        └── foo_js_panel\            # Скрипты 5 панелей (controls, now_playing, playlist, playlist_manager, visualizer)
+├── radobar_install_update.bat   # Автоматический портативный установщик и апдейтер
+├── radobar_backup.bat           # Создание резервных копий с датой и временем в \Backup
+├── Data\
+│   ├── common.js                # Общие константы, темы, пресеты и координатная сетка
+│   ├── effects_engine.js        # Модульный движок фоновых эффектов
+│   ├── i18n.js                  # Движок локализации
+│   ├── read_chapters.vbs        # Быстрый парсер глав подкастов ID3v2 CHAP
+│   ├── ui_presets.json          # Базовый шаблон пресетов оформления
+│   ├── Effects\                 # Статичные и анимированные фоновые эффекты (*.js)
+│   ├── Langs\                   # Языковые словари (en.json, ru.json)
+│   ├── Radio_Covers\            # Пользовательские обложки для радиостанций
+│   └── img\                     # Иконки кнопок управления
+└── profile\
+    ├── config.sqlite            # Базовая конфигурация foobar2000
+    ├── theme.fth                # Разметка панелей Default UI
+    └── foo_js_panel\            # Скрипты 5 панелей (controls, now_playing, playlist, playlist_manager, visualizer)
 ```
 
 ---

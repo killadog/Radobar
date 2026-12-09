@@ -1213,17 +1213,22 @@ function on_drag_enter(action, x, y) {
     }
     window.Repaint();
 }
+
 function on_drag_over(action, x, y) {
     const target = resolve_drop_target(y);
+    let newHover = -1;
     if (target >= 0 && is_playlist_locked(target)) {
         action.Effect = 0;
-        dragHoverRow = -1;
     } else {
         action.Effect = action.AllowedEffects !== undefined ? action.AllowedEffects : 7;
-        dragHoverRow = target;
+        newHover = target;
     }
-    window.Repaint();
+    if (dragHoverRow !== newHover) {
+        dragHoverRow = newHover;
+        window.Repaint();
+    }
 }
+
 function on_drag_leave() {
     dragHoverRow = -1;
     window.Repaint();

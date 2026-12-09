@@ -48,17 +48,17 @@ function rebuild_pm_fonts() {
     if (font) {
         try {
             font.Dispose();
-        } catch (e) {}
+        } catch (e) { }
     }
     if (bold) {
         try {
             bold.Dispose();
-        } catch (e) {}
+        } catch (e) { }
     }
     if (countFont) {
         try {
             countFont.Dispose();
-        } catch (e) {}
+        } catch (e) { }
     }
     font = gdi.Font(fam, sz, 0);
     bold = gdi.Font(fam, sz, 1);
@@ -174,14 +174,14 @@ function load_last_tracks_data() {
             if (obj && typeof obj === "object")
                 return obj;
         }
-    } catch (e) {}
+    } catch (e) { }
     return {};
 }
 
 function save_last_tracks_data(data) {
     try {
         utils.WriteTextFile(LAST_TRACKS_FILE, JSON.stringify(data, null, 2));
-    } catch (e) {}
+    } catch (e) { }
 }
 
 function is_podcast_playlist_by_name(plName, dataObj) {
@@ -270,7 +270,7 @@ function toggle_podcast_playlist(idx) {
                     fb.RunMainMenuCommand("Playback/Stop after current");
                 }
             }
-        } catch (e) {}
+        } catch (e) { }
     }
     window.NotifyOthers("podcast_mode_changed", plName);
     refresh();
@@ -284,14 +284,14 @@ function load_playlist_locks() {
             if (obj && typeof obj === "object")
                 return obj;
         }
-    } catch (e) {}
+    } catch (e) { }
     return {};
 }
 
 function save_playlist_locks(locks) {
     try {
         utils.WriteTextFile(LOCKS_FILE, JSON.stringify(locks, null, 2));
-    } catch (e) {}
+    } catch (e) { }
 }
 
 let customLocks = load_playlist_locks();
@@ -318,7 +318,7 @@ function toggle_playlist_lock(idx) {
         if (typeof plman.SetPlaylistLocked === "function") {
             plman.SetPlaylistLocked(idx, nextState);
         }
-    } catch (e) {}
+    } catch (e) { }
     save_playlist_locks(customLocks);
     window.NotifyOthers("playlist_locks_changed", JSON.stringify(customLocks));
     refresh();
@@ -365,7 +365,7 @@ function dispose_status_icons() {
         if (statusIconCache[k]) {
             try {
                 statusIconCache[k].Dispose();
-            } catch (e) {}
+            } catch (e) { }
         }
         delete statusIconCache[k];
     }
@@ -416,7 +416,7 @@ function get_status_icon_bmp(type, col, size) {
             g.DrawImage(bandBmp, 0, 0, bandBmp.Width, bandBmp.Height, 0, 0, bandBmp.Width, bandBmp.Height);
             try {
                 bandBmp.Dispose();
-            } catch (e) {}
+            } catch (e) { }
             g.FillSolidRect(bandLeft - lw * 0.5, 19 * k + shift, lw, 9 * k, col);
             g.FillSolidRect(bandRight - lw * 0.5, 19 * k + shift, lw, 9 * k, col);
             g.FillRoundRect(4 * k + shift, 22 * k + shift, 13 * k, 19 * k, 5.5 * k, 5.5 * k, col);
@@ -440,13 +440,13 @@ function load_folder_links() {
             if (obj && typeof obj === "object")
                 return obj;
         }
-    } catch (e) {}
+    } catch (e) { }
     return {};
 }
 function save_folder_links(links) {
     try {
         utils.WriteTextFile(FOLDER_LINKS_FILE, JSON.stringify(links, null, 2));
-    } catch (e) {}
+    } catch (e) { }
 }
 function to_portable_rel_folder(inputPath) {
     if (!inputPath)
@@ -517,7 +517,7 @@ function scan_audio_files_in_folder(dirPath, outList) {
             for (; !subEnum.atEnd(); subEnum.moveNext()) {
                 try {
                     walk_folder(subEnum.item());
-                } catch (subErr) {}
+                } catch (subErr) { }
             }
         }
 
@@ -534,7 +534,7 @@ function scan_audio_files_in_folder(dirPath, outList) {
                         }
                     }
                 }
-            } catch (e2) {}
+            } catch (e2) { }
         }
     }
 }
@@ -606,7 +606,7 @@ function sync_playlist_with_folder(p, relFolder) {
                 }
                 return false;
             }
-        } catch (e) {}
+        } catch (e) { }
     }
 
     const diskMap = {};
@@ -701,11 +701,11 @@ function prompt_link_folder(p, menuX, menuY) {
         let input = null;
         try {
             input = utils.InputBox(
-                    window.ID,
-                    L("pm_folder_prompt"),
-                    L("pm_folder_title", plName),
-                    currentRel,
-                    true);
+                window.ID,
+                L("pm_folder_prompt"),
+                L("pm_folder_title", plName),
+                currentRel,
+                true);
         } catch (e) {
             return;
         }
@@ -820,7 +820,7 @@ function rename_playlist(idx) {
                 window.NotifyOthers("podcast_mode_changed", trimmed);
             }
         }
-    } catch (e) {}
+    } catch (e) { }
 }
 function create_new_playlist() {
     const idx = plman.PlaylistCount;
@@ -830,12 +830,12 @@ function create_new_playlist() {
             plman.CreatePlaylist(idx, name.trim());
             plman.ActivePlaylist = idx;
         }
-    } catch (e) {}
+    } catch (e) { }
 }
 function on_paint(gr) {
     const rowH = get_pm_row_h();
     const w = window.Width,
-    h = window.Height;
+        h = window.Height;
     if (w <= 0 || h <= 0)
         return;
     draw_matte_bg(gr, w, h, uiTheme);
@@ -879,17 +879,17 @@ function on_paint(gr) {
         let leftPad = PM_SETTINGS.leftPadding;
         if (isPlaying) {
             gr.FillPolygon(textCol, 0, [
-                    12, y + Math.round(rowH / 2) - 5,
-                    20, y + Math.round(rowH / 2),
-                    12, y + Math.round(rowH / 2) + 5
-                ]);
+                12, y + Math.round(rowH / 2) - 5,
+                20, y + Math.round(rowH / 2),
+                12, y + Math.round(rowH / 2) + 5
+            ]);
             leftPad = PM_SETTINGS.playingLeftPad;
         }
         const showTotalDur = (hoverCountRow === i && !item.isRadio && item.totalSec > 0);
         const rightText = showTotalDur ? format_total_duration(item.totalSec) : String(item.count);
         const colW = showTotalDur
-             ? Math.max(baseCountColW, Math.ceil(gr.CalcTextWidth(rightText, countFont)) + 2)
-             : baseCountColW;
+            ? Math.max(baseCountColW, Math.ceil(gr.CalcTextWidth(rightText, countFont)) + 2)
+            : baseCountColW;
         const countX = w - colW - rightMargin;
         gr.GdiDrawText(rightText, countFont, curSubCol, countX, y, colW, rowH, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
         let rightLimit = countX - 8;
@@ -898,8 +898,8 @@ function on_paint(gr) {
             const iconGap = 5;
             const iconY = y + Math.round((rowH - iconBox) / 2);
             const iconCol = (isPlaying || isDragTarget)
-             ? uiTheme.selText
-             : (((0xBB << 24) | (baseTextCol & 0x00FFFFFF)) >>> 0);
+                ? uiTheme.selText
+                : (((0xBB << 24) | (baseTextCol & 0x00FFFFFF)) >>> 0);
             if (item.locked) {
                 rightLimit -= iconBox;
                 draw_status_icon(gr, "lock", rightLimit, iconY, iconCol, iconBox);
@@ -1304,6 +1304,10 @@ function on_notify_data(name, info) {
         try {
             const parsed = JSON.parse(info);
             uiTheme = Object.assign(uiTheme, parsed);
+            if (parsed._forceReloadEffect && typeof invalidate_effect_cache === "function") {
+                invalidate_effect_cache(uiTheme.effect);
+                delete uiTheme._forceReloadEffect;
+            }
             if (typeof set_active_language === "function" && uiTheme.lang) {
                 set_active_language(uiTheme.lang);
             }
@@ -1314,7 +1318,7 @@ function on_notify_data(name, info) {
             if (typeof bgCache !== "undefined")
                 bgCache = null;
             window.Repaint();
-        } catch (e) {}
+        } catch (e) { }
     } else if (name === "podcast_progress_updated") {
         refresh();
     }

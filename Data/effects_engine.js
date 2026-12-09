@@ -14,7 +14,7 @@ function put_fx_ram_cache(ramKey, bmp) {
         if (oldestKey && FX_RAM_CACHE[oldestKey]) {
             try {
                 FX_RAM_CACHE[oldestKey].Dispose();
-            } catch (e) {}
+            } catch (e) { }
             delete FX_RAM_CACHE[oldestKey];
         }
     }
@@ -27,7 +27,7 @@ function clear_shared_tile_ram_cache() {
         if (FX_RAM_CACHE[k] && typeof FX_RAM_CACHE[k].Dispose === "function") {
             try {
                 FX_RAM_CACHE[k].Dispose();
-            } catch (e) {}
+            } catch (e) { }
         }
         delete FX_RAM_CACHE[k];
     }
@@ -56,6 +56,37 @@ function get_or_create_effect_tile(cacheName, w, h, drawFn) {
 
     put_fx_ram_cache(ramKey, bmp);
     return bmp;
+}
+
+function draw_tiled_effect(gr, w, h, tile) {
+    if (!tile || w <= 0 || h <= 0)
+        return;
+    const tw = tile.Width;
+    const th = tile.Height;
+    if (tw <= 0 || th <= 0)
+        return;
+
+    const pos = (typeof get_panel_global_pos === "function") ? get_panel_global_pos() : { x: 0, y: 0 };
+    const ox = ((pos.x % tw) + tw) % tw;
+    const oy = ((pos.y % th) + th) % th;
+
+    for (let y = -oy; y < h; y += th) {
+        const dstY = Math.max(0, y);
+        const srcY = dstY - y;
+        const dh = Math.min(th - srcY, h - dstY);
+        if (dh <= 0)
+            continue;
+
+        for (let x = -ox; x < w; x += tw) {
+            const dstX = Math.max(0, x);
+            const srcX = dstX - x;
+            const dw = Math.min(tw - srcX, w - dstX);
+            if (dw <= 0)
+                continue;
+
+            gr.DrawImage(tile, dstX, dstY, dw, dh, srcX, srcY, dw, dh);
+        }
+    }
 }
 
 const effectInstancesCache = {};
@@ -104,25 +135,40 @@ function get_cached_effect_inst(effectFile, forceReload) {
             const isAnim = /\/\/\s*@animated\s*:\s*true/i.test(code.slice(0, 300));
             const NL = String.fromCharCode(10);
             const factory = new Function(
-                    "gdi", "utils", "fb", "window", "RGB", "RGBA", "get_panel_global_pos", "get_or_create_effect_tile", "PANEL_SPLIT_GAP", "panelRectsMap",
-                    NL + code + NL + "return {" +
-                    " isAnimated: " + (isAnim ? "true" : "false") + "," +
-                    " drawBg: typeof draw_matte_bg === 'function' ? draw_matte_bg : null," +
-                    " drawOverlay: typeof draw_matte_overlay === 'function' ? draw_matte_overlay : null," +
-                    " reset: typeof reset_matte_cache === 'function' ? reset_matte_cache : null" +
-                    "};");
-            const inst = factory(gdi, utils, fb, window, RGB, RGBA, get_panel_global_pos, get_or_create_effect_tile, typeof PANEL_SPLIT_GAP === "number" ? PANEL_SPLIT_GAP : 2, panelRectsMap);
+                "gdi", "utils", "fb", "window", "RGB", "RGBA", "get_panel_global_pos", "get_or_create_effect_tile", "draw_tiled_effect", "PANEL_SPLIT_GAP", "panelRectsMap",
+                NL + code + NL + "return {" +
+                " isAnimated: " + (isAnim ? "true" : "false") + "," +
+                " drawBg: typeof draw_matte_bg === 'function' ? draw_matte_bg : null," +
+                " drawOverlay: typeof draw_matte_overlay === 'function' ? draw_matte_overlay : null," +
+                " reset: typeof reset_matte_cache === 'function' ? reset_matte_cache : null" +
+                "};");
+            const inst = factory(gdi, utils, fb, window, RGB, RGBA, get_panel_global_pos, get_or_create_effect_tile, draw_tiled_effect, typeof PANEL_SPLIT_GAP === "number" ? PANEL_SPLIT_GAP : 2, panelRectsMap);
 
             effectInstancesCache[key] = inst;
             return inst;
         }
-    } catch (e) {}
+    } catch (e) { }
 
     effectInstancesCache[key] = null;
     return null;
 }
 
-function clear_preview_effect_cache() {}
+function invalidate_effect_cache(effectFile) {
+    const id = String(effectFile || "").trim().toLowerCase();
+    if (id && effectInstancesCache[id]) {
+        const inst = effectInstancesCache[id];
+        if (inst && inst.reset) {
+            try {
+                inst.reset();
+            } catch (e) { }
+        }
+        delete effectInstancesCache[id];
+    }
+    clear_shared_tile_ram_cache();
+    bgAnimActiveEffect = "";
+}
+
+function clear_preview_effect_cache() { }
 
 function get_preview_effect_inst(effectFile) {
     return get_cached_effect_inst(effectFile, true);
@@ -140,7 +186,7 @@ function reset_matte_cache(forceDisposeAll) {
             if (inst && inst.reset) {
                 try {
                     inst.reset();
-                } catch (e) {}
+                } catch (e) { }
             }
         }
         return;
@@ -188,7 +234,7 @@ function scan_available_effects() {
                     foundFiles.push(String(gFiles[i]));
             }
         }
-    } catch (e) {}
+    } catch (e) { }
     if (foundFiles.length === 0) {
         try {
             const fso = new ActiveXObject("Scripting.FileSystemObject");
@@ -202,12 +248,12 @@ function scan_available_effects() {
                     }
                 }
             }
-        } catch (e) {}
+        } catch (e) { }
     }
 
     const langCode = (typeof i18nActiveCode === "string" && i18nActiveCode)
-     ? i18nActiveCode.toLowerCase()
-     : "ru";
+        ? i18nActiveCode.toLowerCase()
+        : "ru";
 
     const effectEntries = [];
     for (let i = 0; i < foundFiles.length; i++) {
@@ -233,7 +279,7 @@ function scan_available_effects() {
                         nameMap[tagLang] = val;
                 }
             }
-        } catch (e) {}
+        } catch (e) { }
 
         let displayName = nameMap[langCode] || nameMap["en"] || nameMap["default"] || "";
 
@@ -261,8 +307,8 @@ function scan_available_effects() {
 
     const noneName = (typeof L === "function") ? L("effect_none") : "Нет";
     return [{
-            id: "none",
-            name: noneName
-        }
+        id: "none",
+        name: noneName
+    }
     ].concat(effectEntries);
 }

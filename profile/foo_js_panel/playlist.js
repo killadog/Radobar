@@ -1087,6 +1087,7 @@ function apply_selected_font_settings() {
     window.NotifyOthers("modal_closed", "");
     save_and_broadcast_theme();
 }
+
 function apply_selected_effect_settings() {
     const t0 = Date.now();
     if (uiTheme.effect === effectSelectedId) {
@@ -1095,8 +1096,12 @@ function apply_selected_effect_settings() {
     uiTheme.effect = effectSelectedId;
     uiTheme.effectSeed = effectPreviewSeed;
     clear_effect_preview_bmp();
+    if (typeof invalidate_effect_cache === "function") {
+        invalidate_effect_cache(effectSelectedId);
+    }
     reset_matte_cache();
-    window.NotifyOthers("ui_theme_changed", JSON.stringify(uiTheme));
+    const payload = Object.assign({}, uiTheme, { _forceReloadEffect: true });
+    window.NotifyOthers("ui_theme_changed", JSON.stringify(payload));
     window.Repaint();
     window.SetTimeout(function () {
         effectLastRenderMs = Date.now() - t0;
@@ -1104,6 +1109,7 @@ function apply_selected_effect_settings() {
             window.Repaint();
     }, 0);
 }
+
 function load_playlist_locks() {
     try {
         if (utils.IsFile(LOCKS_FILE)) {

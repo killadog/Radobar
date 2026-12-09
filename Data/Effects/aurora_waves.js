@@ -13,7 +13,7 @@ function _awIsLightBg(bgCol) {
 
 function _awDrawWaveBand(g, ts, baseX, amp, phase, widthHalf, rgb, peakAlpha) {
     const steps = 6;
-    const segs = 16;
+    const segs = 24;
     const stepY = ts / segs;
     const twoPi = Math.PI * 2.0;
 
@@ -47,10 +47,25 @@ function _awDrawWaveBand(g, ts, baseX, amp, phase, widthHalf, rgb, peakAlpha) {
     }
 }
 
-function _awGetTile(lightMode, accentCol) {
+function _awGetTile(lightMode, accentCol, seed) {
     const acRgb = accentCol & 0x00FFFFFF;
-    const key = (lightMode ? "L_" : "D_") + acRgb;
+    const s = (seed >>> 0) || 31907;
+    const key = (lightMode ? "L_" : "D_") + acRgb + "_s" + s;
     if (_awTileCache[key]) return _awTileCache[key];
+
+    const keys = Object.keys(_awTileCache);
+    if (keys.length >= 6) {
+        for (let k = 0; k < keys.length; k++) {
+            try { _awTileCache[keys[k]].Dispose(); } catch (e) {}
+            delete _awTileCache[keys[k]];
+        }
+    }
+
+    let st = s;
+    function rnd() {
+        st = (Math.imul(st, 1664525) + 1013904223) >>> 0;
+        return st / 4294967296;
+    }
 
     const ts = _awTileSize;
     const bmp = gdi.CreateImage(ts, ts);
@@ -68,16 +83,21 @@ function _awGetTile(lightMode, accentCol) {
     const peakMain = lightMode ? 6 : 8;
     const peakAlt = lightMode ? 5 : 7;
 
-    _awDrawWaveBand(g, ts, ts * 0.30, 38, 0.0, 46, acRgb, peakMain);
-    _awDrawWaveBand(g, ts, ts * 0.76, 34, 2.1, 42, altRgb, peakAlt);
+    const shiftX = rnd() * ts;
+    const pos1 = (ts * 0.25 + shiftX) % ts;
+    const pos2 = (ts * 0.75 + shiftX) % ts;
+    const amp = 28 + rnd() * 14;
+    const phase = rnd() * Math.PI * 2;
 
-    let seed = 31907;
+    _awDrawWaveBand(g, ts, pos1, amp, phase, 42, acRgb, peakMain);
+    _awDrawWaveBand(g, ts, pos2, amp, phase + 0.5, 38, altRgb, peakAlt);
+
     const dots = 700;
     for (let i = 0; i < dots; i++) {
-        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-        const gx = seed % ts;
-        const gy = (seed >>> 10) % ts;
-        const isLight = (seed & 0x80000000) !== 0;
+        st = (Math.imul(st, 1664525) + 1013904223) >>> 0;
+        const gx = st % ts;
+        const gy = (st >>> 10) % ts;
+        const isLight = (st & 0x80000000) !== 0;
         g.FillSolidRect(gx, gy, 1, 1, ((9 << 24) | (isLight ? 0xFFFFFF : 0x000000)) >>> 0);
     }
 
@@ -86,42 +106,21 @@ function _awGetTile(lightMode, accentCol) {
     return bmp;
 }
 
-function _awTileTexture(gr, w, h, tile) {
-    const ts = _awTileSize;
-    const pos = (typeof get_panel_global_pos === "function") ? get_panel_global_pos() : { x: 0, y: 0 };
-    const ox = ((pos.x % ts) + ts) % ts;
-    const oy = ((pos.y % ts) + ts) % ts;
-
-    for (let y = -oy; y < h; y += ts) {
-        const dstY = Math.max(0, y);
-        const srcY = dstY - y;
-        const dh = Math.min(ts - srcY, h - dstY);
-        if (dh <= 0) continue;
-
-        for (let x = -ox; x < w; x += ts) {
-            const dstX = Math.max(0, x);
-            const srcX = dstX - x;
-            const dw = Math.min(ts - srcX, w - dstX);
-            if (dw <= 0) continue;
-
-            gr.DrawImage(tile, dstX, dstY, dw, dh, srcX, srcY, dw, dh);
-        }
-    }
-}
-
 function draw_matte_bg(gr, w, h, theme) {
     if (w <= 0 || h <= 0) return;
     const bgCol = (theme && theme.bg !== undefined) ? (theme.bg >>> 0) : 0xFF111113;
     const accentCol = (theme && theme.accent !== undefined) ? (theme.accent >>> 0) : 0xFFFF8C00;
+    const seed = (theme && theme.effectSeed) || 0;
     gr.FillSolidRect(0, 0, w, h, bgCol);
-    _awTileTexture(gr, w, h, _awGetTile(_awIsLightBg(bgCol), accentCol));
+    draw_tiled_effect(gr, w, h, _awGetTile(_awIsLightBg(bgCol), accentCol, seed));
 }
 
 function draw_matte_overlay(gr, w, h, theme) {
     if (w <= 0 || h <= 0) return;
     const bgCol = (theme && theme.bg !== undefined) ? (theme.bg >>> 0) : 0xFF111113;
     const accentCol = (theme && theme.accent !== undefined) ? (theme.accent >>> 0) : 0xFFFF8C00;
-    _awTileTexture(gr, w, h, _awGetTile(_awIsLightBg(bgCol), accentCol));
+    const seed = (theme && theme.effectSeed) || 0;
+    draw_tiled_effect(gr, w, h, _awGetTile(_awIsLightBg(bgCol), accentCol, seed));
 }
 
 function reset_matte_cache() {

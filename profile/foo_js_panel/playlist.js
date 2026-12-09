@@ -3700,6 +3700,17 @@ function on_script_unload() {
         } catch (e) { }
         prevFontActive = null;
     }
+    const allPlFonts = [
+        font, bold, fontPreset, fontPresetBold, fontPresetTitle,
+        fontChap, fontChapBold, fontChapTime, fontChapTitle, fontRowTooltip
+    ];
+    for (let i = 0; i < allPlFonts.length; i++) {
+        if (allPlFonts[i] && typeof allPlFonts[i].Dispose === "function") {
+            try {
+                allPlFonts[i].Dispose();
+            } catch (e) { }
+        }
+    }
     clear_img_cache();
     clear_bg_cache();
     clear_smooth_pill_cache();

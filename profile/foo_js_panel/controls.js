@@ -437,6 +437,9 @@ function build_layout() {
         id: "play",
         img: "play.png",
         action: () => {
+            if (fb.IsPlaying && !fb.IsPaused) {
+                return;
+            }
             window.NotifyOthers("manual_track_switch", "");
             if (fb.IsPaused) {
                 fb.PlayOrPause();
@@ -446,7 +449,7 @@ function build_layout() {
             const focus = p >= 0 ? plman.GetPlaylistFocusItemIndex(p) : -1;
             if (p >= 0 && focus >= 0)
                 plman.ExecutePlaylistDefaultAction(p, focus);
-            else if (!fb.IsPlaying)
+            else
                 fb.Play();
         }
     }, {
@@ -459,7 +462,12 @@ function build_layout() {
     }, {
         id: "stop",
         img: "stop.png",
-        action: () => fb.Stop()
+        action: () => {
+            if (fb.IsPlaying) {
+                window.NotifyOthers("reset_current_track_pos", "");
+                fb.Stop();
+            }
+        }
     }, {
         id: "next",
         img: "next.png",
@@ -469,6 +477,7 @@ function build_layout() {
         }
     }
     ];
+
     const d2 = Math.max(CTRL_SETTINGS.mainBtnMinSize, Math.min(CTRL_SETTINGS.mainBtnMaxSize, rowH - 2));
     const gap2 = CTRL_SETTINGS.mainBtnGap;
     const totalW2 = mainDefs.length * d2 + (mainDefs.length - 1) * gap2;

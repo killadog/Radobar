@@ -1566,9 +1566,15 @@ function reset_podcast_progress_for_selection(p) {
     if (!is_podcast_playlist(plName))
         return;
     const list = plman.GetPlaylistItems(p);
+    const activePlayIdx = get_active_playing_index(p);
     let changed = false;
+    let resetActiveTrack = false;
+
     for (let i = 0; i < list.Count; i++) {
         if (plman.IsPlaylistItemSelected(p, i)) {
+            if (i === activePlayIdx) {
+                resetActiveTrack = true;
+            }
             const k = normalize_track_key(list[i].Path, list[i].SubSong);
             if (playlistLastTracks[plName] && playlistLastTracks[plName].positions) {
                 const keys = Object.keys(playlistLastTracks[plName].positions);
@@ -1581,11 +1587,22 @@ function reset_podcast_progress_for_selection(p) {
             }
         }
     }
+
+    if (resetActiveTrack && fb.IsPlaying) {
+        lastTimeSaveSec = -1;
+        lastKnownPlaybackTime = 0;
+        if (fb.PlaybackLength > 0) {
+            fb.PlaybackTime = 0;
+        }
+        changed = true;
+    }
+
     if (changed) {
         save_playlist_last_tracks(playlistLastTracks);
         window.Repaint();
     }
 }
+
 function send_file_to_recycle_bin(filePath) {
     if (!filePath || is_http_url(filePath))
         return;
@@ -2572,14 +2589,20 @@ function on_mouse_lbtn_down(x, y) {
         return;
     }
     const r = row_at(y);
+    const curPl = playlist();
+    const activePlayIdx = get_active_playing_index(curPl);
+    const isAlreadyActive = (r >= 0 && fb.IsPlaying && r === activePlayIdx &&
+        plman.GetPlaylistFocusItemIndex(curPl) === r &&
+        plman.GetPlaylistSelectedItems(curPl).Count === 1);
     downAt = r >= 0 ? {
         x: x,
         y: y,
-        row: r
+        row: r,
+        wasActive: isAlreadyActive
     }
         : null;
     if (r < 0) {
-        plman.ClearPlaylistSelection(playlist());
+        plman.ClearPlaylistSelection(curPl);
         window.Repaint();
         return;
     }
@@ -2618,6 +2641,9 @@ function on_mouse_lbtn_up(x, y) {
         plman.ClearPlaylistSelection(p);
         plman.SetPlaylistSelectionSingle(p, r, true);
         anchor = r;
+        if (downAt.wasActive && downAt.row === r && !internalDrag && fb.IsPlaying) {
+            fb.PlayOrPause();
+        }
         window.Repaint();
     }
     downAt = null;
@@ -3436,6 +3462,7 @@ function on_metadb_changed() {
     clear_img_cache();
     refresh();
 }
+
 function on_playback_stop(reason) {
     update_eq_timer();
     const isEndReached = (reason === 1) ||
@@ -3471,6 +3498,7 @@ function on_playback_stop(reason) {
     }
     window.Repaint();
 }
+
 function on_colours_changed() {
     window.Repaint();
 }
@@ -3608,6 +3636,18 @@ function on_notify_data(name, info) {
         window.Repaint();
     } else if (name === "manual_track_switch") {
         mark_manual_track_switch();
+    } else if (name === "reset_current_track_pos") {
+        const p = playlist();
+        const plName = p >= 0 ? plman.GetPlaylistName(p) : "";
+        if (is_podcast_playlist(plName)) {
+            return;
+        }
+        ignoreNextStopSave = true;
+        lastTimeSaveSec = -1;
+        const focus = p >= 0 ? plman.GetPlaylistFocusItemIndex(p) : -1;
+        if (p >= 0 && focus >= 0) {
+            remember_track(p, focus, 0, Math.floor(lastKnownPlaybackLen), false);
+        }
     } else if (name === "playlist_locks_changed") {
         try {
             customLocks = JSON.parse(info) || {};

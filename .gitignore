@@ -49,3 +49,5 @@
 !/profile/foo_js_panel/playlist.js
 !/profile/foo_js_panel/playlist_manager.js
 !/profile/foo_js_panel/visualizer.js
+profile/config.sqlite
+profile/theme.fth

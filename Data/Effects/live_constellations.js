@@ -5,7 +5,6 @@
 const lcCellSize = 460;
 let lcNodesCache = null;
 let lcLastSeed = -1;
-const lcDotSpriteCache = {};
 
 function lcIsLightBg(bgCol) {
     const r = (bgCol >> 16) & 0xFF;
@@ -15,11 +14,8 @@ function lcIsLightBg(bgCol) {
 }
 
 function lcGetDotSprite(size, rgbCol, isAccent, lightMode) {
-    const key = size + "-" + (rgbCol >>> 0) + "-" + (isAccent ? 1 : 0) + "-" + (lightMode ? 1 : 0);
-    if (!lcDotSpriteCache[key]) {
-        const bmp = gdi.CreateImage(size, size);
-        const g = bmp.GetGraphics();
-        g.SetSmoothingMode(4);
+    const key = "lc-dot-" + size + "-" + (rgbCol >>> 0) + "-" + (isAccent ? 1 : 0) + "-" + (lightMode ? 1 : 0);
+    return get_or_create_effect_tile(key, size, size, function (g) {
         const cx = size * 0.5;
         const cy = size * 0.5;
 
@@ -30,11 +26,7 @@ function lcGetDotSprite(size, rgbCol, isAccent, lightMode) {
         const coreR = Math.max(1.6, size * 0.22);
         const coreAlpha = isAccent ? (lightMode ? 200 : 225) : (lightMode ? 120 : 140);
         g.FillEllipse(cx - coreR, cy - coreR, coreR * 2, coreR * 2, ((coreAlpha << 24) | (rgbCol & 0x00FFFFFF)) >>> 0);
-
-        bmp.ReleaseGraphics(g);
-        lcDotSpriteCache[key] = bmp;
-    }
-    return lcDotSpriteCache[key];
+    });
 }
 
 function lcGetNodes(seed) {
@@ -97,6 +89,7 @@ function lcRender(gr, w, h, theme) {
 
     const maxDist = 155;
     const maxDistSq = maxDist * maxDist;
+    const invMaxDistSq = 1.0 / maxDistSq;
     const edges = [];
 
     for (let i = 0; i < count; i++) {
@@ -113,11 +106,11 @@ function lcRender(gr, w, h, theme) {
 
             const d2 = dx * dx + dy * dy;
             if (d2 > 9 && d2 < maxDistSq) {
-                const k = 1.0 - Math.sqrt(d2) / maxDist;
+                const k = 1.0 - d2 * invMaxDistSq;
                 const bothAc = ac1 && nodes[j].accent;
                 const oneAc = ac1 || nodes[j].accent;
-                const alpha = Math.max(5, Math.round((bothAc ? 110 : (oneAc ? 68 : 50)) * k));
-                const lineRgb = (bothAc || (oneAc && k > 0.45)) ? acRgb : baseRgb;
+                const alpha = Math.max(5, ((bothAc ? 110 : (oneAc ? 68 : 50)) * k) | 0);
+                const lineRgb = (bothAc || (oneAc && k > 0.35)) ? acRgb : baseRgb;
                 const lineCol = ((alpha << 24) | lineRgb) >>> 0;
                 edges.push(x1, y1, x1 + dx, y1 + dy, bothAc ? 1.4 : 1.0, lineCol);
             }
@@ -155,7 +148,7 @@ function lcRender(gr, w, h, theme) {
                 const spSize = n.big ? 14 : 10;
                 const half = spSize >> 1;
                 const sprite = lcGetDotSprite(spSize, n.accent ? acRgb : baseRgb, n.accent, lightMode);
-                gr.DrawImage(sprite, Math.round(x - half), Math.round(y - half), spSize, spSize, 0, 0, spSize, spSize);
+                gr.DrawImage(sprite, (x - half) | 0, (y - half) | 0, spSize, spSize, 0, 0, spSize, spSize);
             }
         }
     }
@@ -175,8 +168,5 @@ function draw_matte_overlay(gr, w, h, theme) {
 
 function reset_matte_cache() {
     lcNodesCache = null;
-    for (const k in lcDotSpriteCache) {
-        try { lcDotSpriteCache[k].Dispose(); } catch (e) {}
-        delete lcDotSpriteCache[k];
-    }
 }
+

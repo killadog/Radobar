@@ -887,6 +887,7 @@ function draw_font_modal(gr, w, h) {
     gr.GdiDrawText(L("modal_font_apply", fontSelectedFamily, fontSelectedSize), fontPresetBold, applyTxt, m.applyRect.x, m.applyRect.y, m.applyRect.w, m.applyRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 }
 let effectModalOpen = false;
+let effectPreviewAnimTimer = null;
 let effectLastRenderMs = -1;
 let effectItemsList = [];
 let effectSelectedId = "none";
@@ -899,6 +900,27 @@ let effectUpHover = false;
 let effectDownHover = false;
 let effectPreviewBmp = null;
 let effectPreviewKey = "";
+
+function update_effect_preview_timer() {
+    let needAnim = false;
+    if (effectModalOpen && effectSelectedId && effectSelectedId !== "none") {
+        const inst = (typeof get_preview_effect_inst === "function") ? get_preview_effect_inst(effectSelectedId) : null;
+        needAnim = Boolean(inst && inst.isAnimated);
+    }
+    if (needAnim) {
+        if (!effectPreviewAnimTimer) {
+            effectPreviewAnimTimer = window.SetInterval(function () {
+                if (effectModalOpen && window.IsVisible) {
+                    window.Repaint();
+                }
+            }, 35);
+        }
+    } else if (effectPreviewAnimTimer) {
+        window.ClearInterval(effectPreviewAnimTimer);
+        effectPreviewAnimTimer = null;
+    }
+}
+
 function clear_effect_preview_bmp() {
     if (effectPreviewBmp && typeof effectPreviewBmp.Dispose === "function") {
         try {
@@ -908,8 +930,10 @@ function clear_effect_preview_bmp() {
     effectPreviewBmp = null;
     effectPreviewKey = "";
 }
+
 function close_effect_modal() {
     effectModalOpen = false;
+    update_effect_preview_timer();
     clear_effect_preview_bmp();
     clear_preview_effect_cache();
     try {
@@ -918,6 +942,7 @@ function close_effect_modal() {
     window.NotifyOthers("modal_closed", "");
     window.Repaint();
 }
+
 function get_effect_modal_layout(w, h) {
     const headerH = 34;
     const footerH = 36;
@@ -1012,7 +1037,14 @@ function draw_effect_modal(gr, w, h) {
         if (isActive) {
             gr.GdiDrawText("✓", fontPresetBold, col, m.listX + 6, ry, 18, m.rowH, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         }
-        gr.GdiDrawText(item.name, (isHover || isActive) ? fontPresetBold : fontPreset, isHover ? uiTheme.selText : uiTheme.text, m.listX + 26, ry, m.listW - 34, m.rowH, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        let fileTagW = 0;
+        if (isHover && item.id && item.id !== "none") {
+            fileTagW = Math.ceil(gr.CalcTextWidth(item.id, fontChapTime)) + 12;
+            const tagCol = ((0xBB << 24) | (uiTheme.selText & 0x00FFFFFF)) >>> 0;
+            gr.GdiDrawText(item.id, fontChapTime, tagCol, m.listX + m.listW - fileTagW - 6, ry, fileTagW, m.rowH, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+        }
+        const nameMaxW = Math.max(20, m.listW - 34 - fileTagW);
+        gr.GdiDrawText(item.name, (isHover || isActive) ? fontPresetBold : fontPreset, isHover ? uiTheme.selText : uiTheme.text, m.listX + 26, ry, nameMaxW, m.rowH, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     }
     const canUp = effectListScroll > 0;
     const canDown = effectListScroll < m.maxScroll;
@@ -2513,6 +2545,7 @@ function on_mouse_lbtn_down(x, y) {
                 if (idx >= 0 && idx < effectItemsList.length) {
                     effectSelectedId = effectItemsList[idx].id;
                     effectPreviewSeed = Math.floor(Math.random() * 1000000);
+                    update_effect_preview_timer();
                     const previewTheme = Object.assign({}, uiTheme, {
                         effect: effectSelectedId,
                         effectSeed: effectPreviewSeed
@@ -3105,6 +3138,7 @@ function on_key_down(vk) {
             const nextIdx = Math.max(0, Math.min(effectItemsList.length - 1, curIdx + delta));
             effectSelectedId = effectItemsList[nextIdx].id;
             effectPreviewSeed = Math.floor(Math.random() * 1000000);
+            update_effect_preview_timer();
             const previewTheme = Object.assign({}, uiTheme, {
                 effect: effectSelectedId,
                 effectSeed: effectPreviewSeed
@@ -3523,6 +3557,7 @@ function on_notify_data(name, info) {
         effectCloseHover = false;
         effectApplyHover = false;
         effectModalOpen = true;
+        update_effect_preview_timer();
         window.Repaint();
     } else if (name === "open_podcast_chapters") {
         try {
@@ -3656,6 +3691,10 @@ window.SetTimeout(() => {
     restore_track_on_boot();
 }, 120);
 function on_script_unload() {
+    if (effectPreviewAnimTimer) {
+        window.ClearInterval(effectPreviewAnimTimer);
+        effectPreviewAnimTimer = null;
+    }
     if (scrollTimer) {
         window.ClearInterval(scrollTimer);
         scrollTimer = null;

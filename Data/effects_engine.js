@@ -171,7 +171,7 @@ function invalidate_effect_cache(effectFile) {
 function clear_preview_effect_cache() { }
 
 function get_preview_effect_inst(effectFile) {
-    return get_cached_effect_inst(effectFile, true);
+    return get_cached_effect_inst(effectFile, false);
 }
 
 function reset_matte_cache(forceDisposeAll) {

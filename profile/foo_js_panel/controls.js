@@ -611,8 +611,6 @@ function on_paint(gr) {
             isActive = true;
         if (b.id === "pause" && fb.IsPaused)
             isActive = true;
-        if (b.id === "stop" && !fb.IsPlaying)
-            isActive = true;
         drawAnimatedButtonCircle(gr, b.x, b.y, b.w, isActive, t);
         if (b.id === "palette") {
             const innerSize = Math.max(8, b.w - 10);

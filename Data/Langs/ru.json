@@ -11,26 +11,21 @@
     "menu_col_sel_text": "Цвет шрифта на выделенном...",
     "menu_effects": "Эффекты фона...",
     "menu_lang": "Язык интерфейса",
-    "menu_reset_colors": "Сбросить цвета по умолчанию",
-
+    "menu_reset_colors": "Сбросить на тему по умолчанию",
     "modal_presets_title": "Пресеты цветовых схем",
     "modal_presets_save": "+ Сохранить как новый",
     "modal_presets_overwrite": "Перезаписать",
     "modal_rename_preset_prompt": "Новое название пресета:",
     "modal_rename_preset_title": "Переименовать",
-
     "modal_chapters_title": "Главы выпуска ({0})",
     "modal_chapters_title_ep": "Главы выпуска ({0}) · {1}",
     "chapter_default": "Глава {0}",
-
     "modal_font_title": "Шрифт и размер интерфейса",
     "modal_font_apply": "Применить шрифт ({0}, {1} px)",
-
     "modal_effects_title": "Эффекты фона",
     "modal_effects_title_ms": "Эффекты фона · {0} мс",
     "modal_effects_apply": "Применить эффект ({0})",
     "effect_none": "Нет",
-
     "pl_no_playlist": "Нет плейлиста",
     "pl_empty": "Пустой плейлист: перетащите файлы сюда",
     "pl_default_name": "Основной",
@@ -43,7 +38,6 @@
     "pl_ctx_sort": "Сортировать",
     "pl_ctx_chapters": "Главы выпуска...",
     "pl_ctx_reset_pod": "Сбросить прогресс прослушивания",
-
     "del_confirm_one": "Отправить файл в Корзину Windows и удалить из плейлиста?\n\n{0}",
     "del_confirm_many": "Отправить выбранные файлы ({0} шт.) в Корзину Windows и удалить из плейлиста?",
     "del_confirm_title": "Удалить с диска (в Корзину)",
@@ -52,7 +46,6 @@
     "del_perm_title": "Безвозвратное удаление",
     "del_err_msg": "Не удалось удалить (файл занят другой программой или защищён от записи):\n\n{0}",
     "del_err_title": "Ошибка удаления",
-
     "pm_empty": "Нет плейлистов (двойной клик для создания)",
     "pm_new_prompt": "Название нового плейлиста:",
     "pm_new_title": "Новый плейлист",
@@ -73,7 +66,6 @@
     "pm_folder_manual": "Ввести путь вручную...",
     "pm_folder_prompt": "Укажите путь к папке с музыкой (можно вставить полный путь — лишнее обрежется автоматически):",
     "pm_folder_title": "Автообновление плейлиста «{0}»",
-
     "np_chapters_menu": "Список глав выпуска ({0})...",
     "np_chapters_diag": "Диагностика: {0}",
     "np_chapters_none": "Главы не найдены ({0})",
@@ -93,11 +85,9 @@
     "np_dbg_no_file": "Файл не найден",
     "np_dbg_timeout": "Таймаут VBS",
     "np_dbg_err": "Ошибка VBS: {0}",
-
     "vis_spectrum": "Спектр",
     "vis_meter": "Пик-метр",
     "vis_both": "Спектр и пик-метр",
-
     "color_black": "Чёрный",
     "color_white": "Белый",
     "color_dark_gray": "Тёмно-серый",
@@ -116,21 +106,17 @@
     "color_blue": "Синий",
     "color_purple": "Фиолетовый",
     "color_pink": "Розовый",
-
     "unit_b": "Б",
     "unit_kb": "КБ",
     "unit_mb": "МБ",
     "unit_gb": "ГБ",
     "unit_days": "д",
-
     "preset_dark_amber": "Тёмный янтарь",
     "preset_cold_neon": "Холодный неон",
     "preset_emerald_graphite": "Изумрудный графит",
     "preset_vintage_bordeaux": "Винтажный бордо",
-
     "pm_sync_not_found": "Папка не найдена:\n{0}",
     "pm_sync_title": "Синхронизация плейлиста",
-
     "vis_err_ver": "Требуется JS Panel 1.13+",
     "vis_err_no_wave": "Нет данных волны",
     "vis_err_analysis": "Ошибка анализа"

@@ -5,6 +5,7 @@ setlocal
 set "TARGET_DIR=%CD%"
 if "%TARGET_DIR:~-1%"=="\" set "TARGET_DIR=%TARGET_DIR:~0,-1%"
 set "SELF_PATH=%~f0"
+set "AUTO_ARG=%~1"
 
 echo ========================================================
 echo  Radobar - Portable foobar2000 (x64) Installer ^& Updater
@@ -24,8 +25,20 @@ exit /b 0
 
 ###POWERSHELL_START###
 $ErrorActionPreference = 'Stop'
-$sw = [System.Diagnostics.Stopwatch]::StartNew()
 
+$autoMode = $true
+if ($env:AUTO_ARG -match '^(/|-)?auto$') {
+    $autoMode = $true
+} else {
+    $ansAuto = Read-Host 'Run in full automatic mode without prompts? (Y/n, default Y)'
+    if ($ansAuto -match '^(n|no)$') {
+        $autoMode = $false
+        Write-Host 'Interactive mode enabled: you will be prompted before each download.' -ForegroundColor Yellow
+    }
+    Write-Host ''
+}
+
+$sw = [System.Diagnostics.Stopwatch]::StartNew()
 $script:totalBytes = 0L
 
 function Download-File {
@@ -53,6 +66,11 @@ function Format-Bytes([long]$bytes) {
     return ([string]::Format([System.Globalization.CultureInfo]::InvariantCulture, '{0:0.0} MB', ($bytes / 1MB)))
 }
 
+function Confirm-Step([string]$promptText) {
+    if ($autoMode) { return $true }
+    $ans = Read-Host ('      ' + $promptText + ' (Y/n, default Y)')
+    return ($ans -notmatch '^(n|no)$')
+}
 
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType](3072 -bor 12288)
 
@@ -81,6 +99,40 @@ function Parse-SemVer([string]$raw) {
     return $null
 }
 
+function Get-LocalJsPanelVersion([string]$dllPath) {
+    if (-not (Test-Path $dllPath)) { return $null }
+
+    try {
+        $vi = (Get-Item $dllPath).VersionInfo
+        foreach ($cand in @($vi.ProductVersion, $vi.FileVersion)) {
+            $v = Parse-SemVer $cand
+            if ($v -and $v.Major -ge 1) { return $v }
+        }
+    } catch {}
+
+    try {
+        $dllBytes = [System.IO.File]::ReadAllBytes($dllPath)
+        $dllLatin = [System.Text.Encoding]::GetEncoding(28591).GetString($dllBytes)
+        $dllUni = [System.Text.Encoding]::Unicode.GetString($dllBytes)
+
+        foreach ($blob in @($dllLatin, $dllUni)) {
+            $mCtx = [regex]::Match($blob, 'JS Panel[^\x00]{0,30}?v?(\d+\.\d+\.\d+)', 'IgnoreCase')
+            if ($mCtx.Success) {
+                $vCtx = Parse-SemVer $mCtx.Groups[1].Value
+                if ($vCtx -and $vCtx.Major -ge 1) { return $vCtx }
+            }
+        }
+
+        $mDllAll = [regex]::Matches($dllLatin, '\x00([1-9]\d?\.\d+\.\d+)\x00')
+        if ($mDllAll.Count -gt 0) {
+            $firstMatch = $mDllAll | Select-Object -First 1
+            return Parse-SemVer $firstMatch.Groups[1].Value
+        }
+    } catch {}
+
+    return $null
+}
+
 $tmpDir = Join-Path $env:TEMP ('radobar_setup_' + [guid]::NewGuid().ToString('N'))
 $script:7zFull = $null
 
@@ -104,7 +156,7 @@ function Ensure-7Zip {
     Download-File -Uri $7zPkgUrl -OutFile $7zPkg -ReqHeaders $headers
 
     $7zFullDir = Join-Path $tmpDir '7zfull'
-Start-Process -FilePath $7zr -ArgumentList ('x "' + $7zPkg + '" -o"' + $7zFullDir + '" 7z.exe 7z.dll -bso0 -bsp0 -y') -Wait -NoNewWindow
+    Start-Process -FilePath $7zr -ArgumentList ('x "' + $7zPkg + '" -o"' + $7zFullDir + '" 7z.exe 7z.dll -bso0 -bsp0 -y') -Wait -NoNewWindow
     $7zExePath = Join-Path $7zFullDir '7z.exe'
     if (-not (Test-Path $7zExePath)) { throw 'Failed to extract 7z.exe' }
 
@@ -173,55 +225,58 @@ try {
         Write-Host ('      Skipped (v' + $localFbVer + ' is up to date)') -ForegroundColor DarkGray
         $sumFb = 'Skipped (v' + $localFbVer + ' is up to date)'
     } else {
-        $7z = Ensure-7Zip
-        $step1Url = [Uri]::new($winBase, $href64)
-        $installer = Join-Path $tmpDir 'fb2k_x64_setup.exe'
-        $dlHeaders = @{ 'User-Agent' = $ua; 'Referer' = $winBase.AbsoluteUri }
-        Download-File -Uri $step1Url -OutFile $installer -ReqHeaders $dlHeaders -WebSession $fbSess
-        if ((Get-Item $installer).Length -lt 1000000) {
-            $step2Html = Get-Content -Path $installer -Raw
-            $exeMatch = [regex]::Match($step2Html, 'href\s*=\s*["'']?([^"''\s>]*\.exe)', 'IgnoreCase')
-            if (-not $exeMatch.Success) { throw 'Failed to extract direct .exe link for foobar2000' }
-            $exeUrl = [Uri]::new($step1Url, $exeMatch.Groups[1].Value)
-            $dlHeaders['Referer'] = $step1Url.AbsoluteUri
-			$script:totalBytes -= (Get-Item $installer).Length
-			Download-File -Uri $exeUrl -OutFile $installer -ReqHeaders $dlHeaders -WebSession $fbSess
-        }
-
-        $7zArgsFb = 'x "' + $installer + '" -o"' + $targetDir + '" -xr!$PLUGINSDIR -xr!uninstall.exe -xr!"foobar2000 Shell Associations Updater.exe" -bso0 -bsp0 -y'
-        $proc = Start-Process -FilePath $7z -ArgumentList $7zArgsFb -Wait -PassThru -NoNewWindow
-        if ($proc.ExitCode -ne 0) { throw ('Failed to extract foobar2000 (code ' + $proc.ExitCode + ')') }
-
-        foreach ($junk in @('foobar2000 Shell Associations Updater.exe', 'uninstall.exe')) {
-            $junkPath = Join-Path $targetDir $junk
-            if (Test-Path $junkPath) { Remove-Item -Path $junkPath -Force -ErrorAction SilentlyContinue }
-        }
-
-        $portMarker = Join-Path $targetDir 'portable_mode_enabled'
-        if (-not (Test-Path $portMarker)) { New-Item -ItemType File -Path $portMarker -Force | Out-Null }
-
-        $newFbVer = Parse-SemVer (Get-Item $fbExe).VersionInfo.ProductVersion
-        $newVerStr = if ($newFbVer) { 'v' + $newFbVer } elseif ($remoteFbVer) { 'v' + $remoteFbVer } else { 'latest' }
-        if ($localFbVer) {
-            $sumFb = 'Updated (v' + $localFbVer + ' -> ' + $newVerStr + ')'
+        $targetFbLabel = if ($remoteFbVer) { 'v' + $remoteFbVer } else { 'latest' }
+        $fbPrompt = if ($localFbVer) {
+            'Download and update foobar2000 x64 (v' + $localFbVer + ' -> ' + $targetFbLabel + ')?'
         } else {
-            $sumFb = 'Installed (' + $newVerStr + ')'
+            'Download and install foobar2000 x64 (' + $targetFbLabel + ')?'
         }
-        Write-Host ('      ' + $sumFb) -ForegroundColor Green
+
+        if (-not (Confirm-Step $fbPrompt)) {
+            $sumFb = 'Skipped by user'
+            Write-Host ('      ' + $sumFb) -ForegroundColor Yellow
+        } else {
+            $7z = Ensure-7Zip
+            $step1Url = [Uri]::new($winBase, $href64)
+            $installer = Join-Path $tmpDir 'fb2k_x64_setup.exe'
+            $dlHeaders = @{ 'User-Agent' = $ua; 'Referer' = $winBase.AbsoluteUri }
+            Download-File -Uri $step1Url -OutFile $installer -ReqHeaders $dlHeaders -WebSession $fbSess
+            if ((Get-Item $installer).Length -lt 1000000) {
+                $step2Html = Get-Content -Path $installer -Raw
+                $exeMatch = [regex]::Match($step2Html, 'href\s*=\s*["'']?([^"''\s>]*\.exe)', 'IgnoreCase')
+                if (-not $exeMatch.Success) { throw 'Failed to extract direct .exe link for foobar2000' }
+                $exeUrl = [Uri]::new($step1Url, $exeMatch.Groups[1].Value)
+                $dlHeaders['Referer'] = $step1Url.AbsoluteUri
+                $script:totalBytes -= (Get-Item $installer).Length
+                Download-File -Uri $exeUrl -OutFile $installer -ReqHeaders $dlHeaders -WebSession $fbSess
+            }
+
+            $7zArgsFb = 'x "' + $installer + '" -o"' + $targetDir + '" -xr!$PLUGINSDIR -xr!uninstall.exe -xr!"foobar2000 Shell Associations Updater.exe" -bso0 -bsp0 -y'
+            $proc = Start-Process -FilePath $7z -ArgumentList $7zArgsFb -Wait -PassThru -NoNewWindow
+            if ($proc.ExitCode -ne 0) { throw ('Failed to extract foobar2000 (code ' + $proc.ExitCode + ')') }
+
+            foreach ($junk in @('foobar2000 Shell Associations Updater.exe', 'uninstall.exe')) {
+                $junkPath = Join-Path $targetDir $junk
+                if (Test-Path $junkPath) { Remove-Item -Path $junkPath -Force -ErrorAction SilentlyContinue }
+            }
+
+            $portMarker = Join-Path $targetDir 'portable_mode_enabled'
+            if (-not (Test-Path $portMarker)) { New-Item -ItemType File -Path $portMarker -Force | Out-Null }
+
+            $newFbVer = Parse-SemVer (Get-Item $fbExe).VersionInfo.ProductVersion
+            $newVerStr = if ($newFbVer) { 'v' + $newFbVer } elseif ($remoteFbVer) { 'v' + $remoteFbVer } else { 'latest' }
+            if ($localFbVer) {
+                $sumFb = 'Updated (v' + $localFbVer + ' -> ' + $newVerStr + ')'
+            } else {
+                $sumFb = 'Installed (' + $newVerStr + ')'
+            }
+            Write-Host ('      ' + $sumFb) -ForegroundColor Green
+        }
     }
 
     # --- STEP 3: FOO_JS_PANEL ---
     Write-Host '[3/5] Checking foo_js_panel...'
-    $localJsVer = $null
-    if (Test-Path $compDll) {
-        $dllBytes = [System.IO.File]::ReadAllBytes($compDll)
-        $dllLatin = [System.Text.Encoding]::GetEncoding(28591).GetString($dllBytes)
-        $mDllAll = [regex]::Matches($dllLatin, '\x00(\d+\.\d+\.\d+)\x00')
-        if ($mDllAll.Count -gt 0) {
-            $lastMatch = $mDllAll | Select-Object -Last 1
-            $localJsVer = Parse-SemVer $lastMatch.Groups[1].Value
-        }
-    }
+    $localJsVer = Get-LocalJsPanelVersion -dllPath $compDll
 
     $compPageUrl = $proto + 'www.foobar2000.org/components/view/foo_js_panel'
     $compHtml = (Invoke-WebRequest -Uri $compPageUrl -Headers $headers -UseBasicParsing).Content
@@ -244,108 +299,131 @@ try {
             Write-Host ('      Skipped (v' + $localJsVer + ' is up to date)') -ForegroundColor DarkGray
             $sumJs = 'Skipped (v' + $localJsVer + ' is up to date)'
         } else {
-            $7z = Ensure-7Zip
-            $compFile = Join-Path $tmpDir $compAsset.name
-            Download-File -Uri $compAsset.browser_download_url -OutFile $compFile -ReqHeaders $headers
-
-            New-Item -ItemType Directory -Path $compDestDir -Force | Out-Null
-            $7zArgsComp = 'e "' + $compFile + '" -o"' + $compDestDir + '" x64\* -bso0 -bsp0 -y'
-            $pComp = Start-Process -FilePath $7z -ArgumentList $7zArgsComp -Wait -PassThru -NoNewWindow
-            if ($pComp.ExitCode -ne 0) { throw ('Failed to extract foo_js_panel (code ' + $pComp.ExitCode + ')') }
-
             $newJsStr = if ($remoteJsVer) { 'v' + $remoteJsVer } else { $jsRel.tag_name }
-            if ($localJsVer) {
-                $sumJs = 'Updated (v' + $localJsVer + ' -> ' + $newJsStr + ')'
+            $jsPrompt = if ($localJsVer) {
+                'Download and update foo_js_panel (v' + $localJsVer + ' -> ' + $newJsStr + ')?'
             } else {
-                $sumJs = 'Installed (' + $newJsStr + ')'
+                'Download and install foo_js_panel (' + $newJsStr + ')?'
             }
-            Write-Host ('      ' + $sumJs) -ForegroundColor Green
+
+            if (-not (Confirm-Step $jsPrompt)) {
+                $sumJs = 'Skipped by user'
+                Write-Host ('      ' + $sumJs) -ForegroundColor Yellow
+            } else {
+                $7z = Ensure-7Zip
+                $compFile = Join-Path $tmpDir $compAsset.name
+                Download-File -Uri $compAsset.browser_download_url -OutFile $compFile -ReqHeaders $headers
+
+                New-Item -ItemType Directory -Path $compDestDir -Force | Out-Null
+                $7zArgsComp = 'e "' + $compFile + '" -o"' + $compDestDir + '" x64\* -bso0 -bsp0 -y'
+                $pComp = Start-Process -FilePath $7z -ArgumentList $7zArgsComp -Wait -PassThru -NoNewWindow
+                if ($pComp.ExitCode -ne 0) { throw ('Failed to extract foo_js_panel (code ' + $pComp.ExitCode + ')') }
+
+                if ($localJsVer) {
+                    $sumJs = 'Updated (v' + $localJsVer + ' -> ' + $newJsStr + ')'
+                } else {
+                    $sumJs = 'Installed (' + $newJsStr + ')'
+                }
+                Write-Host ('      ' + $sumJs) -ForegroundColor Green
+            }
         }
     }
 
-# --- STEP 4: RADOBAR SCRIPTS ---
-Write-Host '[4/5] Checking Radobar scripts...'
-$localRbTag = $null
-if (Test-Path $rbVerFile) {
-$localRbTag = (Get-Content -Path $rbVerFile -Raw -ErrorAction SilentlyContinue).Trim()
-}
-$rbApiUrl = $proto + 'api.' + 'github' + '.com/repos/' + $radobarRepo + '/releases/latest'
-$rbRel = Invoke-RestMethod -Uri $rbApiUrl -Headers $ghHeaders
-$remoteRbTag = ($rbRel.tag_name).Trim()
-$localRbVer = Parse-SemVer $localRbTag
-$remoteRbVer = Parse-SemVer $remoteRbTag
-$isRbUpToDate = $false
-if ($localRbTag -and (Test-Path (Join-Path $targetDir 'Data\common.js'))) {
-if ($localRbVer -and $remoteRbVer) {
-$isRbUpToDate = ($localRbVer -ge $remoteRbVer)
-} else {
-$isRbUpToDate = ($localRbTag -eq $remoteRbTag)
-}
-}
-if ($isRbUpToDate) {
-Write-Host ('      Skipped (' + $localRbTag + ' is up to date)') -ForegroundColor DarkGray
-$sumRb = 'Skipped (' + $localRbTag + ' is up to date)'
-} else {
-$7z = Ensure-7Zip
-$rbZipUrl = $rbRel.zipball_url
-$rbAsset = $rbRel.assets | Where-Object { $_.name -match '\.(zip|7z)$' } | Select-Object -First 1
-if ($rbAsset) {
-$rbZipUrl = $rbAsset.browser_download_url
-}
-$rbPkg = Join-Path $tmpDir 'radobar_release.zip'
-Download-File -Uri $rbZipUrl -OutFile $rbPkg -ReqHeaders $headers
-$rbExtractDir = Join-Path $tmpDir 'radobar_unpacked'
-New-Item -ItemType Directory -Path $rbExtractDir -Force | Out-Null
-$pRb = Start-Process -FilePath $7z -ArgumentList ('x "' + $rbPkg + '" -o"' + $rbExtractDir + '" -bso0 -bsp0 -y') -Wait -PassThru -NoNewWindow
-if ($pRb.ExitCode -ne 0) { throw ('Failed to extract Radobar release (code ' + $pRb.ExitCode + ')') }
-$foundData = Get-ChildItem -Path $rbExtractDir -Directory -Recurse | Where-Object { $_.Name -eq 'Data' } | Select-Object -First 1
-if (-not $foundData) {
-throw 'Invalid Radobar release archive structure (Data folder not found)'
-}
-$radobarSrcDir = $foundData.Parent.FullName
-$srcData = Join-Path $radobarSrcDir 'Data'
-$dstData = Join-Path $targetDir 'Data'
-New-Item -ItemType Directory -Path $dstData -Force | Out-Null
-$excludeDataFiles = @()
-foreach ($userJson in @('ui_theme.json', 'ui_presets.json', 'radio_traffic.json', 'radio_names.json', 'playlist_last_tracks.json', 'playlist_locks.json', 'playlist_folders.json')) {
-    if (Test-Path (Join-Path $dstData $userJson)) {
-        $excludeDataFiles += $userJson
+    # --- STEP 4: RADOBAR SCRIPTS ---
+    Write-Host '[4/5] Checking Radobar scripts...'
+    $localRbTag = $null
+    if (Test-Path $rbVerFile) {
+        $localRbTag = (Get-Content -Path $rbVerFile -Raw -ErrorAction SilentlyContinue).Trim()
     }
-}
-if ($excludeDataFiles.Count -gt 0) {
-    & robocopy $srcData $dstData /E /XF $excludeDataFiles /NFL /NDL /NJH /NJS /NC /NS /NP | Out-Null
-} else {
-    & robocopy $srcData $dstData /E /NFL /NDL /NJH /NJS /NC /NS /NP | Out-Null
-}
-if ($LASTEXITCODE -ge 8) { throw ('Robocopy failed while copying Data (code ' + $LASTEXITCODE + ')') }
+    $rbApiUrl = $proto + 'api.' + 'github' + '.com/repos/' + $radobarRepo + '/releases/latest'
+    $rbRel = Invoke-RestMethod -Uri $rbApiUrl -Headers $ghHeaders
+    $remoteRbTag = ($rbRel.tag_name).Trim()
+    $localRbVer = Parse-SemVer $localRbTag
+    $remoteRbVer = Parse-SemVer $remoteRbTag
+    $isRbUpToDate = $false
+    if ($localRbTag -and (Test-Path (Join-Path $targetDir 'Data\common.js'))) {
+        if ($localRbVer -and $remoteRbVer) {
+            $isRbUpToDate = ($localRbVer -ge $remoteRbVer)
+        } else {
+            $isRbUpToDate = ($localRbTag -eq $remoteRbTag)
+        }
+    }
+    if ($isRbUpToDate) {
+        Write-Host ('      Skipped (' + $localRbTag + ' is up to date)') -ForegroundColor DarkGray
+        $sumRb = 'Skipped (' + $localRbTag + ' is up to date)'
+    } else {
+        $rbPrompt = if ($localRbTag) {
+            'Download and update Radobar scripts (' + $localRbTag + ' -> ' + $remoteRbTag + ')?'
+        } else {
+            'Download and install Radobar scripts (' + $remoteRbTag + ')?'
+        }
 
-$srcProfile = Join-Path $radobarSrcDir 'profile'
-$srcJsDir = Join-Path $srcProfile 'foo_js_panel'
-$dstJsDir = Join-Path $profileDir 'foo_js_panel'
-New-Item -ItemType Directory -Path $dstJsDir -Force | Out-Null
-if (Test-Path $srcJsDir) {
-Get-ChildItem -Path $srcJsDir -Filter '*.js' -File | ForEach-Object {
-Copy-Item -Path $_.FullName -Destination $dstJsDir -Force
-}
-}
-foreach ($cfgFile in @('config.sqlite', 'metadb.sqlite', 'theme.fth')) {
-$srcCfg = Join-Path $srcProfile $cfgFile
-$dstCfg = Join-Path $profileDir $cfgFile
-if ((Test-Path $srcCfg) -and (-not (Test-Path $dstCfg))) {
-Copy-Item -Path $srcCfg -Destination $dstCfg -Force
-}
-}
-Get-ChildItem -Path $radobarSrcDir -Filter '*.bat' -File | ForEach-Object {
-Copy-Item -Path $_.FullName -Destination $targetDir -Force
-}
-Set-Content -Path $rbVerFile -Value $remoteRbTag -Encoding UTF8 -NoNewline
-if ($localRbTag) {
-$sumRb = 'Updated (' + $localRbTag + ' -> ' + $remoteRbTag + ')'
-} else {
-$sumRb = 'Installed (' + $remoteRbTag + ')'
-}
-Write-Host ('      ' + $sumRb) -ForegroundColor Green
-}
+        if (-not (Confirm-Step $rbPrompt)) {
+            $sumRb = 'Skipped by user'
+            Write-Host ('      ' + $sumRb) -ForegroundColor Yellow
+        } else {
+            $7z = Ensure-7Zip
+            $rbZipUrl = $rbRel.zipball_url
+            $rbAsset = $rbRel.assets | Where-Object { $_.name -match '\.(zip|7z)$' } | Select-Object -First 1
+            if ($rbAsset) {
+                $rbZipUrl = $rbAsset.browser_download_url
+            }
+            $rbPkg = Join-Path $tmpDir 'radobar_release.zip'
+            Download-File -Uri $rbZipUrl -OutFile $rbPkg -ReqHeaders $headers
+            $rbExtractDir = Join-Path $tmpDir 'radobar_unpacked'
+            New-Item -ItemType Directory -Path $rbExtractDir -Force | Out-Null
+            $pRb = Start-Process -FilePath $7z -ArgumentList ('x "' + $rbPkg + '" -o"' + $rbExtractDir + '" -bso0 -bsp0 -y') -Wait -PassThru -NoNewWindow
+            if ($pRb.ExitCode -ne 0) { throw ('Failed to extract Radobar release (code ' + $pRb.ExitCode + ')') }
+            $foundData = Get-ChildItem -Path $rbExtractDir -Directory -Recurse | Where-Object { $_.Name -eq 'Data' } | Select-Object -First 1
+            if (-not $foundData) {
+                throw 'Invalid Radobar release archive structure (Data folder not found)'
+            }
+            $radobarSrcDir = $foundData.Parent.FullName
+            $srcData = Join-Path $radobarSrcDir 'Data'
+            $dstData = Join-Path $targetDir 'Data'
+            New-Item -ItemType Directory -Path $dstData -Force | Out-Null
+            $excludeDataFiles = @()
+            foreach ($userJson in @('ui_theme.json', 'ui_presets.json', 'radio_traffic.json', 'radio_names.json', 'playlist_last_tracks.json', 'playlist_locks.json', 'playlist_folders.json')) {
+                if (Test-Path (Join-Path $dstData $userJson)) {
+                    $excludeDataFiles += $userJson
+                }
+            }
+            if ($excludeDataFiles.Count -gt 0) {
+                & robocopy $srcData $dstData /E /XF $excludeDataFiles /NFL /NDL /NJH /NJS /NC /NS /NP | Out-Null
+            } else {
+                & robocopy $srcData $dstData /E /NFL /NDL /NJH /NJS /NC /NS /NP | Out-Null
+            }
+            if ($LASTEXITCODE -ge 8) { throw ('Robocopy failed while copying Data (code ' + $LASTEXITCODE + ')') }
+
+            $srcProfile = Join-Path $radobarSrcDir 'profile'
+            $srcJsDir = Join-Path $srcProfile 'foo_js_panel'
+            $dstJsDir = Join-Path $profileDir 'foo_js_panel'
+            New-Item -ItemType Directory -Path $dstJsDir -Force | Out-Null
+            if (Test-Path $srcJsDir) {
+                Get-ChildItem -Path $srcJsDir -Filter '*.js' -File | ForEach-Object {
+                    Copy-Item -Path $_.FullName -Destination $dstJsDir -Force
+                }
+            }
+            foreach ($cfgFile in @('config.sqlite', 'metadb.sqlite', 'theme.fth')) {
+                $srcCfg = Join-Path $srcProfile $cfgFile
+                $dstCfg = Join-Path $profileDir $cfgFile
+                if ((Test-Path $srcCfg) -and (-not (Test-Path $dstCfg))) {
+                    Copy-Item -Path $srcCfg -Destination $dstCfg -Force
+                }
+            }
+            Get-ChildItem -Path $radobarSrcDir -Filter '*.bat' -File | ForEach-Object {
+                Copy-Item -Path $_.FullName -Destination $targetDir -Force
+            }
+            Set-Content -Path $rbVerFile -Value $remoteRbTag -Encoding UTF8 -NoNewline
+            if ($localRbTag) {
+                $sumRb = 'Updated (' + $localRbTag + ' -> ' + $remoteRbTag + ')'
+            } else {
+                $sumRb = 'Installed (' + $remoteRbTag + ')'
+            }
+            Write-Host ('      ' + $sumRb) -ForegroundColor Green
+        }
+    }
+
     # --- STEP 5: FINISH ---
     Write-Host '[5/5] Finalizing setup...'
     $sw.Stop()
@@ -361,7 +439,7 @@ Write-Host ('      ' + $sumRb) -ForegroundColor Green
     Write-Host '========================================================' -ForegroundColor Cyan
     Write-Host ''
 
-    if (-not $isAlreadyInstalled) {
+    if (-not $isAlreadyInstalled -and (Test-Path $fbExe)) {
         $myMusic = [Environment]::GetFolderPath('MyMusic')
         if ($myMusic -and (Test-Path $myMusic)) {
             $ansLink = Read-Host ('Create Data\Music junction to (' + $myMusic + ')? (Y/n, default Y)')
@@ -378,8 +456,6 @@ Write-Host ('      ' + $sumRb) -ForegroundColor Green
         }
     }
 
-
-
     if (Test-Path $fbExe) {
         $ansRun = Read-Host 'Launch foobar2000 now? (Y/n, default Y)'
         if ($ansRun -notmatch '^(n|no)$') {
@@ -388,8 +464,8 @@ Write-Host ('      ' + $sumRb) -ForegroundColor Green
     }
 
 } catch {
-Write-Host ('[ERROR] ' + $_.Exception.Message) -ForegroundColor Red
-exit 1
+    Write-Host ('[ERROR] ' + $_.Exception.Message) -ForegroundColor Red
+    exit 1
 } finally {
-if (Test-Path $tmpDir) { Remove-Item -Path $tmpDir -Recurse -Force -ErrorAction SilentlyContinue }
+    if (Test-Path $tmpDir) { Remove-Item -Path $tmpDir -Recurse -Force -ErrorAction SilentlyContinue }
 }

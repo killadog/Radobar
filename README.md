@@ -45,6 +45,9 @@
 1. Download **`radobar_install_update.bat`** from the latest release (or from this repository) and place it into any empty folder.
 2. Run **`radobar_install_update.bat`**.
    > *Note on Windows SmartScreen / Antivirus:* Because `.bat` files downloaded from the internet are unsigned, Windows SmartScreen may display a warning (*"Windows protected your PC"*). Click **More info → Run anyway**.
+
+   * **Execution Mode:** At startup, choose between full automatic mode (`Y`, default — just press **Enter**) or interactive mode (`n`) to confirm or skip each outdated component individually before downloading. You can also run `radobar_install_update.bat /auto` to skip the prompt completely.
+   
 3. The script will automatically:
    * Check installed versions of **foobar2000 (x64)**, **`foo_js_panel`**, and **Radobar**, skipping components that are already up to date.
    * Download and extract missing or updated components in portable mode (zero registry entries or file associations) while preserving all your settings, databases, and playlists.
@@ -186,6 +189,9 @@ If you prefer a classic real-time FFT spectrum analyzer or oscilloscope, you can
 1. Скачайте **`radobar_install_update.bat`** из последнего релиза (или из этого репозитория) и поместите его в любую пустую папку.
 2. Запустите **`radobar_install_update.bat`**.
    > *Примечание про Windows SmartScreen / антивирусы:* Поскольку скачанные из интернета `.bat`-файлы не имеют цифровой подписи, фильтр Windows SmartScreen может показать предупреждение (*«Система Windows защитила ваш компьютер»*). Нажмите **Подробнее → Выполнить в любом случае**.
+   
+   * **Выбор режима работы:** При запуске выберите полный автомат (`Y`, по умолчанию — просто нажмите **Enter**) или интерактивный режим (`n`), чтобы вручную подтверждать или пропускать скачивание каждого устаревшего компонента. Для запуска без вопроса используйте ключ `radobar_install_update.bat /auto`.
+
 3. Скрипт автоматически:
    * Проверит установленные версии **foobar2000 (x64)**, **foo_js_panel** и **Radobar**, пропуская компоненты, которые уже обновлены до последней версии.
    * Скачает и распакует недостающие или обновлённые компоненты в портативном режиме (без записей в реестр и изменения ассоциаций файлов), сохранив все ваши настройки, базы и плейлисты.

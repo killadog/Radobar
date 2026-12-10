@@ -37,6 +37,8 @@ const CTRL_SETTINGS = {
     iconPadSmall: 4,
     iconPadLarge: 6,
     hoverFadeSpeed: 0.14,
+    gearIdleColor: 0xFFC4C8D0,
+    gearHoverColor: 0xFF1E2024,
 
     volBarHeight: 6,
     volBarRadius: 3,
@@ -44,9 +46,8 @@ const CTRL_SETTINGS = {
     volKnobBorder: 1.1,
     volMutedTrackCol: 0xFF646970,
     volMutedKnobCol: 0xFF82878E,
-    dbTextWidth: 52,
+    dbTextWidth: 52
 
-    paletteIdleBrightness: 0.55
 };
 
 let uiTheme = load_theme();
@@ -271,6 +272,62 @@ function getSmoothCircle(size, bgCol, borderCol, customBw) {
     }
     return circleCache[key];
 }
+
+const gearCache = {};
+function getSmoothGear(btnSize, strokeCol) {
+    const key = btnSize + "_" + (strokeCol >>> 0);
+    if (!gearCache[key]) {
+        const scale = 4;
+        const big = btnSize * scale;
+        const bmp = gdi.CreateImage(big, big);
+        const g = bmp.GetGraphics();
+        g.SetSmoothingMode(4);
+
+        const shift = -2;
+        const cx = big * 0.5 + shift;
+        const cy = big * 0.5 + shift;
+        const lw = Math.round(1.0 * scale);
+
+        const ringR = 4.3 * scale;
+        const innerR = 1.9 * scale;
+        const toothInR = 4.2 * scale;
+        const toothOutR = 6.3 * scale;
+        const toothHalfW = 0.62 * scale;
+        const teeth = 8;
+
+        // 1. Внешнее кольцо корпуса шестерёнки
+        g.DrawEllipse(cx - ringR, cy - ringR, ringR * 2, ringR * 2, lw, strokeCol);
+
+        // 2. Внутреннее полое отверстие
+        g.DrawEllipse(cx - innerR, cy - innerR, innerR * 2, innerR * 2, lw, strokeCol);
+
+        // 3. 8 зубцов с чёткими квадратными окончаниями
+        for (let i = 0; i < teeth; i++) {
+            const a = (i * Math.PI * 2) / teeth;
+            const cosA = Math.cos(a);
+            const sinA = Math.sin(a);
+            const perpX = -sinA * toothHalfW;
+            const perpY = cosA * toothHalfW;
+
+            const ix = cx + cosA * toothInR;
+            const iy = cy + sinA * toothInR;
+            const ox = cx + cosA * toothOutR;
+            const oy = cy + sinA * toothOutR;
+
+            g.FillPolygon(strokeCol, 0, [
+                ix - perpX, iy - perpY,
+                ox - perpX, oy - perpY,
+                ox + perpX, oy + perpY,
+                ix + perpX, iy + perpY
+            ]);
+        }
+
+        bmp.ReleaseGraphics(g);
+        gearCache[key] = bmp;
+    }
+    return gearCache[key];
+}
+
 function resolveBtnColor(val) {
     return val === "accent" ? uiTheme.accent : val;
 }
@@ -377,7 +434,6 @@ function get_vol_icon(vol) {
         base = "volume4";
     return base + ".png";
 }
-
 function get_center_area() {
     const w = window.Width;
     const cw = Math.min(w, CTRL_SETTINGS.maxContentWidth);
@@ -477,7 +533,6 @@ function build_layout() {
         }
     }
     ];
-
     const d2 = Math.max(CTRL_SETTINGS.mainBtnMinSize, Math.min(CTRL_SETTINGS.mainBtnMaxSize, rowH - 2));
     const gap2 = CTRL_SETTINGS.mainBtnGap;
     const totalW2 = mainDefs.length * d2 + (mainDefs.length - 1) * gap2;
@@ -622,14 +677,18 @@ function on_paint(gr) {
             isActive = true;
         drawAnimatedButtonCircle(gr, b.x, b.y, b.w, isActive, t);
         if (b.id === "palette") {
-            const innerSize = Math.max(8, b.w - 10);
-            const ix = Math.round(b.x + (b.w - innerSize) / 2);
-            const iy = Math.round(b.y + (b.h - innerSize) / 2);
-            const idleFill = blendColor(resolveBtnColor(CTRL_SETTINGS.btnIdleBg), uiTheme.accent, CTRL_SETTINGS.paletteIdleBrightness);
-            const dotFill = blendColor(idleFill, uiTheme.accent, t);
-            const dotBorder = blendColor(0x77FFFFFF, 0xFFFFFFFF, t);
-            const dotBmp = getSmoothCircle(innerSize, dotFill, dotBorder, 1.0);
-            gr.DrawImage(dotBmp, ix, iy, innerSize, innerSize, 0, 0, dotBmp.Width, dotBmp.Height);
+            const baseGear = getSmoothGear(b.w, CTRL_SETTINGS.gearIdleColor);
+            if (t > 0.01) {
+                const hoverAlpha = Math.round(255 * Math.min(1, t));
+                const baseAlpha = 255 - hoverAlpha;
+                if (baseAlpha > 0) {
+                    gr.DrawImage(baseGear, b.x, b.y, b.w, b.h, 0, 0, baseGear.Width, baseGear.Height, 0, baseAlpha);
+                }
+                const hoverGear = getSmoothGear(b.w, CTRL_SETTINGS.gearHoverColor);
+                gr.DrawImage(hoverGear, b.x, b.y, b.w, b.h, 0, 0, hoverGear.Width, hoverGear.Height, 0, hoverAlpha);
+            } else {
+                gr.DrawImage(baseGear, b.x, b.y, b.w, b.h, 0, 0, baseGear.Width, baseGear.Height, 0, 255);
+            }
         } else {
             draw_button_icon_with_hover(gr, b.img, b.x, b.y, b.w, b.h, t);
         }
@@ -755,7 +814,6 @@ function on_notify_data(name, info) {
                 invalidate_effect_cache(uiTheme.effect);
                 delete uiTheme._forceReloadEffect;
             }
-
             if (typeof set_active_language === "function" && uiTheme.lang) {
                 set_active_language(uiTheme.lang);
             }
@@ -797,6 +855,11 @@ function on_script_unload() {
         window.ClearInterval(hoverAnimTimer);
         hoverAnimTimer = null;
     }
+    if (fontVol && typeof fontVol.Dispose === "function") {
+        try {
+            fontVol.Dispose();
+        } catch (e) { }
+    }
     for (const k in imgCache) {
         if (imgCache[k]) {
             try {
@@ -808,6 +871,13 @@ function on_script_unload() {
         if (circleCache[k]) {
             try {
                 circleCache[k].Dispose();
+            } catch (e) { }
+        }
+    }
+    for (const k in gearCache) {
+        if (gearCache[k]) {
+            try {
+                gearCache[k].Dispose();
             } catch (e) { }
         }
     }

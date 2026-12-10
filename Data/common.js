@@ -128,12 +128,12 @@ function normalize_track_key(rawPath, subSong) {
     if (p.indexOf("file:" + BS + BS) === 0) {
         p = p.slice(7);
     }
-    const marker = BS + "music" + BS;
+    const marker = BS + "data" + BS + "music" + BS;
     const idx = p.lastIndexOf(marker);
     if (idx >= 0) {
-        p = "music" + BS + p.slice(idx + marker.length);
-    } else if (p.indexOf("music" + BS) !== 0) {
-        const plainIdx = p.lastIndexOf("music" + BS);
+        p = "data" + BS + "music" + BS + p.slice(idx + marker.length);
+    } else if (p.indexOf("data" + BS + "music" + BS) !== 0) {
+        const plainIdx = p.lastIndexOf("data" + BS + "music" + BS);
         if (plainIdx >= 0) {
             p = p.slice(plainIdx);
         }

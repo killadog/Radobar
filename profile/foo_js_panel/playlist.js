@@ -1739,29 +1739,25 @@ function delete_selected_tracks_to_recycle_bin(p) {
         }, 1400);
     }, 200);
 }
+
 function resolve_portable_path(oldPath) {
     if (!oldPath || is_http_url(oldPath))
         return null;
     if (utils.IsFile(oldPath))
         return null;
     const low = oldPath.toLowerCase();
-    const markers = new Array(BS + "data" + BS + "music" + BS, BS + "music" + BS);
-    for (let m = 0; m < markers.length; m++) {
-        const idx = low.lastIndexOf(markers[m]);
-        if (idx >= 0) {
-            const relPart = oldPath.slice(idx + markers[m].length);
-            const candidates = new Array(
-                ROOT_DIR + "Data" + BS + "Music" + BS + relPart,
-                ROOT_DIR + "Music" + BS + relPart);
-            for (let c = 0; c < candidates.length; c++) {
-                if (utils.IsFile(candidates[c])) {
-                    return candidates[c];
-                }
-            }
+    const marker = BS + "data" + BS + "music" + BS;
+    const idx = low.lastIndexOf(marker);
+    if (idx >= 0) {
+        const relPart = oldPath.slice(idx + marker.length);
+        const candidate = ROOT_DIR + "Data" + BS + "Music" + BS + relPart;
+        if (utils.IsFile(candidate)) {
+            return candidate;
         }
     }
     return null;
 }
+
 function repair_all_playlists_paths() {
     let totalFixed = 0;
     const plCount = plman.PlaylistCount;

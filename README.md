@@ -1,24 +1,25 @@
 [English](#english) | [Русский](#русский)
+
 <div align="center">
    
 # Radobar
 
-**Rad**ical **o**verhaul for foo**bar** — a lightweight JS UI script suite and portable x64 setup for foobar2000.
+**Rad**ical **o**verhaul for foo**bar** — a lightweight JS UI script suite and portable x64 setup for foobar2000
 
-![123](https://img.shields.io/badge/foobar2000-x64-blue)
-![JS Panel](https://img.shields.io/badge/JS%20Panel-1.13%2B-blue)
-![123](https://img.shields.io/badge/Windows-10%20%7C%2011-blue)
+![](https://img.shields.io/badge/foobar2000-x64-blue)
+![](https://img.shields.io/badge/JS%20Panel-1.13%2B-blue)
+![](https://img.shields.io/badge/Windows-10%20%7C%2011-blue)
+
+[Key Features](#en-features) · [Quick Start](#en-quickstart) · [Data\Music](#en-music) · [Radio Covers](#en-radio) · [Hotkeys & Controls](#en-hotkeys) · [Visualizer](#en-visualizer) · [Custom Effects & Languages](#en-custom) · [Repository Structure](#en-structure) · [Credits & License](#en-credits)
+
+<img src="img/Radobar_Preview.webp" alt="Radobar preview" width="800" />
 
 </div>
 
-<p align="center">
-<img src="img/Radobar_Preview.webp" alt="Radobar preview" width="800" />
-</p>
-
 ---
 
-<a name="english"></a>
-## English
+
+## <a id="english"></a>English
 
 **Radobar** is a modular UI and script suite for **[foobar2000](https://foobar2000.org) (x64)** built around a single component — **[JS Panel](https://github.com/santiagorod92/foo_js_panel) (foo_js_panel)**. Designed with a seamless unified background across all 5 panels, customizable color schemes and live animated wallpapers, a smart podcast mode, and single-file deployment.
 
@@ -26,7 +27,7 @@
 
 ---
 
-### ✨ Key Features
+### <a id="en-features"></a>✨ Key Features
 * **Single-Component Architecture:** All logic and UI run purely on `foo_js_panel` without legacy 32-bit plugins or external utilities.
 * **Seamless Background & Effects:** A unified coordinate grid synchronizes static and animated background effects (`Data\Effects\*.js`) across all 5 panels with zero seams or borders.
 * **Themes, Fonts & Cover Glow:** Built-in color scheme presets, a custom color picker, dynamic ambient glow around the album art matching its colors, and on-the-fly font switching.
@@ -40,7 +41,7 @@
 
 ---
 
-### 🚀 Quick Start (Single-File Installation & Update)
+### <a id="en-quickstart"></a>🚀 Quick Start (Single-File Installation & Update)
 1. Download **`radobar_install_update.bat`** from the latest release (or from this repository) and place it into any empty folder.
 2. Run **`radobar_install_update.bat`**.
    > *Note on Windows SmartScreen / Antivirus:* Because `.bat` files downloaded from the internet are unsigned, Windows SmartScreen may display a warning (*"Windows protected your PC"*). Click **More info → Run anyway**.
@@ -55,14 +56,14 @@
 
 ---
 
-### 📂 Why the `Data\Music` folder?
+### <a id="en-music"></a>📂 Why the `Data\Music` folder?
 The **`Data\Music`** folder (or a directory junction to your main music library) serves as a single entry point for full Radobar portability:
 * **Drive-Letter Independence:** If you move the player folder to a USB drive, another partition, or another PC (where your music folder has a different drive letter or path), the scripts automatically repair paths for all tracks in playlists linked to `Data\Music`.
 * **Convenience Without Duplicating Files:** You don't need to copy gigabytes of music into the player folder — simply create a directory junction via the installer (or manually using `mklink /J`), and the player will treat your library as a local folder while the backup script (`radobar_backup.bat`) automatically skips it when creating backups.
 
 ---
 
-### 📻 Why the `Data\Radio_Covers` Folder?
+### <a id="en-radio"></a>📻 Why the `Data\Radio_Covers` Folder?
 Most internet radio stations do not broadcast album art in the stream and provide minimal metadata (often only setting the basic `Track Title` field upon connection and overwriting it with the current song title later).
 
 To display clean station logos both in the playlist and in the top panel:
@@ -72,7 +73,7 @@ To display clean station logos both in the playlist and in the top panel:
 
 ---
 
-### 🛠 Hotkeys & Controls
+### <a id="en-hotkeys"></a>🛠 Hotkeys & Controls
 * **`Space`** — Play / Pause.
 * **`Enter`** — Jump to the currently playing track (or play the selected track).
 * **`F2` / `Delete`** — Rename / remove playlist (in Playlist Manager) or remove tracks (in Playlist).
@@ -83,7 +84,7 @@ To display clean station logos both in the playlist and in the top panel:
 
 ---
 
-### 📊 About the Visualizer & Replacing It with a Third-Party Component
+### <a id="en-visualizer"></a>📊 About the Visualizer & Replacing It with a Third-Party Component
 Currently, the `foo_js_panel` scripting API does not provide direct out-of-the-box access to the live audio stream (real-time PCM/FFT data). Therefore, **Radobar's** built-in visualizer is written in pure JS and renders using the track's pre-calculated peak and RMS envelope (`utils.GetWaveformAsync`), while using rhythmic simulation for internet radio streams. This ensures minimal CPU usage, native x64 support without extra plugins, and a unified seamless background.
 
 If you prefer a classic real-time FFT spectrum analyzer or oscilloscope, you can easily replace the bottom-left panel with any built-in or third-party foobar2000 component (such as the native *Spectrum* element or [`foo_vis_spectrum_analyzer`](https://github.com/stuerp/foo_vis_spectrum_analyzer)):
@@ -95,7 +96,7 @@ If you prefer a classic real-time FFT spectrum analyzer or oscilloscope, you can
 
 ---
 
-### 🎨 Creating Custom Background Effects & Languages
+### <a id="en-custom"></a>🎨 Creating Custom Background Effects & Languages
 * **Custom Effects:** Drop `.js` file into `Data\Effects\`, and it will automatically appear in the effects menu. Include metadata comments at the top of your file:
   ```javascript
   // @name.en: My Custom Effect (animated)
@@ -111,7 +112,7 @@ If you prefer a classic real-time FFT spectrum analyzer or oscilloscope, you can
 
 ---
 
-### 📁 Repository Structure
+### <a id="en-structure"></a>📁 Repository Structure
 ```text
 ├── radobar_install_update.bat   # Automated portable installer & updater
 ├── radobar_backup.bat           # Creates timestamped backups in \Backup
@@ -128,25 +129,34 @@ If you prefer a classic real-time FFT spectrum analyzer or oscilloscope, you can
 └── profile\
     ├── config.sqlite            # Base foobar2000 configuration
     ├── theme.fth                # Default UI panel layout
-    └── foo_js_panel\            # Panel scripts (controls, now_playing, playlist, playlist_manager, visualizer)
+    └── foo_js_panel\            # Panel scripts (controls, now_playing, playlist,
+                                   playlist_manager, visualizer)
 ```
 
 ---
 
-### 🙏 Credits & License
+### <a id="en-credits"></a>🙏 Credits & License
 * **Components & Assets:**
   * [foobar2000](https://foobar2000.org) — audio player by [Peter Pawlowski](https://perkele.cc).
   * [JS Panel](https://github.com/santiagorod92/foo_js_panel) (foo_js_panel) — component by [Santiago Rodriguez](https://santirod.com).
   * [Eole](https://github.com/Ottodix/Eole-foobar-theme) — UI control icons (Data\img\Eole) are borrowed from the Eole theme by [Ottodix](https://github.com/Ottodix).
 
 * **License:** Distributed under the **MIT License**. See `LICENSE` for details.
-<a name="русский"></a>
-## Русский
+
+## <a id="русский"></a>Русский
+
 <div align="center">
 
 # Radobar
 
-**Rad**ical **o**verhaul for foo**bar** — лёгкий набор JS-скриптов и портативная x64-сборка для foobar2000.
+**Rad**ical **o**verhaul for foo**bar** — лёгкий набор JS-скриптов и портативная x64-сборка для foobar2000
+
+![](https://img.shields.io/badge/foobar2000-x64-blue)
+![](https://img.shields.io/badge/JS%20Panel-1.13%2B-blue)
+![](https://img.shields.io/badge/Windows-10%20%7C%2011-blue)
+
+[Возможности](#ru-features) · [Быстрый старт](#ru-quickstart) · [Папка Data\Music](#ru-music) · [Обложки радио](#ru-radio) · [Управление](#ru-hotkeys) · [Визуализатор](#ru-visualizer) · [Свои эффекты и языки](#ru-custom) · [Структура](#ru-structure) · [Благодарности и лицензия](#ru-credits)
+
 
 </div>
 
@@ -158,7 +168,7 @@ If you prefer a classic real-time FFT spectrum analyzer or oscilloscope, you can
 
 ---
 
-### ✨ Основные возможности
+### <a id="ru-features"></a>✨ Основные возможности
 * **Архитектура на одном компоненте:** Вся логика и интерфейс работают на `foo_js_panel` без устаревших 32-битных плагинов и внешних утилит.
 * **Бесшовный фон и эффекты:** Единая координатная сетка синхронизирует статичные и анимированные фоновые эффекты (`Data\Effects\*.js`) между всеми 5 панелями без стыков и рамок.
 * **Темы, шрифты и подсветка обложек:** Встроенные пресеты цветовых схем, палитра настроек, динамическое свечение вокруг обложки в тон арта и смена шрифтов на лету.
@@ -172,7 +182,7 @@ If you prefer a classic real-time FFT spectrum analyzer or oscilloscope, you can
 
 ---
 
-### 🚀 Быстрый старт (установка и обновление одним файлом)
+### <a id="ru-quickstart"></a>🚀 Быстрый старт (установка и обновление одним файлом)
 1. Скачайте **`radobar_install_update.bat`** из последнего релиза (или из этого репозитория) и поместите его в любую пустую папку.
 2. Запустите **`radobar_install_update.bat`**.
    > *Примечание про Windows SmartScreen / антивирусы:* Поскольку скачанные из интернета `.bat`-файлы не имеют цифровой подписи, фильтр Windows SmartScreen может показать предупреждение (*«Система Windows защитила ваш компьютер»*). Нажмите **Подробнее → Выполнить в любом случае**.
@@ -187,14 +197,14 @@ If you prefer a classic real-time FFT spectrum analyzer or oscilloscope, you can
 
 ---
 
-### 📂 Зачем нужна папка `Data\Music`?
+### <a id="ru-music"></a>📂 Зачем нужна папка `Data\Music`?
 Папка **`Data\Music`** (или символьная ссылка на вашу основную медиатеку) служит единой точкой входа для полной портативности Radobar:
 * **Независимость от буквы диска:** Если вы перенесёте папку с плеером на флешку, другой диск или другой компьютер (где у вашей папки с музыкой поменялась буква диска или путь), скрипты автоматически восстановят пути ко всем трекам в плейлистах, привязанным к `Data\Music`.
 * **Удобство без дублирования файлов:** Вам не нужно копировать гигабайты музыки внутрь папки с плеером — достаточно создать символьную ссылку (`junction`) через установщик (или вручную командой `mklink /J`), и плеер будет работать с вашей библиотекой как со своей локальной папкой, а скрипт бэкапа (`radobar_backup.bat`) автоматически пропустит её при создании резервных копий.
 
 ---
 
-### 📻 Зачем нужна папка `Data\Radio_Covers`?
+### <a id="ru-radio"></a>📻 Зачем нужна папка `Data\Radio_Covers`?
 Большинство интернет-радиостанций не передают обложки в потоке и отдают весьма скудные метаданные (часто только базовое поле `Track Title` при подключении, а при смене композиций затирают его текущим треком).
 
 Чтобы у радиостанций отображались аккуратные логотипы как в списке, так и в верхней панели:
@@ -204,7 +214,7 @@ If you prefer a classic real-time FFT spectrum analyzer or oscilloscope, you can
 
 ---
 
-### 🛠 Горячие клавиши и управление
+### <a id="ru-hotkeys"></a>🛠 Горячие клавиши и управление
 * **`Space`** — воспроизведение / пауза.
 * **`Enter`** — перейти к играющему треку (или запустить выделенный).
 * **`F2` / `Delete`** — переименование / удаление плейлиста (в менеджере) или удаление треков (в списке).
@@ -215,7 +225,7 @@ If you prefer a classic real-time FFT spectrum analyzer or oscilloscope, you can
 
 ---
 
-### 📊 О визуализаторе и замене его на сторонний компонент
+### <a id="ru-visualizer"></a>📊 О визуализаторе и замене его на сторонний компонент
 На данный момент скриптовый API компонента `foo_js_panel` не предоставляет прямого доступа к живому звуковому потоку (PCM/FFT-данным в реальном времени) из коробки. Поэтому встроенный визуализатор **Radobar** построен на чистом JS и работает по предрасчитанной огибающей пиков и RMS трека (`utils.GetWaveformAsync`), а для потокового радио использует ритмическую симуляцию. Это обеспечивает минимальную нагрузку на процессор, работу на x64 без лишних плагинов и поддержку единого фонового эффекта.
 
 Если вам нужен классический частотный FFT-анализатор или осциллограф в реальном времени, вы легко можете заменить нижнюю левую панель на любой штатный или сторонний компонент foobar2000 (например, встроенный *Spectrum* или компоненту [`foo_vis_spectrum_analyzer`](https://github.com/stuerp/foo_vis_spectrum_analyzer)):
@@ -227,7 +237,7 @@ If you prefer a classic real-time FFT spectrum analyzer or oscilloscope, you can
 
 ---
 
-### 🎨 Создание своих фоновых эффектов и языков
+### <a id="ru-custom"></a>🎨 Создание своих фоновых эффектов и языков
 * **Свои эффекты:** Положите `.js`-файл в папку `Data\Effects\`, и он автоматически появится в меню выбора эффектов. Укажите метаданные в первых строках файла:
   ```javascript
   // @name.ru: Мой эффект (анимация)
@@ -243,7 +253,7 @@ If you prefer a classic real-time FFT spectrum analyzer or oscilloscope, you can
 
 ---
 
-### 📁 Структура репозитория
+### <a id="ru-structure"></a>📁 Структура репозитория
 ```text
 ├── radobar_install_update.bat   # Автоматический портативный установщик и апдейтер
 ├── radobar_backup.bat           # Создание резервных копий с датой и временем в \Backup
@@ -260,12 +270,13 @@ If you prefer a classic real-time FFT spectrum analyzer or oscilloscope, you can
 └── profile\
     ├── config.sqlite            # Базовая конфигурация foobar2000
     ├── theme.fth                # Разметка панелей Default UI
-    └── foo_js_panel\            # Скрипты 5 панелей (controls, now_playing, playlist, playlist_manager, visualizer)
+    └── foo_js_panel\            # Скрипты 5 панелей (controls, now_playing, playlist,
+                                   playlist_manager, visualizer)
 ```
 
 ---
 
-### 🙏 Благодарности и лицензия
+### <a id="ru-credits"></a>🙏 Благодарности и лицензия
 
 * **Компоненты и ресурсы:**
   * **[foobar2000](https://foobar2000.org)** — аудиоплеер от [Peter Pawlowski](https://perkele.cc).

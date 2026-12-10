@@ -105,6 +105,16 @@ function save_current_as_preset() {
     window.NotifyOthers("open_theme_presets", "");
 }
 
+function confirm_reset_dialog(message, title) {
+    try {
+        const wsh = new ActiveXObject("WScript.Shell");
+        const ans = wsh.Popup(message, 0, title, 4 + 48 + 256);
+        return ans === 6;
+    } catch (e) {
+        return false;
+    }
+}
+
 function open_theme_menu(btn) {
     const menu = window.CreatePopupMenu();
     const langSubMenu = window.CreatePopupMenu();
@@ -195,6 +205,10 @@ function open_theme_menu(btn) {
         isModalOpenInPlaylist = true;
         window.NotifyOthers("open_effect_settings", "");
     } else if (idx === 5) {
+        const baseLabel = L("menu_reset_colors");
+        if (!confirm_reset_dialog(baseLabel + "?", baseLabel)) {
+            return;
+        }
         isModalOpenInPlaylist = false;
         const prevVisMode = uiTheme.visMode;
         const prevLang = uiTheme.lang;

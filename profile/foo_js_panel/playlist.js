@@ -1311,6 +1311,7 @@ function save_playlist_last_tracks(map) {
 }
 let playlistLastTracks = load_playlist_last_tracks();
 let lastTimeSaveSec = -1;
+let ignoreNextStopSave = false;
 function is_podcast_playlist(plName) {
     const raw = playlistLastTracks[plName];
     return Boolean(raw && typeof raw === "object" && raw.podcast === true);
@@ -3484,7 +3485,11 @@ function on_playback_stop(reason) {
             advance_podcast_to_next_item(finishedName, finishedKey);
         }
     } else if (reason === 0) {
-        update_current_track_position(true, false);
+        if (ignoreNextStopSave) {
+            ignoreNextStopSave = false;
+        } else {
+            update_current_track_position(true, false);
+        }
     }
     if (reason !== 2) {
         lastPlayingPodName = "";

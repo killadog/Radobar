@@ -113,8 +113,6 @@ If you prefer a classic real-time FFT spectrum analyzer or oscilloscope, you can
 
 ### 📁 Repository Structure
 ```text
-├── README.md
-├── LICENSE
 ├── radobar_install_update.bat   # Automated portable installer & updater
 ├── radobar_backup.bat           # Creates timestamped backups in \Backup
 ├── Data\
@@ -247,8 +245,6 @@ If you prefer a classic real-time FFT spectrum analyzer or oscilloscope, you can
 
 ### 📁 Структура репозитория
 ```text
-├── README.md
-├── LICENSE
 ├── radobar_install_update.bat   # Автоматический портативный установщик и апдейтер
 ├── radobar_backup.bat           # Создание резервных копий с датой и временем в \Backup
 ├── Data\

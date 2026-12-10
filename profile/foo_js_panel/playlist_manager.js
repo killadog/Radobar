@@ -8,6 +8,10 @@ window.DefineScript('Playlist Manager', {
 
 /* ============================================================================
 НАСТРОЙКИ МЕНЕДЖЕРА ПЛЕЙЛИСТОВ (PLAYLIST MANAGER) — можно менять значения ниже
+----------------------------------------------------------------------------
+scanMusicSubfolders : true  — при привязке плейлиста к папке автоматически
+                              сканировать все подпапки 1-го уровня в Data\Music\
+                      false — показывать только папки из текущих плейлистов
 ============================================================================ */
 const PM_SETTINGS = {
     fontFamily: "Segoe UI",
@@ -22,11 +26,13 @@ const PM_SETTINGS = {
     showStatusIcons: true,
     statusIconSize: 14,
     autoSyncFolders: true,
+    scanMusicSubfolders: true,
     scrollbarWidth: 6,
     sbAutoHide: true,
     sbHideDelayMs: 1200,
     sbFadeSpeed: 0.14
 };
+
 
 let uiTheme = load_theme();
 if (typeof set_active_language === "function") {
@@ -558,6 +564,22 @@ function get_music_subfolders() {
             rel: rel
         });
     }
+    if (PM_SETTINGS.scanMusicSubfolders) {
+        const musicRoot = ROOT_DIR + "Data" + BS + "Music";
+        try {
+            const fso = new ActiveXObject("Scripting.FileSystemObject");
+            if (fso.FolderExists(musicRoot)) {
+                const subEnum = new Enumerator(fso.GetFolder(musicRoot).SubFolders);
+                for (; !subEnum.atEnd(); subEnum.moveNext()) {
+                    const subFolder = subEnum.item();
+                    const subName = String(subFolder.Name || "");
+                    if (!subName || subName.charAt(0) === ".")
+                        continue;
+                    add_candidate(String(subFolder.Path));
+                }
+            }
+        } catch (e) { }
+    }
     for (let p = 0; p < plman.PlaylistCount; p++) {
         const list = plman.GetPlaylistItems(p);
         for (let i = 0; i < list.Count; i++) {
@@ -573,19 +595,15 @@ function get_music_subfolders() {
     for (let p = 0; p < plman.PlaylistCount; p++) {
         const name = plman.GetPlaylistName(p);
         const test1 = ROOT_DIR + "Data" + BS + "Music" + BS + name;
-        const test2 = ROOT_DIR + "Music" + BS + name;
         const probe1 = [];
         scan_audio_files_in_folder(test1, probe1);
         if (probe1.length > 0)
             add_candidate(test1);
-        const probe2 = [];
-        scan_audio_files_in_folder(test2, probe2);
-        if (probe2.length > 0)
-            add_candidate(test2);
     }
     found.sort((a, b) => a.name.localeCompare(b.name));
     return found;
 }
+
 function sync_playlist_with_folder(p, relFolder) {
     if (p < 0 || p >= plman.PlaylistCount || is_playlist_locked(p))
         return false;

@@ -14,31 +14,37 @@ function ffIsLightBg(bgCol) {
     return (0.299 * r + 0.587 * g + 0.114 * b) > 135;
 }
 
+function ffDrawSpriteToGraphics(g, size, rgbCol, isAccent) {
+    g.SetSmoothingMode(4);
+    const cx = size * 0.5;
+    const cy = size * 0.5;
+    const maxR = size * 0.46;
+
+    const steps = 6;
+    for (let i = steps; i >= 1; i--) {
+        const t = i / steps;
+        const r = maxR * t;
+        const alpha = Math.max(2, Math.round((isAccent ? 38 : 30) * Math.pow(1.0 - t * 0.85, 1.6)));
+        const col = ((alpha << 24) | (rgbCol & 0x00FFFFFF)) >>> 0;
+        g.FillEllipse(cx - r, cy - r, r * 2, r * 2, col);
+    }
+
+    const coreR = Math.max(1.2, size * 0.11);
+    const coreCol = ((220 << 24) | (rgbCol & 0x00FFFFFF)) >>> 0;
+    g.FillEllipse(cx - coreR, cy - coreR, coreR * 2, coreR * 2, coreCol);
+}
+
 function ffGetSprite(size, rgbCol, isAccent) {
-    const key = size + "-" + (rgbCol >>> 0) + "-" + (isAccent ? 1 : 0);
+    const key = "live_fireflies_" + size + "_" + (rgbCol >>> 0) + "_" + (isAccent ? 1 : 0);
+    if (typeof get_or_create_effect_tile === "function") {
+        return get_or_create_effect_tile(key, size, size, (g) => {
+            ffDrawSpriteToGraphics(g, size, rgbCol, isAccent);
+        });
+    }
     if (!ffSpriteCache[key]) {
         const bmp = gdi.CreateImage(size, size);
         const g = bmp.GetGraphics();
-        g.SetSmoothingMode(4);
-        const cx = size * 0.5;
-        const cy = size * 0.5;
-        const maxR = size * 0.46;
-
-        // Мягкий внешний ореол
-        const steps = 6;
-        for (let i = steps; i >= 1; i--) {
-            const t = i / steps;
-            const r = maxR * t;
-            const alpha = Math.max(2, Math.round((isAccent ? 38 : 30) * Math.pow(1.0 - t * 0.85, 1.6)));
-            const col = ((alpha << 24) | (rgbCol & 0x00FFFFFF)) >>> 0;
-            g.FillEllipse(cx - r, cy - r, r * 2, r * 2, col);
-        }
-
-        // Яркое ядро в центре
-        const coreR = Math.max(1.2, size * 0.11);
-        const coreCol = ((220 << 24) | (rgbCol & 0x00FFFFFF)) >>> 0;
-        g.FillEllipse(cx - coreR, cy - coreR, coreR * 2, coreR * 2, coreCol);
-
+        ffDrawSpriteToGraphics(g, size, rgbCol, isAccent);
         bmp.ReleaseGraphics(g);
         ffSpriteCache[key] = bmp;
     }
@@ -100,13 +106,11 @@ function ffRender(gr, w, h, theme) {
     for (let i = 0; i < flies.length; i++) {
         const f = flies[i];
 
-        // Плавное парение с покачиванием и зацикливанием по ячейке
         let fx = (f.bx + f.vx * t + Math.sin(t * f.swayFreq + f.swayPhase) * f.swayAmp) % ts;
         let fy = (f.by + f.vy * t + Math.cos(t * f.swayFreq * 0.7 + f.swayPhase) * (f.swayAmp * 0.5)) % ts;
         if (fx < 0) fx += ts;
         if (fy < 0) fy += ts;
 
-        // Плавное дыхание (мерцание от 0.25 до 1.0)
         const pulse = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(t * f.pulseFreq + f.pulsePhase));
         const alpha = Math.round(255 * pulse);
         if (alpha <= 8) continue;

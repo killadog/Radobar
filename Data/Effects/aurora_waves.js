@@ -47,30 +47,14 @@ function _awDrawWaveBand(g, ts, baseX, amp, phase, widthHalf, rgb, peakAlpha) {
     }
 }
 
-function _awGetTile(lightMode, accentCol, seed) {
-    const acRgb = accentCol & 0x00FFFFFF;
-    const s = (seed >>> 0) || 31907;
-    const key = (lightMode ? "L_" : "D_") + acRgb + "_s" + s;
-    if (_awTileCache[key]) return _awTileCache[key];
-
-    const keys = Object.keys(_awTileCache);
-    if (keys.length >= 6) {
-        for (let k = 0; k < keys.length; k++) {
-            try { _awTileCache[keys[k]].Dispose(); } catch (e) {}
-            delete _awTileCache[keys[k]];
-        }
-    }
+function _awDrawTileToGraphics(g, ts, lightMode, acRgb, s) {
+    g.SetSmoothingMode(4);
 
     let st = s;
     function rnd() {
         st = (Math.imul(st, 1664525) + 1013904223) >>> 0;
         return st / 4294967296;
     }
-
-    const ts = _awTileSize;
-    const bmp = gdi.CreateImage(ts, ts);
-    const g = bmp.GetGraphics();
-    g.SetSmoothingMode(4);
 
     const r = (acRgb >> 16) & 0xFF;
     const grn = (acRgb >> 8) & 0xFF;
@@ -100,7 +84,33 @@ function _awGetTile(lightMode, accentCol, seed) {
         const isLight = (st & 0x80000000) !== 0;
         g.FillSolidRect(gx, gy, 1, 1, ((9 << 24) | (isLight ? 0xFFFFFF : 0x000000)) >>> 0);
     }
+}
 
+function _awGetTile(lightMode, accentCol, seed) {
+    const acRgb = accentCol & 0x00FFFFFF;
+    const s = (seed >>> 0) || 31907;
+    const ts = _awTileSize;
+    const key = "aurora_waves_" + (lightMode ? "L_" : "D_") + acRgb + "_s" + s;
+
+    if (typeof get_or_create_effect_tile === "function") {
+        return get_or_create_effect_tile(key, ts, ts, (g) => {
+            _awDrawTileToGraphics(g, ts, lightMode, acRgb, s);
+        });
+    }
+
+    if (_awTileCache[key]) return _awTileCache[key];
+
+    const keys = Object.keys(_awTileCache);
+    if (keys.length >= 6) {
+        for (let k = 0; k < keys.length; k++) {
+            try { _awTileCache[keys[k]].Dispose(); } catch (e) {}
+            delete _awTileCache[keys[k]];
+        }
+    }
+
+    const bmp = gdi.CreateImage(ts, ts);
+    const g = bmp.GetGraphics();
+    _awDrawTileToGraphics(g, ts, lightMode, acRgb, s);
     bmp.ReleaseGraphics(g);
     _awTileCache[key] = bmp;
     return bmp;

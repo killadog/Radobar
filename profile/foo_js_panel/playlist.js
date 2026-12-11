@@ -3516,6 +3516,10 @@ function on_notify_data(name, info) {
         try {
             const parsed = JSON.parse(info);
             uiTheme = Object.assign(uiTheme, parsed);
+            if (parsed._forceReloadEffect && typeof invalidate_effect_cache === "function") {
+                invalidate_effect_cache(uiTheme.effect);
+                delete uiTheme._forceReloadEffect;
+            }
             if (typeof set_active_language === "function" && uiTheme.lang) {
                 set_active_language(uiTheme.lang);
             }

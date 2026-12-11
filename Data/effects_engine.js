@@ -1,5 +1,5 @@
 // Движок фоновых эффектов для панелей foobar2000 (JS Panel)
-// Расположение: fb2kPortable\Data\effects_engine.js
+// Расположение: \Data\effects_engine.js
 
 const FX_RAM_CACHE = {};
 const FX_RAM_KEYS = [];

@@ -7,10 +7,10 @@
 **Rad**ical **o**verhaul for foo**bar** — a lightweight JS UI script suite and portable x64 setup for foobar2000
 
 ![](https://img.shields.io/badge/foobar2000-x64-blue)
-![](https://img.shields.io/badge/JS%20Panel-1.13%2B-blue)
+![](https://img.shields.io/badge/JS%20Panel-1.17%2B-blue)
 ![](https://img.shields.io/badge/Windows-10%20%7C%2011-blue)
 
-[Key Features](#en-features) · [Quick Start](#en-quickstart) · [Data\Music](#en-music) · [Radio Covers](#en-radio) · [Hotkeys & Controls](#en-hotkeys) · [Visualizer](#en-visualizer) · [Custom Effects & Languages](#en-custom) · [Repository Structure](#en-structure) · [Credits & License](#en-credits)
+[Key Features](#en-features) · [Quick Start](#en-quickstart) · [Data\Music](#en-music) · [Radio Covers](#en-radio) · [Hotkeys & Controls](#en-hotkeys) · [Custom Effects & Languages](#en-custom) · [Repository Structure](#en-structure) · [Credits & License](#en-credits)
 
 <img src="img/Radobar_Preview.webp" alt="Radobar preview" width="800" />
 
@@ -30,6 +30,7 @@
 ### <a id="en-features"></a>✨ Key Features
 * **Single-Component Architecture:** All logic and UI run purely on `foo_js_panel` without legacy 32-bit plugins or external utilities.
 * **Seamless Background & Effects:** A unified coordinate grid synchronizes static and animated background effects (`Data\Effects\*.js`) across all 5 panels with zero seams or borders.
+* **Live Audio Visualizer:** Real-time FFT spectrum analyzer and dB peak meter working on both local tracks and internet radio streams.
 * **Themes, Fonts & Cover Glow:** Built-in color scheme presets, a custom color picker, dynamic ambient glow around the album art matching its colors, and on-the-fly font switching.
 * **Per-Playlist Playback Memory:** Automatically remembers the last played track and playback timestamp for every playlist so you can resume right where you left off.
 * **Smart Podcast Mode:** Remembers playback position per episode, displays individual progress bars and a "Played" badge in the list, auto-stops after the current episode finishes, and parses **ID3v2 CHAP** chapters with interactive seeking.
@@ -84,18 +85,6 @@ To display clean station logos both in the playlist and in the top panel:
 * **Left-click on Visualizer** — Pause/resume animation; **Right-click** — Switch mode (*Spectrum*, *Peak Meter*, *Both*).
 * **Hover over Track Counter (in Playlist Manager)** — Display total duration of the entire playlist.
 * **Hover over Radio Timer / Traffic (in Top Panel)** — Display cumulative all-time listening duration and traffic (`Σ`). Reset stats via Right-click.
-
----
-
-### <a id="en-visualizer"></a>📊 About the Visualizer & Replacing It with a Third-Party Component
-Currently, the `foo_js_panel` scripting API does not provide direct out-of-the-box access to the live audio stream (real-time PCM/FFT data). Therefore, **Radobar's** built-in visualizer is written in pure JS and renders using the track's pre-calculated peak and RMS envelope (`utils.GetWaveformAsync`), while using rhythmic simulation for internet radio streams. This ensures minimal CPU usage, native x64 support without extra plugins, and a unified seamless background.
-
-If you prefer a classic real-time FFT spectrum analyzer or oscilloscope, you can easily replace the bottom-left panel with any built-in or third-party foobar2000 component (such as the native *Spectrum* element or [`foo_vis_spectrum_analyzer`](https://github.com/stuerp/foo_vis_spectrum_analyzer)):
-1. Open **View → Layout → Enable layout editing mode** in the player's top menu.
-2. Right-click the visualizer panel and select **Replace UI Element...**
-3. Pick your desired visualization element from the list, then turn off layout editing mode (**View → Layout → Enable layout editing mode**).
-
-> *Note:* Replacing the panel with a third-party UI element will disable Radobar's unified seamless background and color scheme in that area (it will use the selected component's own background instead).
 
 ---
 
@@ -155,10 +144,10 @@ If you prefer a classic real-time FFT spectrum analyzer or oscilloscope, you can
 **Rad**ical **o**verhaul for foo**bar** — лёгкий набор JS-скриптов и портативная x64-сборка для foobar2000
 
 ![](https://img.shields.io/badge/foobar2000-x64-blue)
-![](https://img.shields.io/badge/JS%20Panel-1.13%2B-blue)
+![](https://img.shields.io/badge/JS%20Panel-1.17%2B-blue)
 ![](https://img.shields.io/badge/Windows-10%20%7C%2011-blue)
 
-[Возможности](#ru-features) · [Быстрый старт](#ru-quickstart) · [Папка Data\Music](#ru-music) · [Обложки радио](#ru-radio) · [Управление](#ru-hotkeys) · [Визуализатор](#ru-visualizer) · [Свои эффекты и языки](#ru-custom) · [Структура](#ru-structure) · [Благодарности и лицензия](#ru-credits)
+[Возможности](#ru-features) · [Быстрый старт](#ru-quickstart) · [Папка Data\Music](#ru-music) · [Обложки радио](#ru-radio) · [Управление](#ru-hotkeys) · [Свои эффекты и языки](#ru-custom) · [Структура](#ru-structure) · [Благодарности и лицензия](#ru-credits)
 
 
 </div>
@@ -174,6 +163,7 @@ If you prefer a classic real-time FFT spectrum analyzer or oscilloscope, you can
 ### <a id="ru-features"></a>✨ Основные возможности
 * **Архитектура на одном компоненте:** Вся логика и интерфейс работают на `foo_js_panel` без устаревших 32-битных плагинов и внешних утилит.
 * **Бесшовный фон и эффекты:** Единая координатная сетка синхронизирует статичные и анимированные фоновые эффекты (`Data\Effects\*.js`) между всеми 5 панелями без стыков и рамок.
+* **Живой аудиовизуализатор:** Частотный FFT-анализатор спектра и пик-метр в дБ в реальном времени, работающий как на локальных треках, так и на потоковом интернет-радио.
 * **Темы, шрифты и подсветка обложек:** Встроенные пресеты цветовых схем, палитра настроек, динамическое свечение вокруг обложки в тон арта и смена шрифтов на лету.
 * **Память позиции в каждом плейлисте:** Для каждого плейлиста автоматически запоминается последний проигранный трек и позиция воспроизведения в нём, чтобы при возврате к плейлисту можно было продолжить с того же места.
 * **Умный режим подкастов:** Запоминание позиции воспроизведения каждого выпуска, индивидуальные прогресс-бары и отметка «Прослушано» в списке, автостоп после окончания выпуска, а также чтение глав **ID3v2 CHAP** с навигацией.
@@ -228,18 +218,6 @@ If you prefer a classic real-time FFT spectrum analyzer or oscilloscope, you can
 * **Клик по визуализатору** — пауза/возобновление анимации; **ПКМ** — выбор режима (*Спектр*, *Пик-метр*, *Оба*).
 * **Наведение на счётчик треков (в менеджере плейлистов)** — показать общую длительность всего плейлиста.
 * **Наведение на таймер / трафик радио (в верхней панели)** — показать суммарное время и трафик за всё время (`Σ`); сброс статистики — через ПКМ.
-
----
-
-### <a id="ru-visualizer"></a>📊 О визуализаторе и замене его на сторонний компонент
-На данный момент скриптовый API компонента `foo_js_panel` не предоставляет прямого доступа к живому звуковому потоку (PCM/FFT-данным в реальном времени) из коробки. Поэтому встроенный визуализатор **Radobar** построен на чистом JS и работает по предрасчитанной огибающей пиков и RMS трека (`utils.GetWaveformAsync`), а для потокового радио использует ритмическую симуляцию. Это обеспечивает минимальную нагрузку на процессор, работу на x64 без лишних плагинов и поддержку единого фонового эффекта.
-
-Если вам нужен классический частотный FFT-анализатор или осциллограф в реальном времени, вы легко можете заменить нижнюю левую панель на любой штатный или сторонний компонент foobar2000 (например, встроенный *Spectrum* или компоненту [`foo_vis_spectrum_analyzer`](https://github.com/stuerp/foo_vis_spectrum_analyzer)):
-1. Откройте в верхнем меню плеера **View → Layout → Enable layout editing mode**.
-2. Кликните правой кнопкой мыши по панели визуализатора и выберите **Replace UI Element...**
-3. Выберите нужный элемент визуализации из списка и снова отключите режим редактирования макета (**View → Layout → Enable layout editing mode**).
-
-> *Обратите внимание:* при замене панели на сторонний UI-элемент в этой области перестанет отображаться единый бесшовный фон и цветовая схема Radobar (они заменятся фоном выбранного компонента).
 
 ---
 

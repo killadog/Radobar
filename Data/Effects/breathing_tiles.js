@@ -5,12 +5,20 @@
 const hgRadius = 32;
 const hgStepX = Math.round(hgRadius * 1.5);
 const hgStepY = Math.round(hgRadius * Math.sqrt(3));
-const hgGlowLevels = 8;
+const hgGlowLevels = 6;
 
 const hgZoneW = 680;
 const hgZoneH = 480;
+
 let hgNodesCache = null;
 let hgNodesSeed = -1;
+
+let hgLastTick = -1;
+let hgLastTickSeed = -1;
+let hgActiveNodesCache = null;
+
+let hgCellLvlBuf = new Uint8Array(4096);
+let hgDirtyList = new Int32Array(2048);
 
 function hgIsLightBg(bgCol) {
     const r = (bgCol >> 16) & 0xFF;
@@ -52,7 +60,7 @@ function hgGetNodes(seed) {
     const list = [];
     const count = 5;
     for (let i = 0; i < count; i++) {
-        const rad = 145 + rnd() * 65;
+        const rad = 140 + rnd() * 60;
         list.push({
             bx: ((i + 0.5) / count) * hgZoneW + (rnd() - 0.5) * 90,
             by: rnd() * hgZoneH,
@@ -70,11 +78,49 @@ function hgGetNodes(seed) {
         });
     }
     hgNodesCache = list;
+    hgLastTick = -1;
     return list;
 }
 
-function hgGetGridTile(lightMode) {
-    const cacheName = "glass-hex-crystal-v6-" + (lightMode ? "L" : "D");
+function hgGetActiveNodes(seed) {
+    const s = (seed >>> 0) || 13579;
+    const tick = (Date.now() / 32) | 0;
+    if (hgActiveNodesCache && hgLastTick === tick && hgLastTickSeed === s) {
+        return hgActiveNodesCache;
+    }
+    hgLastTick = tick;
+    hgLastTickSeed = s;
+
+    const nodes = hgGetNodes(s);
+    const nodeCount = nodes.length;
+    if (!hgActiveNodesCache || hgActiveNodesCache.length !== nodeCount) {
+        hgActiveNodesCache = new Array(nodeCount);
+    }
+
+    const t = Date.now() * 0.001;
+    for (let i = 0; i < nodeCount; i++) {
+        const n = nodes[i];
+        let nx = (n.bx + Math.sin(t * n.fx + n.px) * n.ax) % hgZoneW;
+        let ny = (n.by + Math.cos(t * n.fy + n.py) * n.ay) % hgZoneH;
+        if (nx < 0)
+            nx += hgZoneW;
+        if (ny < 0)
+            ny += hgZoneH;
+        const pulse = 0.65 + 0.35 * (0.5 + 0.5 * Math.sin(t * n.pulseFreq + n.pulsePhase));
+        hgActiveNodesCache[i] = {
+            x: nx,
+            y: ny,
+            rad: n.rad,
+            radSq: n.radSq,
+            invRadSq: n.invRadSq,
+            gain: pulse
+        };
+    }
+    return hgActiveNodesCache;
+}
+
+function hgGetSolidGridTile(bgCol, lightMode) {
+    const cacheName = "glass-hex-solid-v7-" + (bgCol >>> 0) + "-" + (lightMode ? "L" : "D");
     const tw = hgStepX * 4;
     const th = hgStepY * 4;
 
@@ -86,6 +132,7 @@ function hgGetGridTile(lightMode) {
         const bigBmp = gdi.CreateImage(bigW, bigH);
         const bg = bigBmp.GetGraphics();
         bg.SetSmoothingMode(4);
+        bg.FillSolidRect(0, 0, bigW, bigH, bgCol);
 
         const bodyCol = ((lightMode ? 10 : 12) << 24 | 0x000000) >>> 0;
         const topFacetCol = ((lightMode ? 24 : 16) << 24 | 0xFFFFFF) >>> 0;
@@ -135,19 +182,19 @@ function hgGetGridTile(lightMode) {
         g.DrawImage(bigBmp, 0, 0, tw, th, 0, 0, bigW, bigH);
         try {
             bigBmp.Dispose();
-        } catch (e) {}
+        } catch (e) { }
     });
 }
 
 function hgGetGlowAtlas(acRgb, lightMode) {
-    const sz = 72;
-    const key = "glass-hex-atlas-v6-" + (acRgb >>> 0) + "-" + (lightMode ? "L" : "D");
+    const sz = 64;
+    const key = "glass-hex-atlas-v8-" + (acRgb >>> 0) + "-" + (lightMode ? "L" : "D");
     return get_or_create_effect_tile(key, sz * hgGlowLevels, sz, function (g) {
         g.SetSmoothingMode(4);
         const cy = sz * 0.5;
-        const baseOuterA = lightMode ? 20 : 24;
-        const baseInnerA = lightMode ? 32 : 38;
-        const baseRimA = lightMode ? 110 : 130;
+        const baseOuterA = lightMode ? 22 : 26;
+        const baseInnerA = lightMode ? 34 : 40;
+        const baseRimA = lightMode ? 115 : 135;
 
         for (let lvl = 0; lvl < hgGlowLevels; lvl++) {
             const k = (lvl + 1) / hgGlowLevels;
@@ -180,94 +227,121 @@ function hgRender(gr, w, h, theme, withBg) {
     const acRgb = accentCol & 0x00FFFFFF;
 
     if (withBg) {
-        gr.FillSolidRect(0, 0, w, h, bgCol);
+        draw_tiled_effect(gr, w, h, hgGetSolidGridTile(bgCol, lightMode));
     }
-
-    draw_tiled_effect(gr, w, h, hgGetGridTile(lightMode));
 
     const pos = (typeof get_panel_global_pos === "function") ? get_panel_global_pos() : { x: 0, y: 0 };
     const atlas = hgGetGlowAtlas(acRgb, lightMode);
     const gSz = atlas.Height;
     const gHalf = gSz * 0.5;
-    const t = Date.now() * 0.001;
 
-    const nodes = hgGetNodes(seed);
-    const nodeCount = nodes.length;
-    const activeNodes = new Array(nodeCount);
-    for (let i = 0; i < nodeCount; i++) {
-        const n = nodes[i];
-        let nx = (n.bx + Math.sin(t * n.fx + n.px) * n.ax) % hgZoneW;
-        let ny = (n.by + Math.cos(t * n.fy + n.py) * n.ay) % hgZoneH;
-        if (nx < 0) nx += hgZoneW;
-        if (ny < 0) ny += hgZoneH;
-        const pulse = 0.65 + 0.35 * (0.5 + 0.5 * Math.sin(t * n.pulseFreq + n.pulsePhase));
-        activeNodes[i] = {
-            x: nx,
-            y: ny,
-            rad: n.rad,
-            radSq: n.radSq,
-            invRadSq: n.invRadSq,
-            gain: pulse
-        };
-    }
+    const activeNodes = hgGetActiveNodes(seed);
+    const nodeCount = activeNodes.length;
 
     const startCol = Math.floor(pos.x / hgStepX) - 1;
     const endCol = Math.floor((pos.x + w) / hgStepX) + 1;
     const startRow = Math.floor(pos.y / hgStepY) - 1;
     const endRow = Math.floor((pos.y + h) / hgStepY) + 1;
-    const halfZoneW = hgZoneW * 0.5;
-    const halfZoneH = hgZoneH * 0.5;
 
-    for (let col = startCol; col <= endCol; col++) {
-        const gx = col * hgStepX;
-        const lx = gx - pos.x;
-        const oddShift = (col & 1) ? (hgStepY * 0.5) : 0;
-        let wx = gx % hgZoneW;
-        if (wx < 0) wx += hgZoneW;
+    const colsSpan = endCol - startCol + 1;
+    const rowsSpan = endRow - startRow + 1;
+    const totalCells = colsSpan * rowsSpan;
+    if (totalCells <= 0)
+        return;
 
-        for (let row = startRow; row <= endRow; row++) {
-            const gy = row * hgStepY + oddShift;
-            let wy = gy % hgZoneH;
-            if (wy < 0) wy += hgZoneH;
+    if (hgCellLvlBuf.length < totalCells) {
+        hgCellLvlBuf = new Uint8Array(totalCells + 512);
+    }
+    if (hgDirtyList.length < totalCells) {
+        hgDirtyList = new Int32Array(totalCells + 512);
+    }
 
-            let maxK = 0;
-            for (let nIdx = 0; nIdx < nodeCount; nIdx++) {
-                const nd = activeNodes[nIdx];
-                let dx = Math.abs(wx - nd.x);
-                if (dx > halfZoneW) dx = hgZoneW - dx;
-                if (dx >= nd.rad) continue;
+    let dirtyCount = 0;
 
-                let dy = Math.abs(wy - nd.y);
-                if (dy > halfZoneH) dy = hgZoneH - dy;
-                if (dy >= nd.rad) continue;
+    const minTileX = Math.floor(pos.x / hgZoneW) - 1;
+    const maxTileX = Math.floor((pos.x + w) / hgZoneW) + 1;
+    const minTileY = Math.floor(pos.y / hgZoneH) - 1;
+    const maxTileY = Math.floor((pos.y + h) / hgZoneH) + 1;
 
-                const d2 = dx * dx + dy * dy;
-                if (d2 < nd.radSq) {
-                    const u = 1.0 - d2 * nd.invRadSq;
-                    const smooth = u * u * nd.gain;
-                    if (smooth > maxK) maxK = smooth;
-                }
+    for (let nIdx = 0; nIdx < nodeCount; nIdx++) {
+        const nd = activeNodes[nIdx];
+        const rad = nd.rad;
+        const radSq = nd.radSq;
+        const invRadSq = nd.invRadSq;
+        const gain = nd.gain;
+
+        for (let tx = minTileX; tx <= maxTileX; tx++) {
+            const worldNodeX = tx * hgZoneW + nd.x;
+            if (worldNodeX + rad < pos.x - hgStepX || worldNodeX - rad > pos.x + w + hgStepX) {
+                continue;
             }
+            const c0 = Math.max(startCol, Math.floor((worldNodeX - rad) / hgStepX));
+            const c1 = Math.min(endCol, Math.ceil((worldNodeX + rad) / hgStepX));
 
-            if (maxK > 0.08) {
-                const lvl = Math.min(hgGlowLevels - 1, (maxK * hgGlowLevels) | 0);
-                const ly = gy - pos.y;
-                gr.DrawImage(atlas, (lx - gHalf) | 0, (ly - gHalf) | 0, gSz, gSz, lvl * gSz, 0, gSz, gSz);
+            for (let ty = minTileY; ty <= maxTileY; ty++) {
+                const worldNodeY = ty * hgZoneH + nd.y;
+                if (worldNodeY + rad < pos.y - hgStepY || worldNodeY - rad > pos.y + h + hgStepY) {
+                    continue;
+                }
+                const r0 = Math.max(startRow, Math.floor((worldNodeY - rad) / hgStepY) - 1);
+                const r1 = Math.min(endRow, Math.ceil((worldNodeY + rad) / hgStepY) + 1);
+                for (let col = c0; col <= c1; col++) {
+                    const gx = col * hgStepX;
+                    const dx = gx - worldNodeX;
+                    const dx2 = dx * dx;
+                    if (dx2 >= radSq)
+                        continue;
+                    const oddShift = (col & 1) ? (hgStepY * 0.5) : 0;
+                    const colOffset = (col - startCol) * rowsSpan;
+                    for (let row = r0; row <= r1; row++) {
+                        const gy = row * hgStepY + oddShift;
+                        const dy = gy - worldNodeY;
+                        const d2 = dx2 + dy * dy;
+                        if (d2 >= radSq)
+                            continue;
+                        const u = 1.0 - d2 * invRadSq;
+                        const smooth = u * u * gain;
+                        if (smooth <= 0.15)
+                            continue;
+                        const lvl = Math.min(hgGlowLevels, ((smooth * hgGlowLevels) | 0) + 1);
+                        const cellIdx = colOffset + (row - startRow);
+                        const prevLvl = hgCellLvlBuf[cellIdx];
+                        if (prevLvl === 0) {
+                            hgDirtyList[dirtyCount++] = cellIdx;
+                            hgCellLvlBuf[cellIdx] = lvl;
+                        } else if (lvl > prevLvl) {
+                            hgCellLvlBuf[cellIdx] = lvl;
+                        }
+                    }
+                }
             }
         }
     }
+    for (let d = 0; d < dirtyCount; d++) {
+        const cellIdx = hgDirtyList[d];
+        const lvl = hgCellLvlBuf[cellIdx] - 1;
+        hgCellLvlBuf[cellIdx] = 0;
+        const cRel = (cellIdx / rowsSpan) | 0;
+        const rRel = cellIdx - cRel * rowsSpan;
+        const col = startCol + cRel;
+        const row = startRow + rRel;
+        const lx = col * hgStepX - pos.x;
+        const ly = row * hgStepY + ((col & 1) ? (hgStepY * 0.5) : 0) - pos.y;
+        gr.DrawImage(atlas, (lx - gHalf) | 0, (ly - gHalf) | 0, gSz, gSz, lvl * gSz, 0, gSz, gSz);
+    }
 }
-
 function draw_matte_bg(gr, w, h, theme) {
-    if (w <= 0 || h <= 0) return;
+    if (w <= 0 || h <= 0)
+        return;
     hgRender(gr, w, h, theme, true);
 }
-
 function draw_matte_overlay(gr, w, h, theme) {
-    if (w <= 0 || h <= 0) return;
+    if (w <= 0 || h <= 0)
+        return;
     hgRender(gr, w, h, theme, false);
 }
-
 function reset_matte_cache() {
     hgNodesCache = null;
+    hgActiveNodesCache = null;
+    hgLastTick = -1;
 }

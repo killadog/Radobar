@@ -1840,6 +1840,11 @@ function row_at(y) {
     const r = Math.floor((y + scrollY) / get_row_h());
     return r >= 0 && r < rows.length ? r : -1;
 }
+
+let lastSbWakeTime = 0;
+let lastHoverRepaintTime = 0;
+let hoverRepaintTimer = null;
+
 function wake_scrollbar() {
     if (!PL_SETTINGS.sbAutoHide)
         return;
@@ -2885,7 +2890,11 @@ function on_mouse_move(x, y, mask) {
         window.Repaint();
         return;
     }
-    wake_scrollbar();
+    const nowMove = Date.now();
+    if (sbOpacity < 0.99 || nowMove - lastSbWakeTime >= 250) {
+        lastSbWakeTime = nowMove;
+        wake_scrollbar();
+    }
     if (sbDrag) {
         if (mask & 1)
             set_scroll_from_sb(y);
@@ -2902,8 +2911,22 @@ function on_mouse_move(x, y, mask) {
         sbHover = overSb;
         hoverRow = newHover;
         update_row_tooltip(newHover);
-        window.Repaint();
+        if (nowMove - lastHoverRepaintTime >= 35) {
+            lastHoverRepaintTime = nowMove;
+            if (hoverRepaintTimer) {
+                window.ClearTimeout(hoverRepaintTimer);
+                hoverRepaintTimer = null;
+            }
+            window.Repaint();
+        } else if (!hoverRepaintTimer) {
+            hoverRepaintTimer = window.SetTimeout(() => {
+                hoverRepaintTimer = null;
+                lastHoverRepaintTime = Date.now();
+                window.Repaint();
+            }, 35);
+        }
     }
+
     if (!downAt || !(mask & 1) || Math.abs(x - downAt.x) + Math.abs(y - downAt.y) < 6)
         return;
     downAt = null;
@@ -3764,6 +3787,11 @@ function on_script_unload() {
         window.ClearTimeout(tooltipTimer);
         tooltipTimer = null;
     }
+
+    if (hoverRepaintTimer) {
+        window.ClearTimeout(hoverRepaintTimer); hoverRepaintTimer = null;
+    }
+
     for (const k in fontPreviewItemCache) {
         if (fontPreviewItemCache[k] && typeof fontPreviewItemCache[k].Dispose === "function") {
             try {

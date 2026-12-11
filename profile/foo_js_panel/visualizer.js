@@ -8,43 +8,6 @@ window.DefineScript('Visualizer', {
 
 /* ============================================================================
 НАСТРОЙКИ ЖИВОГО ВИЗУАЛИЗАТОРА — можно менять значения ниже
-============================================================================
---- ВЫБОР РЕЖИМА ---
-mode              : Какой индикатор показывать:
-'spectrum' — сегментный частотный анализатор на всю ширину
-'meter'    — пик/RMS-метр со шкалой дБ на всю ширину
-'both'     — оба рядом
-
---- НАСТРОЙКИ СЕГМЕНТНЫХ СТОЛБИКОВ ---
-specBarsCount     : Количество столбиков (рекомендуется 12–20).
-specSegments      : Количество делений по высоте в каждом столбике (12–16).
-specGapX          : Расстояние между столбиками в пикселях.
-specGapY          : Зазор между сегментами по вертикали в пикселях.
-gainBoost         : Общий размах высоты столбиков (1.0 = стандарт, 1.35 = усиленный).
-
---- ПИКОВЫЕ ИНДИКАТОРЫ ("ШАПОЧКИ" / PEAK HOLD) ---
-showPeakCaps      : true  — показывать зависающие пики над столбиками
-false — классические столбики без пиков
-peakHoldFrames    : Сколько кадров пик задерживается на вершине перед падением.
-peakFallSpeed     : Скорость плавного опускания пика (0.015 — медленно, 0.04 — быстро).
-
---- ГРАДИЕНТ ЯРКОСТИ СТОЛБИКОВ (ОТ ТЁМНОГО СНИЗУ К СВЕТЛОМУ СВЕРХУ) ---
-bottomBrightness  : Яркость самых нижних сегментов от 0.0 до 1.0.
-topBrightness     : Яркость самых верхних сегментов от 0.1 до 1.0.
-peakHighlight     : Осветление самых верхних пиков к белому от 0.0 до 1.0.
-
---- НАСТРОЙКИ ПИК-МЕТРА ---
-meterBarsCount    : Количество полос пик-метра (2 = L/R RMS, либо 12).
-meterBarGap       : Зазор между полосами пик-метра в пикселях.
-showDbScale       : Показывать шкалу дБ справа (true / false).
-dbTextWidth       : Ширина колонки под подписи "0dB .. -60dB".
-
---- ЦВЕТА И АНИМАЦИЯ ---
-useThemeAccent    : true  — брать цвет столбиков из палитры темы (uiTheme.accent)
-false — использовать свой цвет customColor ниже
-customColor       : Свой цвет столбиков (если useThemeAccent: false).
-fallSpeed         : Скорость плавного падения столбиков (0.06 — медленно, 0.16 — быстро).
-fps               : Частота кадров анимации (30 или 45).
 ============================================================================ */
 
 const VIS_SETTINGS = {
@@ -72,7 +35,7 @@ const VIS_SETTINGS = {
     useThemeAccent: true,
     customColor: 0xFFB0B5BC,
     fallSpeed: 0.095,
-    fps: 35
+    fps: 40
 };
 
 function at(arr, idx) {
@@ -81,7 +44,6 @@ function at(arr, idx) {
     return Number(arr.slice(idx, idx + 1).pop()) || 0;
 }
 
-// --- ЖИВОЙ АУДИО-ПОТОК ЧЕРЕЗ AUDIOWIZARD ---
 let audioWiz = null;
 let visDiagStatus = "";
 
@@ -95,7 +57,6 @@ try {
     visDiagStatus = L("vis_err_ver");
 }
 
-// --- БЫСТРЫЙ 256-ТОЧЕЧНЫЙ FFT ДЛЯ ЧАСТОТНЫХ ПОЛОС ---
 const FFT_SIZE = 256;
 const FFT_HALF = 128;
 const fftWindow = new Float32Array(FFT_SIZE);
@@ -190,6 +151,48 @@ function get_gradient_seg_color(baseCol, ratio, alpha) {
     return ((alpha << 24) | (r << 16) | (g << 8) | b) >>> 0;
 }
 
+let cachedBarBmp = null;
+let cachedBarKey = "";
+
+function clear_vis_bar_cache() {
+    if (cachedBarBmp && typeof cachedBarBmp.Dispose === "function") {
+        try {
+            cachedBarBmp.Dispose();
+        } catch (e) { }
+    }
+    cachedBarBmp = null;
+    cachedBarKey = "";
+}
+
+function get_cached_spectrum_bar(barW, h, segs, segH, gapY, col) {
+    const key = barW + "x" + h + "_" + segs + "_" + segH + "_" + gapY + "_" + (col >>> 0);
+    if (cachedBarBmp && cachedBarKey === key) {
+        return cachedBarBmp;
+    }
+    clear_vis_bar_cache();
+    cachedBarKey = key;
+
+    const bmp = gdi.CreateImage(barW, h);
+    const g = bmp.GetGraphics();
+    const minBr = Math.max(0.0, Math.min(1.0, VIS_SETTINGS.bottomBrightness));
+    const maxBr = Math.max(minBr, Math.min(1.0, VIS_SETTINGS.topBrightness));
+
+    for (let s = 0; s < segs; s++) {
+        const sy = h - (s + 1) * segH - s * gapY;
+        if (sy < 0)
+            break;
+        const ratio = segs > 1 ? s / (segs - 1) : 1.0;
+        const brightness = minBr + ratio * (maxBr - minBr);
+        const alpha = Math.round(brightness * 255);
+        const segCol = get_gradient_seg_color(col, ratio, alpha);
+        g.FillSolidRect(0, sy, barW, segH, segCol);
+    }
+
+    bmp.ReleaseGraphics(g);
+    cachedBarBmp = bmp;
+    return bmp;
+}
+
 const fontDb = gdi.Font("Segoe UI", 9, 0);
 
 let uiTheme = load_theme();
@@ -215,7 +218,6 @@ let peakSpec = new Array(VIS_SETTINGS.specBarsCount).fill(0);
 let peakHoldCounters = new Array(VIS_SETTINGS.specBarsCount).fill(0);
 let smoothMeter = new Array(VIS_SETTINGS.meterBarsCount).fill(0);
 
-// Плавный авто-уровень (AGC), чтобы тихие потоки раскачивались, а громкие не залипали в потолок
 let agcRefAmp = 0.08;
 
 let visTimer = null;
@@ -255,6 +257,38 @@ function decay_bars() {
     return moving;
 }
 
+const bandBinRanges = [];
+let bandBinCount = 0;
+
+function ensure_band_bins(barsCount) {
+    if (bandBinCount === barsCount && bandBinRanges.length === barsCount)
+        return;
+    bandBinCount = barsCount;
+    bandBinRanges.length = 0;
+    const minBin = 1;
+    const maxBin = FFT_HALF - 1;
+    const logMin = Math.log(minBin);
+    const logMax = Math.log(maxBin);
+    for (let b = 0; b < barsCount; b++) {
+        const t0 = b / barsCount;
+        const t1 = (b + 1) / barsCount;
+        let binStart = Math.floor(Math.exp(logMin + (logMax - logMin) * t0));
+        let binEnd = Math.floor(Math.exp(logMin + (logMax - logMin) * t1));
+        binStart = Math.max(minBin, Math.min(maxBin, binStart));
+        binEnd = Math.max(binStart, Math.min(maxBin, binEnd));
+        const normPos = b / Math.max(1, barsCount - 1);
+        const freqTilt = Math.pow(1.0 + normPos * 2.2, 2.1);
+        bandBinRanges.push({
+            s: binStart,
+            e: binEnd,
+            tilt: freqTilt
+        });
+    }
+}
+
+const rawBandAmpsBuf = new Float32Array(32);
+const bandsNormBuf = new Float32Array(32);
+
 function build_live_frame() {
     if (!audioWiz)
         return null;
@@ -268,29 +302,20 @@ function build_live_frame() {
     }
 
     const barsCount = VIS_SETTINGS.specBarsCount;
-    const bands = new Array(barsCount).fill(0);
+    ensure_band_bins(barsCount);
+    for (let b = 0; b < barsCount; b++) {
+        bandsNormBuf[b] = 0;
+    }
 
     if (raw && raw.length >= 16 && compute_fft_magnitudes(raw)) {
-        const minBin = 1;
-        const maxBin = FFT_HALF - 1;
-        const logMin = Math.log(minBin);
-        const logMax = Math.log(maxBin);
-
-        const rawBandAmps = new Array(barsCount).fill(0);
         let frameMaxAmp = 0.0001;
 
         for (let b = 0; b < barsCount; b++) {
-            const t0 = b / barsCount;
-            const t1 = (b + 1) / barsCount;
-            let binStart = Math.floor(Math.exp(logMin + (logMax - logMin) * t0));
-            let binEnd = Math.floor(Math.exp(logMin + (logMax - logMin) * t1));
-            binStart = Math.max(minBin, Math.min(maxBin, binStart));
-            binEnd = Math.max(binStart, Math.min(maxBin, binEnd));
-
+            const br = bandBinRanges[b];
             let sumSq = 0;
             let peakMag = 0;
             let cnt = 0;
-            for (let k = binStart; k <= binEnd; k++) {
+            for (let k = br.s; k <= br.e; k++) {
                 const m = fftMag[k];
                 sumSq += m * m;
                 if (m > peakMag)
@@ -299,16 +324,13 @@ function build_live_frame() {
             }
             const rmsMag = cnt > 0 ? Math.sqrt(sumSq / cnt) : 0;
             const bandEnergy = peakMag * 0.65 + rmsMag * 0.35;
-            // Компенсация естественного спада высоких частот (pink-spectrum tilt +18 дБ к верху)
-            const normPos = b / Math.max(1, barsCount - 1);
-            const freqTilt = Math.pow(1.0 + normPos * 2.2, 2.1);
-            const weighted = bandEnergy * freqTilt;
-            rawBandAmps[b] = weighted;
+            const weighted = bandEnergy * br.tilt;
+
+            rawBandAmpsBuf[b] = weighted;
             if (weighted > frameMaxAmp) {
                 frameMaxAmp = weighted;
             }
         }
-        // Обновляем плавный опорный уровень AGC (быстрая атака на пиках, медленный спад в тишине)
         if (frameMaxAmp > 0.001) {
             if (frameMaxAmp > agcRefAmp) {
                 agcRefAmp = agcRefAmp + (frameMaxAmp - agcRefAmp) * 0.18;
@@ -318,53 +340,66 @@ function build_live_frame() {
         }
         const ref = Math.max(0.006, agcRefAmp * 1.12);
         for (let b = 0; b < barsCount; b++) {
-            const wAmp = rawBandAmps[b];
+            const wAmp = rawBandAmpsBuf[b];
             if (wAmp > 0.00015) {
-                // Относительный уровень в дБ относительно текущего опорного уровня трека
                 const relDb = 20.0 * (Math.log(wAmp / ref) / Math.LN10);
-                // Диапазон от -34 дБ (нижний порог) до +1.5 дБ (пик удара)
                 const norm = (relDb + 34.0) / 35.5;
-                // Нелинейная кривая делает удары бочки/тарелок более упругими и живыми
-                const shaped = norm > 0 ? Math.pow(Math.min(1.0, norm), 1.35) : 0;
-                bands[b] = shaped;
+                bandsNormBuf[b] = norm > 0 ? Math.pow(Math.min(1.0, norm), 1.35) : 0;
             }
         }
     }
     return {
         normL: db_to_norm(dbL),
         normR: db_to_norm(dbR),
-        bands: bands
+        bands: bandsNormBuf
     };
 }
 let lastIdleBgRepaint = 0;
 function update_animation() {
-    const isPlaying = fb.IsPlaying && !fb.IsPaused && !visPaused;
+    const audioPlaying = fb.IsPlaying && !fb.IsPaused;
+    const visActive = audioPlaying && !visPaused;
     const effInst = (typeof get_cached_effect_inst === "function" && uiTheme)
         ? get_cached_effect_inst(uiTheme.effect, false)
         : null;
     const isBgAnimated = Boolean(effInst && effInst.isAnimated);
-    if (!isPlaying) {
+
+    const frame = audioPlaying ? build_live_frame() : null;
+
+    if (isBgAnimated) {
+        if (frame) {
+            const bLow = (frame.bands[0] + frame.bands[1] + frame.bands[2]) / 3.0;
+            const bMid = (frame.bands[4] + frame.bands[5] + frame.bands[6] + frame.bands[7]) / 4.0;
+            const bHigh = (frame.bands[9] + frame.bands[10] + frame.bands[11]) / 3.0;
+            window.NotifyOthers("live_audio_bands", bLow.toFixed(3) + "|" + bMid.toFixed(3) + "|" + bHigh.toFixed(3));
+        } else {
+            window.NotifyOthers("live_audio_bands", "0|0|0");
+        }
+    }
+
+    if (!visActive) {
         const barsMoving = decay_bars();
         if (barsMoving) {
             window.Repaint();
         } else if (isBgAnimated) {
             const now = Date.now();
-            if (now - lastIdleBgRepaint >= 35) {
+            if (now - lastIdleBgRepaint >= 65) {
                 lastIdleBgRepaint = now;
                 window.Repaint();
             }
         }
         return;
     }
+
     const boost = VIS_SETTINGS.gainBoost || 1.0;
-    const frame = build_live_frame();
+
     if (!frame) {
         decay_bars();
         window.Repaint();
         return;
     }
+
     for (let b = 0; b < VIS_SETTINGS.specBarsCount; b++) {
-        const rawBand = at(frame.bands, b);
+        const rawBand = frame.bands[b] || 0;
         const target = Math.max(0.0, Math.min(1.0, rawBand * boost));
         const curVal = at(smoothSpec, b);
         if (target >= curVal) {
@@ -372,6 +407,7 @@ function update_animation() {
         } else {
             smoothSpec[b] = Math.max(0, curVal - VIS_SETTINGS.fallSpeed);
         }
+
         const curPeak = at(peakSpec, b);
         const curHold = at(peakHoldCounters, b);
         if (smoothSpec[b] >= curPeak) {
@@ -383,13 +419,14 @@ function update_animation() {
             peakSpec[b] = Math.max(smoothSpec[b], curPeak - VIS_SETTINGS.peakFallSpeed);
         }
     }
+
     for (let m = 0; m < VIS_SETTINGS.meterBarsCount; m++) {
         let target = 0;
         if (VIS_SETTINGS.meterBarsCount === 2) {
             target = (m === 0) ? frame.normL : frame.normR;
         } else {
             const bandIdx = Math.min(VIS_SETTINGS.specBarsCount - 1, Math.floor((m / VIS_SETTINGS.meterBarsCount) * VIS_SETTINGS.specBarsCount));
-            target = Math.max(0.0, Math.min(1.0, at(frame.bands, bandIdx) * boost));
+            target = Math.max(0.0, Math.min(1.0, (frame.bands[bandIdx] || 0) * boost));
         }
         const curM = at(smoothMeter, m);
         if (target >= curM) {
@@ -400,6 +437,7 @@ function update_animation() {
     }
     window.Repaint();
 }
+
 function start_vis_timer() {
     if (visTimer)
         return;
@@ -408,34 +446,27 @@ function start_vis_timer() {
 function draw_spectrum(gr, x, y, w, h, col) {
     const bars = VIS_SETTINGS.specBarsCount;
     const segs = VIS_SETTINGS.specSegments;
+    const gapY = VIS_SETTINGS.specGapY;
     const barW = Math.max(2, Math.floor((w - (bars - 1) * VIS_SETTINGS.specGapX) / bars));
-    const segH = Math.max(2, Math.floor((h - (segs - 1) * VIS_SETTINGS.specGapY) / segs));
+    const segH = Math.max(2, Math.floor((h - (segs - 1) * gapY) / segs));
     const totalW = bars * barW + (bars - 1) * VIS_SETTINGS.specGapX;
     const startX = x + Math.floor((w - totalW) / 2);
-    const minBr = Math.max(0.0, Math.min(1.0, VIS_SETTINGS.bottomBrightness));
-    const maxBr = Math.max(minBr, Math.min(1.0, VIS_SETTINGS.topBrightness));
+    const barBmp = get_cached_spectrum_bar(barW, h, segs, segH, gapY, col);
     for (let i = 0; i < bars; i++) {
         const bx = startX + i * (barW + VIS_SETTINGS.specGapX);
         const val = at(smoothSpec, i);
         const pkVal = at(peakSpec, i);
-        const activeSegs = Math.round(val * segs);
-        const peakSegIdx = VIS_SETTINGS.showPeakCaps
-            ? Math.min(segs - 1, Math.round(pkVal * segs) - 1)
-            : -1;
-        for (let s = 0; s < segs; s++) {
-            const sy = y + h - (s + 1) * segH - s * VIS_SETTINGS.specGapY;
-            if (sy < y)
-                break;
-            if (s < activeSegs) {
-                const ratio = segs > 1 ? s / (segs - 1) : 1.0;
-                const brightness = minBr + ratio * (maxBr - minBr);
-                const alpha = Math.round(brightness * 255);
-                const segCol = get_gradient_seg_color(col, ratio, alpha);
-                gr.FillSolidRect(bx, sy, barW, segH, segCol);
-            } else if (VIS_SETTINGS.showPeakCaps && s === peakSegIdx && pkVal > 0.03) {
-                const ratio = segs > 1 ? s / (segs - 1) : 1.0;
-                const capCol = get_gradient_seg_color(col, Math.min(1.0, ratio + 0.25), 245);
-                gr.FillSolidRect(bx, sy, barW, segH, capCol);
+        const litH = Math.min(h, Math.round(val * h));
+        if (litH > 0 && barBmp) {
+            const srcY = h - litH;
+            gr.DrawImage(barBmp, bx, y + srcY, barW, litH, 0, srcY, barW, litH);
+        }
+        if (VIS_SETTINGS.showPeakCaps && pkVal > 0.03) {
+            const peakY = y + h - Math.min(h, Math.round(pkVal * h));
+            const capY = Math.max(y, Math.min(y + h - segH, peakY));
+            if (capY < y + h - litH - 1) {
+                const capCol = get_gradient_seg_color(col, Math.min(1.0, pkVal + 0.25), 245);
+                gr.FillSolidRect(bx, capY, barW, segH, capCol);
             }
         }
     }
@@ -536,6 +567,7 @@ function on_notify_data(name, info) {
             if (typeof set_active_language === "function" && uiTheme.lang) {
                 set_active_language(uiTheme.lang);
             }
+            clear_vis_bar_cache();
             reset_matte_cache();
             if (typeof bgCache !== "undefined")
                 bgCache = null;
@@ -553,18 +585,15 @@ function on_playback_pause(state) {
 function on_playback_stop(reason) {
     window.Repaint();
 }
-
 function on_drag_enter(action) {
     action.Effect = 0;
 }
-
 function on_drag_over(action) {
     action.Effect = 0;
 }
-
-
 function on_size() {
     get_panel_global_pos();
+    clear_vis_bar_cache();
     window.Repaint();
 }
 function on_key_down(vk) {
@@ -597,6 +626,7 @@ function on_script_unload() {
             fontDb.Dispose();
         } catch (e) { }
     }
+    clear_vis_bar_cache();
     audioWiz = null;
     reset_matte_cache(true);
 }

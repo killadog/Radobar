@@ -102,12 +102,19 @@ function update_bg_anim_timer(effectFile) {
     if (needAnim) {
         bgAnimActiveEffect = id;
         if (!bgAnimTimer && typeof window !== "undefined") {
-            const intervalMs = 35;
+            let lastBucket = -1;
             bgAnimTimer = window.SetInterval(function () {
-                if (typeof window !== "undefined" && window.IsVisible) {
+                if (typeof window === "undefined" || !window.IsVisible)
+                    return;
+                const isPlaying = (typeof fb !== "undefined") && fb.IsPlaying && !fb.IsPaused;
+                // Во время воспроизведения уступаем приоритет кадров визуализатору, синхронизируя фоновые панели
+                const stepMs = isPlaying ? ((role === "pl") ? 110 : 80) : 55;
+                const bucket = (Date.now() / stepMs) | 0;
+                if (bucket !== lastBucket) {
+                    lastBucket = bucket;
                     window.Repaint();
                 }
-            }, intervalMs);
+            }, 25);
         }
     } else {
         bgAnimActiveEffect = id;
@@ -135,14 +142,14 @@ function get_cached_effect_inst(effectFile, forceReload) {
             const isAnim = /\/\/\s*@animated\s*:\s*true/i.test(code.slice(0, 300));
             const NL = String.fromCharCode(10);
             const factory = new Function(
-                "gdi", "utils", "fb", "window", "RGB", "RGBA", "get_panel_global_pos", "get_or_create_effect_tile", "draw_tiled_effect", "PANEL_SPLIT_GAP", "panelRectsMap",
+                "gdi", "utils", "fb", "window", "RGB", "RGBA", "get_panel_global_pos", "get_or_create_effect_tile", "draw_tiled_effect", "PANEL_SPLIT_GAP", "panelRectsMap", "LIVE_AUDIO_STATE",
                 NL + code + NL + "return {" +
                 " isAnimated: " + (isAnim ? "true" : "false") + "," +
                 " drawBg: typeof draw_matte_bg === 'function' ? draw_matte_bg : null," +
                 " drawOverlay: typeof draw_matte_overlay === 'function' ? draw_matte_overlay : null," +
                 " reset: typeof reset_matte_cache === 'function' ? reset_matte_cache : null" +
                 "};");
-            const inst = factory(gdi, utils, fb, window, RGB, RGBA, get_panel_global_pos, get_or_create_effect_tile, draw_tiled_effect, typeof PANEL_SPLIT_GAP === "number" ? PANEL_SPLIT_GAP : 2, panelRectsMap);
+            const inst = factory(gdi, utils, fb, window, RGB, RGBA, get_panel_global_pos, get_or_create_effect_tile, draw_tiled_effect, typeof PANEL_SPLIT_GAP === "number" ? PANEL_SPLIT_GAP : 2, panelRectsMap, typeof LIVE_AUDIO_STATE !== "undefined" ? LIVE_AUDIO_STATE : null);
 
             effectInstancesCache[key] = inst;
             return inst;

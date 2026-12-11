@@ -8,7 +8,7 @@ set "SELF_PATH=%~f0"
 set "AUTO_ARG=%~1"
 
 echo ========================================================
-echo  Radobar - Portable foobar2000 (x64) Installer ^& Updater
+echo  Radobar - Portable foobar2000 (x64) Installer ^& Updater 
 echo  Target folder: %TARGET_DIR%
 echo ========================================================
 echo.

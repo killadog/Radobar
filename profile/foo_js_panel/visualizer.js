@@ -98,8 +98,8 @@ function compute_fft_magnitudes(rawSamples) {
         const pIdx = startPair + i * step;
         let mono = 0;
         if (pIdx < pairs) {
-            const sL = rawSamples[pIdx * 2] || 0;
-            const sR = rawSamples[pIdx * 2 + 1] || sL;
+            const sL = rawSamples[pIdx * 2] ?? 0;
+            const sR = rawSamples[pIdx * 2 + 1] ?? sL;
             mono = (sL + sR) * 0.5;
         }
         const rev = fftBitRev[i];

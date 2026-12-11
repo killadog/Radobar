@@ -117,7 +117,5 @@
     "preset_vintage_bordeaux": "Vintage Bordeaux",
     "pm_sync_not_found": "Folder not found:\n{0}",
     "pm_sync_title": "Playlist Sync",
-    "vis_err_ver": "JS Panel 1.13+ required",
-    "vis_err_no_wave": "No waveform data",
-    "vis_err_analysis": "Analysis error"
+    "vis_err_ver": "JS Panel 1.17+ required"
 }

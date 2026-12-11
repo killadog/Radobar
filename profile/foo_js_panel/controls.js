@@ -301,20 +301,16 @@ function getSmoothGear(btnSize, strokeCol) {
         const cx = big * 0.5 + shift;
         const cy = big * 0.5 + shift;
         const lw = Math.round(1.0 * scale);
-
         const ringR = 4.3 * scale;
         const innerR = 1.9 * scale;
         const toothInR = 4.2 * scale;
         const toothOutR = 6.3 * scale;
         const toothHalfW = 0.62 * scale;
         const teeth = 8;
-
         // 1. Внешнее кольцо корпуса шестерёнки
         g.DrawEllipse(cx - ringR, cy - ringR, ringR * 2, ringR * 2, lw, strokeCol);
-
         // 2. Внутреннее полое отверстие
         g.DrawEllipse(cx - innerR, cy - innerR, innerR * 2, innerR * 2, lw, strokeCol);
-
         // 3. 8 зубцов с чёткими квадратными окончаниями
         for (let i = 0; i < teeth; i++) {
             const a = (i * Math.PI * 2) / teeth;
@@ -322,12 +318,10 @@ function getSmoothGear(btnSize, strokeCol) {
             const sinA = Math.sin(a);
             const perpX = -sinA * toothHalfW;
             const perpY = cosA * toothHalfW;
-
             const ix = cx + cosA * toothInR;
             const iy = cy + sinA * toothInR;
             const ox = cx + cosA * toothOutR;
             const oy = cy + sinA * toothOutR;
-
             g.FillPolygon(strokeCol, 0, [
                 ix - perpX, iy - perpY,
                 ox - perpX, oy - perpY,
@@ -335,13 +329,11 @@ function getSmoothGear(btnSize, strokeCol) {
                 ix + perpX, iy + perpY
             ]);
         }
-
         bmp.ReleaseGraphics(g);
         gearCache[key] = bmp;
     }
     return gearCache[key];
 }
-
 function resolveBtnColor(val) {
     return val === "accent" ? uiTheme.accent : val;
 }
@@ -364,6 +356,7 @@ function drawAnimatedButtonCircle(gr, x, y, size, isActive, hoverT) {
     gr.DrawImage(bmp, x, y, size, size, 0, 0, bmp.Width, bmp.Height);
 }
 let hover_id = "";
+let pressed_id = "";
 let hoverLevels = {};
 let hoverAnimTimer = null;
 let lastHoverAnimTime = 0;
@@ -627,7 +620,7 @@ function build_layout() {
         });
     }
 }
-function draw_centered_img(gr, img, x, y, w, h, alpha) {
+function draw_centered_img(gr, img, x, y, w, h, alpha, pressScale) {
     if (!img)
         return;
     const a = alpha !== undefined ? alpha : 255;
@@ -636,23 +629,24 @@ function draw_centered_img(gr, img, x, y, w, h, alpha) {
     const iw = img.Width;
     const ih = img.Height;
     const pad = w <= 24 ? CTRL_SETTINGS.iconPadSmall : CTRL_SETTINGS.iconPadLarge;
-    const scale = Math.min(1, (w - pad) / iw, (h - pad) / ih);
+    const pScale = pressScale || 1.0;
+    const scale = Math.min(1, (w - pad) / iw, (h - pad) / ih) * pScale;
     const dw = Math.round(iw * scale);
     const dh = Math.round(ih * scale);
     const dx = Math.round(x + (w - dw) / 2);
     const dy = Math.round(y + (h - dh) / 2);
     gr.DrawImage(img, dx, dy, dw, dh, 0, 0, iw, ih, 0, a);
 }
-function draw_button_icon_with_hover(gr, imgName, x, y, w, h, hoverT) {
+function draw_button_icon_with_hover(gr, imgName, x, y, w, h, hoverT, pressScale) {
     const baseImg = getImg(imgName);
     const hoverImg = (hoverT > 0.01) ? getHoverImg(imgName) : null;
     if (hoverImg) {
         const hoverAlpha = Math.round(255 * Math.min(1, hoverT));
         const baseAlpha = 255 - hoverAlpha;
-        draw_centered_img(gr, baseImg, x, y, w, h, baseAlpha);
-        draw_centered_img(gr, hoverImg, x, y, w, h, hoverAlpha);
+        draw_centered_img(gr, baseImg, x, y, w, h, baseAlpha, pressScale);
+        draw_centered_img(gr, hoverImg, x, y, w, h, hoverAlpha, pressScale);
     } else {
-        draw_centered_img(gr, baseImg, x, y, w, h, 255);
+        draw_centered_img(gr, baseImg, x, y, w, h, 255, pressScale);
     }
 }
 function on_paint(gr) {
@@ -663,9 +657,15 @@ function on_paint(gr) {
     gr.SetInterpolationMode(7);
     const vol = fb.Volume;
     const isMuted = vol <= -99.9;
-    const muteT = hoverLevels["mute"] || 0.0;
-    drawAnimatedButtonCircle(gr, mute_rect.x, mute_rect.y, mute_rect.w, isMuted, muteT);
-    draw_button_icon_with_hover(gr, get_vol_icon(vol), mute_rect.x, mute_rect.y, mute_rect.w, mute_rect.h, muteT);
+    const mutePressed = (pressed_id === "mute");
+    const muteT = (hoverLevels["mute"] || 0.0) * (mutePressed ? 0.65 : 1.0);
+    const muteScale = mutePressed ? 0.90 : 1.0;
+    const muteW = Math.round(mute_rect.w * muteScale);
+    const muteH = Math.round(mute_rect.h * muteScale);
+    const muteX = mute_rect.x + Math.floor((mute_rect.w - muteW) / 2);
+    const muteY = mute_rect.y + Math.floor((mute_rect.h - muteH) / 2) + (mutePressed ? 1 : 0);
+    drawAnimatedButtonCircle(gr, muteX, muteY, muteW, isMuted, muteT);
+    draw_button_icon_with_hover(gr, get_vol_icon(vol), muteX, muteY, muteW, muteH, muteT, muteScale);
     const trackBgCol = uiTheme.sliderBg || RGB(55, 58, 64);
     const rBar = CTRL_SETTINGS.volBarRadius;
     gr.FillRoundRect(vol_rect.x, vol_rect.y, vol_rect.w, vol_rect.h, rBar, rBar, trackBgCol);
@@ -683,28 +683,34 @@ function on_paint(gr) {
     gr.GdiDrawText(dbText, fontVol, uiTheme.text, vol_rect.x + vol_rect.w + 8, mute_rect.y, CTRL_SETTINGS.dbTextWidth, mute_rect.h, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
     for (let i = 0; i < buttons.length; i++) {
         const b = buttons[i];
-        const t = hoverLevels[b.id] || 0.0;
+        const isPressed = (pressed_id === b.id);
+        const t = (hoverLevels[b.id] || 0.0) * (isPressed ? 0.65 : 1.0);
+        const pScale = isPressed ? 0.91 : 1.0;
+        const bw = Math.round(b.w * pScale);
+        const bh = Math.round(b.h * pScale);
+        const bx = b.x + Math.floor((b.w - bw) / 2);
+        const by = b.y + Math.floor((b.h - bh) / 2) + (isPressed ? 1 : 0);
         let isActive = b.active || false;
         if (b.id === "play" && fb.IsPlaying && !fb.IsPaused)
             isActive = true;
         if (b.id === "pause" && fb.IsPaused)
             isActive = true;
-        drawAnimatedButtonCircle(gr, b.x, b.y, b.w, isActive, t);
+        drawAnimatedButtonCircle(gr, bx, by, bw, isActive, t);
         if (b.id === "palette") {
-            const baseGear = getSmoothGear(b.w, CTRL_SETTINGS.gearIdleColor);
+            const baseGear = getSmoothGear(bw, CTRL_SETTINGS.gearIdleColor);
             if (t > 0.01) {
                 const hoverAlpha = Math.round(255 * Math.min(1, t));
                 const baseAlpha = 255 - hoverAlpha;
                 if (baseAlpha > 0) {
-                    gr.DrawImage(baseGear, b.x, b.y, b.w, b.h, 0, 0, baseGear.Width, baseGear.Height, 0, baseAlpha);
+                    gr.DrawImage(baseGear, bx, by, bw, bh, 0, 0, baseGear.Width, baseGear.Height, 0, baseAlpha);
                 }
-                const hoverGear = getSmoothGear(b.w, CTRL_SETTINGS.gearHoverColor);
-                gr.DrawImage(hoverGear, b.x, b.y, b.w, b.h, 0, 0, hoverGear.Width, hoverGear.Height, 0, hoverAlpha);
+                const hoverGear = getSmoothGear(bw, CTRL_SETTINGS.gearHoverColor);
+                gr.DrawImage(hoverGear, bx, by, bw, bh, 0, 0, hoverGear.Width, hoverGear.Height, 0, hoverAlpha);
             } else {
-                gr.DrawImage(baseGear, b.x, b.y, b.w, b.h, 0, 0, baseGear.Width, baseGear.Height, 0, 255);
+                gr.DrawImage(baseGear, bx, by, bw, bh, 0, 0, baseGear.Width, baseGear.Height, 0, 255);
             }
         } else {
-            draw_button_icon_with_hover(gr, b.img, b.x, b.y, b.w, b.h, t);
+            draw_button_icon_with_hover(gr, b.img, bx, by, bw, bh, t, pScale);
         }
     }
 }
@@ -741,12 +747,16 @@ function on_mouse_lbtn_down(x, y) {
     }
     const id = hit_test(x, y);
     if (id === "mute") {
+        pressed_id = "mute";
         toggle_mute();
         window.Repaint();
         return;
     }
     for (let i = 0; i < buttons.length; i++) {
         if (buttons[i].id === id) {
+            if (id !== "palette") {
+                pressed_id = id;
+            }
             buttons[i].action();
             window.Repaint();
             return;
@@ -764,6 +774,10 @@ function on_mouse_move(x, y) {
         return;
     }
     const id = hit_test(x, y);
+    if (pressed_id !== "" && id !== pressed_id) {
+        pressed_id = "";
+        window.Repaint();
+    }
     if (id !== hover_id) {
         hover_id = id;
         ensure_hover_anim();
@@ -771,12 +785,17 @@ function on_mouse_move(x, y) {
 }
 function on_mouse_lbtn_up() {
     is_dragging_vol = false;
+    if (pressed_id !== "") {
+        pressed_id = "";
+        window.Repaint();
+    }
 }
 function on_mouse_leave() {
     if (hover_id !== "") {
         hover_id = "";
         ensure_hover_anim();
     }
+    pressed_id = "";
     is_dragging_vol = false;
 }
 function on_mouse_wheel(step) {

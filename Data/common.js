@@ -305,7 +305,23 @@ function broadcast_my_geom(askOthers) {
         }));
     } catch (e) { }
 }
+
+const LIVE_AUDIO_STATE = {
+    bass: 0,
+    mid: 0,
+    high: 0
+};
+
 function handle_panel_geom_notify(name, info) {
+    if (name === "live_audio_bands") {
+        const parts = String(info || "").split("|");
+        if (parts.length >= 3) {
+            LIVE_AUDIO_STATE.bass = Number(parts[0]) || 0;
+            LIVE_AUDIO_STATE.mid = Number(parts[1]) || 0;
+            LIVE_AUDIO_STATE.high = Number(parts[2]) || 0;
+        }
+        return true;
+    }
     if (name === "panel_geom_sync") {
         try {
             const d = JSON.parse(info);

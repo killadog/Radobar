@@ -31,7 +31,7 @@ if ($env:AUTO_ARG -match '^(/|-)?auto$') {
     $autoMode = $true
 } else {
     $ansAuto = Read-Host 'Run in full automatic mode without prompts? (Y/n, default Y)'
-    if ($ansAuto -match '^(n|no)$') {
+    if ($ansAuto.Trim() -match '^(n|no|н|нет)$') {
         $autoMode = $false
         Write-Host 'Interactive mode enabled: you will be prompted before each download.' -ForegroundColor Yellow
     }
@@ -69,7 +69,7 @@ function Format-Bytes([long]$bytes) {
 function Confirm-Step([string]$promptText) {
     if ($autoMode) { return $true }
     $ans = Read-Host ('      ' + $promptText + ' (Y/n, default Y)')
-    return ($ans -notmatch '^(n|no)$')
+    return ($ans.Trim() -notmatch '^(n|no|н|нет)$')
 }
 
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType](3072 -bor 12288)
@@ -443,7 +443,7 @@ try {
         $myMusic = [Environment]::GetFolderPath('MyMusic')
         if ($myMusic -and (Test-Path $myMusic)) {
             $ansLink = Read-Host ('Create Data\Music junction to (' + $myMusic + ')? (Y/n, default Y)')
-            if ($ansLink -notmatch '^(n|no)$') {
+            if ($ansLink.Trim() -notmatch '^(n|no|н|нет)$') {
                 $linkPath = Join-Path $targetDir 'Data\Music'
                 if (Test-Path $linkPath) { cmd /c ('rmdir "' + $linkPath + '"') 2>$null }
                 if (-not (Test-Path $linkPath)) {
@@ -458,7 +458,7 @@ try {
 
     if (Test-Path $fbExe) {
         $ansRun = Read-Host 'Launch foobar2000 now? (Y/n, default Y)'
-        if ($ansRun -notmatch '^(n|no)$') {
+        if ($ansRun.Trim() -notmatch '^(n|no|н|нет)$') {
             Start-Process -FilePath $fbExe -WorkingDirectory $targetDir
         }
     }

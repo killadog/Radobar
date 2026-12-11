@@ -7,44 +7,7 @@ window.DefineScript('Visualizer', {
 });
 
 /* ============================================================================
-НАСТРОЙКИ УМНОГО ВИЗУАЛИЗАТОРА — можно менять значения ниже
-============================================================================
---- ВЫБОР РЕЖИМА ---
-mode              : Какой индикатор показывать:
-'spectrum' — сегментная бегущая волна на всю ширину
-'meter'    — пик/RMS-метр со шкалой дБ на всю ширину
-'both'     — оба рядом
-
---- НАСТРОЙКИ СЕГМЕНТНЫХ СТОЛБИКОВ ---
-specBarsCount     : Количество столбиков (рекомендуется 12–20).
-specSegments      : Количество делений по высоте в каждом столбике (12–16).
-specGapX          : Расстояние между столбиками в пикселях.
-specGapY          : Зазор между сегментами по вертикали в пикселях.
-gainBoost         : Общий размах высоты столбиков (1.0 = стандарт, 1.35 = усиленный).
-
---- ПИКОВЫЕ ИНДИКАТОРЫ ("ШАПОЧКИ" / PEAK HOLD) ---
-showPeakCaps      : true  — показывать зависающие пики над столбиками
-false — классические столбики без пиков
-peakHoldFrames    : Сколько кадров пик задерживается на вершине перед падением.
-peakFallSpeed     : Скорость плавного опускания пика (0.015 — медленно, 0.04 — быстро).
-
---- ГРАДИЕНТ ЯРКОСТИ СТОЛБИКОВ (ОТ ТЁМНОГО СНИЗУ К СВЕТЛОМУ СВЕРХУ) ---
-bottomBrightness  : Яркость самых нижних сегментов от 0.0 до 1.0.
-topBrightness     : Яркость самых верхних сегментов от 0.1 до 1.0.
-peakHighlight     : Осветление самых верхних пиков к белому от 0.0 до 1.0.
-
---- НАСТРОЙКИ ПИК-МЕТРА ---
-meterBarsCount    : Количество полос пик-метра (2 = Peak и RMS, либо 12).
-meterBarGap       : Зазор между полосами пик-метра в пикселях.
-showDbScale       : Показывать шкалу дБ справа (true / false).
-dbTextWidth       : Ширина колонки под подписи "0dB .. -60dB".
-
---- ЦВЕТА И АНИМАЦИЯ ---
-useThemeAccent    : true  — брать цвет столбиков из палитры темы (uiTheme.accent)
-false — использовать свой цвет customColor ниже
-customColor       : Свой цвет столбиков (если useThemeAccent: false).
-fallSpeed         : Скорость плавного падения столбиков (0.06 — медленно, 0.16 — быстро).
-fps               : Частота кадров анимации (30 или 45).
+НАСТРОЙКИ ЖИВОГО ВИЗУАЛИЗАТОРА — можно менять значения ниже
 ============================================================================ */
 
 const VIS_SETTINGS = {
@@ -54,7 +17,7 @@ const VIS_SETTINGS = {
     specSegments: 14,
     specGapX: 3,
     specGapY: 2,
-    gainBoost: 1.05,
+    gainBoost: 1.0,
 
     showPeakCaps: true,
     peakHoldFrames: 12,
@@ -71,8 +34,8 @@ const VIS_SETTINGS = {
 
     useThemeAccent: true,
     customColor: 0xFFB0B5BC,
-    fallSpeed: 0.085,
-    fps: 35
+    fallSpeed: 0.095,
+    fps: 40
 };
 
 function at(arr, idx) {
@@ -81,51 +44,98 @@ function at(arr, idx) {
     return Number(arr.slice(idx, idx + 1).pop()) || 0;
 }
 
-// --- ЗАГРУЗКА WAVEFORM (PEAKS + RMS) ДЛЯ ТЕКУЩЕГО ТРЕКА ---
-let waveData = null;
-let waveToken = 0;
-let waveDiagStatus = "";
-let isStreamMode = false;
+let audioWiz = null;
+let visDiagStatus = "";
 
-function request_track_waveform() {
-    const token = ++waveToken;
-    waveData = null;
-    waveDiagStatus = "";
-    isStreamMode = false;
-
-    const h = fb.GetNowPlaying();
-    if (!h)
-        return;
-
-    const len = fb.PlaybackLength;
-    const rawPath = String(h.Path || "").toLowerCase();
-    if (len <= 0 || rawPath.indexOf("http://") === 0 || rawPath.indexOf("https://") === 0) {
-        isStreamMode = true;
-        return;
+try {
+    audioWiz = new ActiveXObject("AudioWizard");
+    if (audioWiz && typeof audioWiz.Init === "function") {
+        audioWiz.Init(2048);
     }
+} catch (e) {
+    audioWiz = null;
+    visDiagStatus = L("vis_err_ver");
+}
 
-    if (typeof utils === "undefined" || typeof utils.GetWaveformAsync !== "function") {
-        waveDiagStatus = L("vis_err_ver");
-        return;
-    }
+const FFT_SIZE = 256;
+const FFT_HALF = 128;
+const fftWindow = new Float32Array(FFT_SIZE);
+const fftReal = new Float32Array(FFT_SIZE);
+const fftImag = new Float32Array(FFT_SIZE);
+const fftMag = new Float32Array(FFT_HALF);
+const fftBitRev = new Uint16Array(FFT_SIZE);
+const fftCos = new Float32Array(FFT_HALF);
+const fftSin = new Float32Array(FFT_HALF);
 
-    const points = Math.max(400, Math.min(5000, Math.round(len * 20)));
-    utils.GetWaveformAsync(h, points).then(function (w) {
-        if (token !== waveToken)
-            return;
-        if (w && w.peaks && w.peaks.length > 0) {
-            waveData = w;
-            waveDiagStatus = "";
-        } else {
-            waveDiagStatus = L("vis_err_no_wave");
+(function init_fft_tables() {
+    for (let i = 0; i < FFT_SIZE; i++) {
+        fftWindow[i] = 0.5 * (1.0 - Math.cos((2.0 * Math.PI * i) / (FFT_SIZE - 1)));
+        let rev = 0;
+        let x = i;
+        for (let b = 0; b < 8; b++) {
+            rev = (rev << 1) | (x & 1);
+            x >>= 1;
         }
-        window.Repaint();
-    }, function (err) {
-        if (token !== waveToken)
-            return;
-        waveDiagStatus = err && err.message ? String(err.message) : L("vis_err_analysis");
-        window.Repaint();
-    });
+        fftBitRev[i] = rev;
+    }
+    for (let k = 0; k < FFT_HALF; k++) {
+        const angle = (-2.0 * Math.PI * k) / FFT_SIZE;
+        fftCos[k] = Math.cos(angle);
+        fftSin[k] = Math.sin(angle);
+    }
+})();
+
+function compute_fft_magnitudes(rawSamples) {
+    const total = rawSamples ? rawSamples.length : 0;
+    if (total < 16)
+        return false;
+
+    const pairs = Math.floor(total / 2);
+    const step = Math.max(1, Math.floor(pairs / FFT_SIZE));
+    const startPair = Math.max(0, pairs - FFT_SIZE * step);
+
+    for (let i = 0; i < FFT_SIZE; i++) {
+        const pIdx = startPair + i * step;
+        let mono = 0;
+        if (pIdx < pairs) {
+            const sL = rawSamples[pIdx * 2] || 0;
+            const sR = rawSamples[pIdx * 2 + 1] || sL;
+            mono = (sL + sR) * 0.5;
+        }
+        const rev = fftBitRev[i];
+        fftReal[rev] = mono * fftWindow[i];
+        fftImag[rev] = 0;
+    }
+
+    for (let size = 2; size <= FFT_SIZE; size <<= 1) {
+        const half = size >> 1;
+        const tabStep = FFT_SIZE / size;
+        for (let i = 0; i < FFT_SIZE; i += size) {
+            for (let j = 0; j < half; j++) {
+                const k = j * tabStep;
+                const cosA = fftCos[k];
+                const sinA = fftSin[k];
+                const evenIdx = i + j;
+                const oddIdx = evenIdx + half;
+                const oRe = fftReal[oddIdx];
+                const oIm = fftImag[oddIdx];
+                const tRe = oRe * cosA - oIm * sinA;
+                const tIm = oRe * sinA + oIm * cosA;
+                fftReal[oddIdx] = fftReal[evenIdx] - tRe;
+                fftImag[oddIdx] = fftImag[evenIdx] - tIm;
+                fftReal[evenIdx] += tRe;
+                fftImag[evenIdx] += tIm;
+            }
+        }
+    }
+
+    const invNorm = 2.0 / FFT_SIZE;
+    for (let b = 1; b < FFT_HALF; b++) {
+        const re = fftReal[b];
+        const im = fftImag[b];
+        fftMag[b] = Math.sqrt(re * re + im * im) * invNorm;
+    }
+    return true;
 }
 
 function get_gradient_seg_color(baseCol, ratio, alpha) {
@@ -139,6 +149,48 @@ function get_gradient_seg_color(baseCol, ratio, alpha) {
     const b = Math.round(b0 + (255 - b0) * hl);
 
     return ((alpha << 24) | (r << 16) | (g << 8) | b) >>> 0;
+}
+
+let cachedBarBmp = null;
+let cachedBarKey = "";
+
+function clear_vis_bar_cache() {
+    if (cachedBarBmp && typeof cachedBarBmp.Dispose === "function") {
+        try {
+            cachedBarBmp.Dispose();
+        } catch (e) { }
+    }
+    cachedBarBmp = null;
+    cachedBarKey = "";
+}
+
+function get_cached_spectrum_bar(barW, h, segs, segH, gapY, col) {
+    const key = barW + "x" + h + "_" + segs + "_" + segH + "_" + gapY + "_" + (col >>> 0);
+    if (cachedBarBmp && cachedBarKey === key) {
+        return cachedBarBmp;
+    }
+    clear_vis_bar_cache();
+    cachedBarKey = key;
+
+    const bmp = gdi.CreateImage(barW, h);
+    const g = bmp.GetGraphics();
+    const minBr = Math.max(0.0, Math.min(1.0, VIS_SETTINGS.bottomBrightness));
+    const maxBr = Math.max(minBr, Math.min(1.0, VIS_SETTINGS.topBrightness));
+
+    for (let s = 0; s < segs; s++) {
+        const sy = h - (s + 1) * segH - s * gapY;
+        if (sy < 0)
+            break;
+        const ratio = segs > 1 ? s / (segs - 1) : 1.0;
+        const brightness = minBr + ratio * (maxBr - minBr);
+        const alpha = Math.round(brightness * 255);
+        const segCol = get_gradient_seg_color(col, ratio, alpha);
+        g.FillSolidRect(0, sy, barW, segH, segCol);
+    }
+
+    bmp.ReleaseGraphics(g);
+    cachedBarBmp = bmp;
+    return bmp;
 }
 
 const fontDb = gdi.Font("Segoe UI", 9, 0);
@@ -166,15 +218,15 @@ let peakSpec = new Array(VIS_SETTINGS.specBarsCount).fill(0);
 let peakHoldCounters = new Array(VIS_SETTINGS.specBarsCount).fill(0);
 let smoothMeter = new Array(VIS_SETTINGS.meterBarsCount).fill(0);
 
+let agcRefAmp = 0.08;
+
 let visTimer = null;
 let visPaused = false;
-let streamPhase = 0;
 
-function linear_to_db_norm(amp) {
-    if (amp <= 0.0005)
+function db_to_norm(db) {
+    if (db <= -60.0 || isNaN(db))
         return 0.0;
-    const db = 20.0 * (Math.log(amp) / Math.LN10);
-    return Math.max(0.0, Math.min(1.0, (db + 54.0) / 54.0));
+    return Math.max(0.0, Math.min(1.0, (db + 60.0) / 60.0));
 }
 
 function decay_bars() {
@@ -205,107 +257,132 @@ function decay_bars() {
     return moving;
 }
 
-function build_current_frame() {
-    const barsCount = VIS_SETTINGS.specBarsCount;
-    const bands = new Array(barsCount);
+const bandBinRanges = [];
+let bandBinCount = 0;
 
-    if (waveData && waveData.peaks && waveData.peaks.length > 0 && fb.PlaybackLength > 0) {
-        const total = waveData.peaks.length;
-        const ratio = Math.max(0, Math.min(1, fb.PlaybackTime / fb.PlaybackLength));
-        const curIdx = Math.min(total - 1, Math.floor(ratio * total));
-        const prevIdx = Math.max(0, curIdx - 1);
-
-        const curPeak = at(waveData.peaks, curIdx);
-        const prevPeak = at(waveData.peaks, prevIdx);
-        const curRms = waveData.rms ? at(waveData.rms, curIdx) : curPeak * 0.72;
-
-        // Локальный уровень за ~1.5 сек (30 отсчётов), чтобы выделять каждый удар даже на плотном мастеринге
-        let sumRms = 0;
-        let cnt = 0;
-        const winStart = Math.max(0, curIdx - 25);
-        const winEnd = Math.min(total - 1, curIdx + 5);
-        for (let k = winStart; k <= winEnd; k++) {
-            sumRms += waveData.rms ? at(waveData.rms, k) : at(waveData.peaks, k) * 0.72;
-            cnt++;
-        }
-        const localAvg = cnt > 0 ? (sumRms / cnt) : curRms;
-
-        // Импульс бочки: превышение текущего RMS над локальным фоном + резкий фронт пика
-        const punchRms = Math.max(0, curRms - localAvg * 0.82) * 3.4;
-        const punchPeak = Math.max(0, curPeak - prevPeak) * 2.6;
-        const kick = Math.min(1.0, Math.pow(Math.min(1.0, punchRms + punchPeak * 0.65), 1.35));
-
-        // Базовая плотность (сжатая по квадрату, чтобы в паузах столбики опускались)
-        const baseLevel = Math.pow(curRms, 2.2) * 0.65;
-
-        // Верха: быстрые скачки пиков (хэты/перкуссия)
-        const hiHat = Math.min(1.0, Math.pow(Math.min(1.0, Math.abs(curPeak - prevPeak) * 2.8), 1.4));
-
-        for (let b = 0; b < barsCount; b++) {
-            const pos = barsCount > 1 ? b / (barsCount - 1) : 0;
-            let val = 0;
-            if (pos < 0.35) {
-                // Левая зона — чёткий кач бочки
-                const k = pos / 0.35;
-                val = baseLevel * 0.55 + kick * (1.05 - 0.20 * k);
-            } else if (pos < 0.72) {
-                // Середина — снейр / вокал / синтезатор
-                const k = (pos - 0.35) / 0.37;
-                val = baseLevel * 0.45 + kick * (0.55 - 0.25 * k) + hiHat * (0.25 + 0.25 * k);
-            } else {
-                // Правая зона — тарелки и перкуссия
-                const k = (pos - 0.72) / 0.28;
-                val = baseLevel * 0.25 + hiHat * (0.75 - 0.15 * k);
-            }
-            const mod = 0.82 + 0.18 * Math.sin(b * 2.4 + curIdx * 0.55);
-            bands[b] = Math.max(0.0, Math.min(1.0, val * mod));
-        }
-
-        // Для пик-метра справа также усиливаем динамику удара
-        const meterPeak = Math.min(1.0, Math.pow(curPeak, 1.8) * 0.55 + kick * 0.55);
-        const meterRms = Math.min(1.0, Math.pow(curRms, 2.0) * 0.75 + kick * 0.25);
-
-        return {
-            peakL: meterPeak,
-            peakR: meterRms,
-            bands: bands
-        };
+function ensure_band_bins(barsCount) {
+    if (bandBinCount === barsCount && bandBinRanges.length === barsCount)
+        return;
+    bandBinCount = barsCount;
+    bandBinRanges.length = 0;
+    const minBin = 1;
+    const maxBin = FFT_HALF - 1;
+    const logMin = Math.log(minBin);
+    const logMax = Math.log(maxBin);
+    for (let b = 0; b < barsCount; b++) {
+        const t0 = b / barsCount;
+        const t1 = (b + 1) / barsCount;
+        let binStart = Math.floor(Math.exp(logMin + (logMax - logMin) * t0));
+        let binEnd = Math.floor(Math.exp(logMin + (logMax - logMin) * t1));
+        binStart = Math.max(minBin, Math.min(maxBin, binStart));
+        binEnd = Math.max(binStart, Math.min(maxBin, binEnd));
+        const normPos = b / Math.max(1, barsCount - 1);
+        const freqTilt = Math.pow(1.0 + normPos * 2.2, 2.1);
+        bandBinRanges.push({
+            s: binStart,
+            e: binEnd,
+            tilt: freqTilt
+        });
     }
-
-    if (isStreamMode) {
-        streamPhase += 0.22;
-        const beat = Math.pow(Math.max(0, Math.sin(streamPhase * 1.4)), 4.0);
-        for (let b = 0; b < barsCount; b++) {
-            const env = 1.0 - (b / Math.max(1, barsCount)) * 0.45;
-            const wave = 0.5 + 0.5 * Math.sin(streamPhase * (1.2 + b * 0.17) + b * 1.9);
-            bands[b] = Math.max(0.05, Math.min(0.92, (beat * 0.65 + wave * 0.28) * env));
-        }
-        return {
-            peakL: Math.min(1.0, 0.35 + beat * 0.6),
-            peakR: Math.min(1.0, 0.30 + beat * 0.45),
-            bands: bands
-        };
-    }
-
-    return null;
 }
 
-let lastIdleBgRepaint = 0;
+const rawBandAmpsBuf = new Float32Array(32);
+const bandsNormBuf = new Float32Array(32);
 
+function build_live_frame() {
+    if (!audioWiz)
+        return null;
+
+    const raw = audioWiz.RawAudioData;
+    const dbL = Number(audioWiz.LeftRMS);
+    const dbR = Number(audioWiz.RightRMS);
+
+    if ((!raw || raw.length === 0) && dbL <= -99.0 && dbR <= -99.0) {
+        return null;
+    }
+
+    const barsCount = VIS_SETTINGS.specBarsCount;
+    ensure_band_bins(barsCount);
+    for (let b = 0; b < barsCount; b++) {
+        bandsNormBuf[b] = 0;
+    }
+
+    if (raw && raw.length >= 16 && compute_fft_magnitudes(raw)) {
+        let frameMaxAmp = 0.0001;
+
+        for (let b = 0; b < barsCount; b++) {
+            const br = bandBinRanges[b];
+            let sumSq = 0;
+            let peakMag = 0;
+            let cnt = 0;
+            for (let k = br.s; k <= br.e; k++) {
+                const m = fftMag[k];
+                sumSq += m * m;
+                if (m > peakMag)
+                    peakMag = m;
+                cnt++;
+            }
+            const rmsMag = cnt > 0 ? Math.sqrt(sumSq / cnt) : 0;
+            const bandEnergy = peakMag * 0.65 + rmsMag * 0.35;
+            const weighted = bandEnergy * br.tilt;
+
+            rawBandAmpsBuf[b] = weighted;
+            if (weighted > frameMaxAmp) {
+                frameMaxAmp = weighted;
+            }
+        }
+        if (frameMaxAmp > 0.001) {
+            if (frameMaxAmp > agcRefAmp) {
+                agcRefAmp = agcRefAmp + (frameMaxAmp - agcRefAmp) * 0.18;
+            } else {
+                agcRefAmp = Math.max(0.006, agcRefAmp * 0.992);
+            }
+        }
+        const ref = Math.max(0.006, agcRefAmp * 1.12);
+        for (let b = 0; b < barsCount; b++) {
+            const wAmp = rawBandAmpsBuf[b];
+            if (wAmp > 0.00015) {
+                const relDb = 20.0 * (Math.log(wAmp / ref) / Math.LN10);
+                const norm = (relDb + 34.0) / 35.5;
+                bandsNormBuf[b] = norm > 0 ? Math.pow(Math.min(1.0, norm), 1.35) : 0;
+            }
+        }
+    }
+    return {
+        normL: db_to_norm(dbL),
+        normR: db_to_norm(dbR),
+        bands: bandsNormBuf
+    };
+}
+let lastIdleBgRepaint = 0;
 function update_animation() {
-    const isPlaying = fb.IsPlaying && !fb.IsPaused && !visPaused;
+    const audioPlaying = fb.IsPlaying && !fb.IsPaused;
+    const visActive = audioPlaying && !visPaused;
     const effInst = (typeof get_cached_effect_inst === "function" && uiTheme)
         ? get_cached_effect_inst(uiTheme.effect, false)
         : null;
     const isBgAnimated = Boolean(effInst && effInst.isAnimated);
 
-    if (!isPlaying) {
+    const frame = audioPlaying ? build_live_frame() : null;
+
+    if (isBgAnimated) {
+        if (frame) {
+            const bLow = (frame.bands[0] + frame.bands[1] + frame.bands[2]) / 3.0;
+            const bMid = (frame.bands[4] + frame.bands[5] + frame.bands[6] + frame.bands[7]) / 4.0;
+            const bHigh = (frame.bands[9] + frame.bands[10] + frame.bands[11]) / 3.0;
+            window.NotifyOthers("live_audio_bands", bLow.toFixed(3) + "|" + bMid.toFixed(3) + "|" + bHigh.toFixed(3));
+        } else {
+            window.NotifyOthers("live_audio_bands", "0|0|0");
+        }
+    }
+
+    if (!visActive) {
         const barsMoving = decay_bars();
         if (barsMoving) {
             window.Repaint();
         } else if (isBgAnimated) {
             const now = Date.now();
-            if (now - lastIdleBgRepaint >= 35) {
+            if (now - lastIdleBgRepaint >= 65) {
                 lastIdleBgRepaint = now;
                 window.Repaint();
             }
@@ -314,7 +391,6 @@ function update_animation() {
     }
 
     const boost = VIS_SETTINGS.gainBoost || 1.0;
-    const frame = build_current_frame();
 
     if (!frame) {
         decay_bars();
@@ -323,11 +399,11 @@ function update_animation() {
     }
 
     for (let b = 0; b < VIS_SETTINGS.specBarsCount; b++) {
-        const rawBand = at(frame.bands, b);
+        const rawBand = frame.bands[b] || 0;
         const target = Math.max(0.0, Math.min(1.0, rawBand * boost));
         const curVal = at(smoothSpec, b);
         if (target >= curVal) {
-            smoothSpec[b] = curVal + (target - curVal) * 0.72;
+            smoothSpec[b] = curVal + (target - curVal) * 0.78;
         } else {
             smoothSpec[b] = Math.max(0, curVal - VIS_SETTINGS.fallSpeed);
         }
@@ -344,15 +420,13 @@ function update_animation() {
         }
     }
 
-    const normL = linear_to_db_norm(frame.peakL);
-    const normR = linear_to_db_norm(frame.peakR);
     for (let m = 0; m < VIS_SETTINGS.meterBarsCount; m++) {
         let target = 0;
         if (VIS_SETTINGS.meterBarsCount === 2) {
-            target = (m === 0) ? normL : normR;
+            target = (m === 0) ? frame.normL : frame.normR;
         } else {
             const bandIdx = Math.min(VIS_SETTINGS.specBarsCount - 1, Math.floor((m / VIS_SETTINGS.meterBarsCount) * VIS_SETTINGS.specBarsCount));
-            target = Math.max(0.0, Math.min(1.0, at(frame.bands, bandIdx) * boost));
+            target = Math.max(0.0, Math.min(1.0, (frame.bands[bandIdx] || 0) * boost));
         }
         const curM = at(smoothMeter, m);
         if (target >= curM) {
@@ -372,34 +446,27 @@ function start_vis_timer() {
 function draw_spectrum(gr, x, y, w, h, col) {
     const bars = VIS_SETTINGS.specBarsCount;
     const segs = VIS_SETTINGS.specSegments;
+    const gapY = VIS_SETTINGS.specGapY;
     const barW = Math.max(2, Math.floor((w - (bars - 1) * VIS_SETTINGS.specGapX) / bars));
-    const segH = Math.max(2, Math.floor((h - (segs - 1) * VIS_SETTINGS.specGapY) / segs));
+    const segH = Math.max(2, Math.floor((h - (segs - 1) * gapY) / segs));
     const totalW = bars * barW + (bars - 1) * VIS_SETTINGS.specGapX;
     const startX = x + Math.floor((w - totalW) / 2);
-    const minBr = Math.max(0.0, Math.min(1.0, VIS_SETTINGS.bottomBrightness));
-    const maxBr = Math.max(minBr, Math.min(1.0, VIS_SETTINGS.topBrightness));
+    const barBmp = get_cached_spectrum_bar(barW, h, segs, segH, gapY, col);
     for (let i = 0; i < bars; i++) {
         const bx = startX + i * (barW + VIS_SETTINGS.specGapX);
         const val = at(smoothSpec, i);
         const pkVal = at(peakSpec, i);
-        const activeSegs = Math.round(val * segs);
-        const peakSegIdx = VIS_SETTINGS.showPeakCaps
-            ? Math.min(segs - 1, Math.round(pkVal * segs) - 1)
-            : -1;
-        for (let s = 0; s < segs; s++) {
-            const sy = y + h - (s + 1) * segH - s * VIS_SETTINGS.specGapY;
-            if (sy < y)
-                break;
-            if (s < activeSegs) {
-                const ratio = segs > 1 ? s / (segs - 1) : 1.0;
-                const brightness = minBr + ratio * (maxBr - minBr);
-                const alpha = Math.round(brightness * 255);
-                const segCol = get_gradient_seg_color(col, ratio, alpha);
-                gr.FillSolidRect(bx, sy, barW, segH, segCol);
-            } else if (VIS_SETTINGS.showPeakCaps && s === peakSegIdx && pkVal > 0.03) {
-                const ratio = segs > 1 ? s / (segs - 1) : 1.0;
-                const capCol = get_gradient_seg_color(col, Math.min(1.0, ratio + 0.25), 245);
-                gr.FillSolidRect(bx, sy, barW, segH, capCol);
+        const litH = Math.min(h, Math.round(val * h));
+        if (litH > 0 && barBmp) {
+            const srcY = h - litH;
+            gr.DrawImage(barBmp, bx, y + srcY, barW, litH, 0, srcY, barW, litH);
+        }
+        if (VIS_SETTINGS.showPeakCaps && pkVal > 0.03) {
+            const peakY = y + h - Math.min(h, Math.round(pkVal * h));
+            const capY = Math.max(y, Math.min(y + h - segH, peakY));
+            if (capY < y + h - litH - 1) {
+                const capCol = get_gradient_seg_color(col, Math.min(1.0, pkVal + 0.25), 245);
+                gr.FillSolidRect(bx, capY, barW, segH, capCol);
             }
         }
     }
@@ -458,8 +525,8 @@ function on_paint(gr) {
         gr.FillSolidRect(w - 14, 6, 2, 8, RGBA(255, 255, 255, 130));
         gr.FillSolidRect(w - 10, 6, 2, 8, RGBA(255, 255, 255, 130));
     }
-    if (fb.IsPlaying && !fb.IsPaused && waveDiagStatus) {
-        gr.GdiDrawText(waveDiagStatus, fontDb, RGBA(255, 255, 255, 110), 6, 4, w - 12, 16, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    if (fb.IsPlaying && !fb.IsPaused && visDiagStatus) {
+        gr.GdiDrawText(visDiagStatus, fontDb, RGBA(255, 255, 255, 110), 6, 4, w - 12, 16, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     }
 }
 function on_mouse_lbtn_down(x, y) {
@@ -483,7 +550,6 @@ function on_mouse_rbtn_up(x, y) {
     }
     return true;
 }
-
 function on_notify_data(name, info) {
     if (handle_panel_geom_notify(name, info))
         return;
@@ -501,6 +567,7 @@ function on_notify_data(name, info) {
             if (typeof set_active_language === "function" && uiTheme.lang) {
                 set_active_language(uiTheme.lang);
             }
+            clear_vis_bar_cache();
             reset_matte_cache();
             if (typeof bgCache !== "undefined")
                 bgCache = null;
@@ -508,25 +575,25 @@ function on_notify_data(name, info) {
         } catch (e) { }
     }
 }
-
 function on_playback_new_track() {
-    request_track_waveform();
+    agcRefAmp = 0.08;
     start_vis_timer();
 }
 function on_playback_pause(state) {
     window.Repaint();
 }
 function on_playback_stop(reason) {
-    if (reason !== 2) {
-        waveToken++;
-        waveData = null;
-        waveDiagStatus = "";
-        isStreamMode = false;
-    }
     window.Repaint();
+}
+function on_drag_enter(action) {
+    action.Effect = 0;
+}
+function on_drag_over(action) {
+    action.Effect = 0;
 }
 function on_size() {
     get_panel_global_pos();
+    clear_vis_bar_cache();
     window.Repaint();
 }
 function on_key_down(vk) {
@@ -548,9 +615,6 @@ function on_key_down(vk) {
     }
     return false;
 }
-if (fb.IsPlaying) {
-    request_track_waveform();
-}
 start_vis_timer();
 function on_script_unload() {
     if (visTimer) {
@@ -562,6 +626,7 @@ function on_script_unload() {
             fontDb.Dispose();
         } catch (e) { }
     }
-    waveData = null;
+    clear_vis_bar_cache();
+    audioWiz = null;
     reset_matte_cache(true);
 }

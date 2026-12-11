@@ -1271,6 +1271,7 @@ function on_drag_drop(action, x, y) {
     window.Repaint();
 }
 function on_size() {
+    get_panel_global_pos();
     clamp_top();
 }
 function on_playlist_switch() {

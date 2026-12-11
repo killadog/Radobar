@@ -1,0 +1,139 @@
+// @name.ru: Аудио-горизонт (живой звук)
+// @name.en: Audio Horizon (live audio)
+// @animated: true
+
+function swGetAuroraStrip(acRgb) {
+    const w = 16;
+    const h = 256;
+    const key = "audio_horizon_strip_v2_" + (acRgb >>> 0);
+    return get_or_create_effect_tile(key, w, h, function (g) {
+        for (let y = 0; y < h; y++) {
+            const t = y / (h - 1);
+            const s = Math.sin(t * Math.PI);
+            const bell = Math.pow(s, 2.6);
+            const a = Math.round(220 * bell);
+            if (a > 0) {
+                g.FillSolidRect(0, y, w, 1, ((a << 24) | (acRgb & 0x00FFFFFF)) >>> 0);
+            }
+        }
+    });
+}
+
+function swGetTotalWindowSize(w, h, pos) {
+    let totalW = Math.max(w + pos.x, 900);
+    let totalH = Math.max(h + pos.y, 620);
+    const gap = (typeof PANEL_SPLIT_GAP === "number") ? PANEL_SPLIT_GAP : 2;
+    if (typeof panelRectsMap === "object" && panelRectsMap) {
+        const leftW = (panelRectsMap.pm && panelRectsMap.pm.w) || (panelRectsMap.vis && panelRectsMap.vis.w) || 0;
+        const rightW = (panelRectsMap.pl && panelRectsMap.pl.w) || (panelRectsMap.np && panelRectsMap.np.w) || 0;
+        if (leftW + rightW > 100) {
+            totalW = leftW + rightW + gap;
+        }
+
+        const pmH = (panelRectsMap.pm && panelRectsMap.pm.h) || 0;
+        const visH = (panelRectsMap.vis && panelRectsMap.vis.h) || 0;
+        const leftH = (pmH > 0 && visH > 0) ? (pmH + visH + gap) : 0;
+
+        const npH = (panelRectsMap.np && panelRectsMap.np.h) || 0;
+        const plH = (panelRectsMap.pl && panelRectsMap.pl.h) || 0;
+        const ctrlH = (panelRectsMap.ctrl && panelRectsMap.ctrl.h) || 0;
+        const rightH = (npH > 0 && plH > 0 && ctrlH > 0) ? (npH + plH + ctrlH + gap * 2) : 0;
+
+        const maxColH = Math.max(leftH, rightH);
+        if (maxColH > 100) {
+            totalH = maxColH;
+        }
+    }
+    return {
+        w: totalW,
+        h: totalH
+    };
+}
+
+function swRender(gr, w, h, theme) {
+    const bgCol = (theme && theme.bg !== undefined) ? (theme.bg >>> 0) : 0xFF111113;
+    const accentCol = (theme && theme.accent !== undefined) ? (theme.accent >>> 0) : 0xFFFF8C00;
+    const acRgb = accentCol & 0x00FFFFFF;
+
+    // Чистый глубокий фон перекрывает штатный серый градиент в центре плейлиста
+    gr.FillSolidRect(0, 0, w, h, bgCol);
+
+    const strip = swGetAuroraStrip(acRgb);
+    if (!strip)
+        return;
+
+    const isPlaying = (typeof fb !== "undefined") && fb.IsPlaying && !fb.IsPaused;
+    const audio = (typeof LIVE_AUDIO_STATE === "object" && LIVE_AUDIO_STATE) ? LIVE_AUDIO_STATE : null;
+    const bass = (isPlaying && audio) ? audio.bass : 0;
+    const mid = (isPlaying && audio) ? audio.mid : 0;
+    const high = (isPlaying && audio) ? audio.high : 0;
+
+    const pos = (typeof get_panel_global_pos === "function") ? get_panel_global_pos() : { x: 0, y: 0 };
+    const winSz = swGetTotalWindowSize(w, h, pos);
+
+    const isPreviewBox = (w <= 460 && h <= 100 && pos.x === 0 && pos.y === 0);
+    const sceneW = isPreviewBox ? w : winSz.w;
+    const sceneH = isPreviewBox ? h : winSz.h;
+    const offX = isPreviewBox ? 0 : pos.x;
+    const offY = isPreviewBox ? 0 : pos.y;
+
+    const t = Date.now() * 0.0018;
+    const horizonY = Math.round(sceneH * 0.50);
+    const colStep = isPreviewBox ? 10 : 22;
+    const startCol = Math.floor(offX / colStep) - 1;
+    const endCol = Math.floor((offX + w) / colStep) + 1;
+
+    gr.SetInterpolationMode(7);
+
+    for (let col = startCol; col <= endCol; col++) {
+        const gx = col * colStep;
+        const lx = gx - offX;
+        if (lx + colStep < 0 || lx > w)
+            continue;
+
+        const normX = Math.max(0, Math.min(1, gx / Math.max(1, sceneW)));
+        const wBass = Math.max(0, 1.0 - normX * 1.35);
+        const wHigh = Math.max(0, (normX - 0.25) * 1.35);
+        const wMid = 1.0 - Math.abs(normX - 0.5) * 1.4;
+
+        const bandVal = Math.min(1.0,
+            bass * (0.45 + wBass * 0.65) +
+            mid * (0.35 + Math.max(0, wMid) * 0.65) +
+            high * (0.25 + wHigh * 0.75)
+        );
+
+        const wave1 = Math.sin(gx * (isPreviewBox ? 0.018 : 0.007) + t) * 0.5 + 0.5;
+        const wave2 = Math.cos(gx * (isPreviewBox ? 0.036 : 0.015) - t * 1.3) * 0.5 + 0.5;
+        const ripple = 0.45 + 0.55 * (wave1 * 0.6 + wave2 * 0.4);
+
+        const idleH = isPreviewBox ? (12 + ripple * 10) : (26 + ripple * 24);
+        const maxSwing = isPreviewBox ? 56 : Math.round(sceneH * 0.68);
+        const beamH = Math.round(idleH + bandVal * ripple * maxSwing);
+        const shiftY = Math.round((wave1 - 0.5) * (isPreviewBox ? 10 : (24 + bass * 55)));
+
+        const dstY = Math.round(horizonY + shiftY - beamH * 0.5 - offY);
+        if (dstY + beamH < 0 || dstY > h)
+            continue;
+
+        const baseA = 42 + bandVal * 135;
+        const alpha = Math.min(225, Math.round(baseA * (0.65 + ripple * 0.35)));
+        if (alpha <= 3)
+            continue;
+
+        gr.DrawImage(strip, lx - 3, dstY, colStep + 6, beamH, 2, 0, 12, 256, 0, alpha);
+    }
+}
+
+function draw_matte_bg(gr, w, h, theme) {
+    if (w <= 0 || h <= 0)
+        return;
+    swRender(gr, w, h, theme);
+}
+
+function draw_matte_overlay(gr, w, h, theme) {
+    if (w <= 0 || h <= 0)
+        return;
+    swRender(gr, w, h, theme);
+}
+
+function reset_matte_cache() { }

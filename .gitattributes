@@ -5,3 +5,5 @@
 /profile -export-ignore
 /profile/** -export-ignore
 /*.bat -export-ignore
+
+*.bat text eol=crlf

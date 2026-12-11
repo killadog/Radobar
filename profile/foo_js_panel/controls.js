@@ -130,6 +130,8 @@ function open_theme_menu(btn) {
         langSubMenu.AppendMenuItem(isCur ? 0x0008 : 0, 100 + i, langsList[i].name);
     }
 
+    menu.AppendMenuItem(0, 5, L("menu_reset_colors"));
+    menu.AppendMenuSeparator();
     menu.AppendMenuItem(0, 10, L("menu_presets"));
     menu.AppendMenuItem(0, 11, L("menu_save_preset"));
     menu.AppendMenuSeparator();
@@ -146,8 +148,6 @@ function open_theme_menu(btn) {
     menu.AppendMenuItem(0, 4, L("menu_col_sel_text"));
     menu.AppendMenuSeparator();
     menu.AppendMenuItem(0, 6, L("menu_effects"));
-    menu.AppendMenuSeparator();
-    menu.AppendMenuItem(0, 5, L("menu_reset_colors"));
 
     const idx = menu.TrackPopupMenu(btn.x, btn.y);
     if (idx >= 100 && idx < 100 + langsList.length) {

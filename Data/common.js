@@ -425,7 +425,30 @@ window.SetTimeout(function () {
         window.Repaint();
 }, 600);
 
+function handle_common_keydown(vk) {
+    if (vk === VK_SPACE) {
+        if (fb.IsPlaying)
+            fb.PlayOrPause();
+        else
+            fb.Play();
+        if (typeof window !== "undefined")
+            window.Repaint();
+        return true;
+    }
+    if (vk === VK_RETURN) {
+        const playing = plman.GetPlayingItemLocation();
+        if (fb.IsPlaying && playing.IsValid && plman.ActivePlaylist !== playing.PlaylistIndex) {
+            plman.ActivePlaylist = playing.PlaylistIndex;
+        }
+        if (typeof window !== "undefined")
+            window.NotifyOthers("scroll_to_playing", "");
+        return true;
+    }
+    return false;
+}
+
 // --- ПОДКЛЮЧЕНИЕ ДВИЖКА ФОНОВЫХ ЭФФЕКТОВ ---
+
 (function () {
     const effectsEnginePath = ROOT_DIR + "Data" + BS + "effects_engine.js";
     if (utils.IsFile(effectsEnginePath)) {

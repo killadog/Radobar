@@ -52,7 +52,7 @@ const CTRL_SETTINGS = {
 
 let uiTheme = load_theme();
 if (typeof set_active_language === "function") {
-    set_active_language(uiTheme.lang || "ru");
+    set_active_language(uiTheme.lang || "en");
 }
 
 let fontVol = gdi.Font(uiTheme.fontFamily || CTRL_SETTINGS.fontFamily, Math.max(9, (uiTheme.fontSize || 13) - 2), 0);
@@ -117,11 +117,11 @@ function open_theme_menu(btn) {
     const menu = window.CreatePopupMenu();
     const langSubMenu = window.CreatePopupMenu();
     const langsList = (typeof scan_available_languages === "function") ? scan_available_languages() : [{
-        code: "ru",
-        name: "Русский"
+        code: "en",
+        name: "English"
     }
     ];
-    const curLang = (uiTheme.lang || "ru").toLowerCase();
+    const curLang = (uiTheme.lang || "en").toLowerCase();
 
     for (let i = 0; i < langsList.length; i++) {
         const isCur = (langsList[i].code === curLang);
@@ -853,29 +853,15 @@ function on_notify_data(name, info) {
         execute_reset_theme();
     }
 }
+
 function on_key_down(vk) {
     if (isModalOpenInPlaylist && (vk === VK_UP || vk === VK_DOWN || vk === VK_RETURN || vk === VK_ESCAPE || vk === VK_SPACE)) {
         window.NotifyOthers("modal_key_down", String(vk));
         return true;
     }
-    if (vk === VK_SPACE) {
-        if (fb.IsPlaying)
-            fb.PlayOrPause();
-        else
-            fb.Play();
-        window.Repaint();
-        return true;
-    }
-    if (vk === VK_RETURN) {
-        const playing = plman.GetPlayingItemLocation();
-        if (fb.IsPlaying && playing.IsValid && plman.ActivePlaylist !== playing.PlaylistIndex) {
-            plman.ActivePlaylist = playing.PlaylistIndex;
-        }
-        window.NotifyOthers("scroll_to_playing", "");
-        return true;
-    }
-    return false;
+    return handle_common_keydown(vk);
 }
+
 function on_script_unload() {
     if (hoverAnimTimer) {
         window.ClearInterval(hoverAnimTimer);

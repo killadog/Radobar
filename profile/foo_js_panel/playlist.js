@@ -160,7 +160,7 @@ function draw_smooth_pill(gr, x, y, w, h, radius, fillCol, borderCol, borderWidt
 
 let uiTheme = load_theme();
 if (typeof set_active_language === "function") {
-    set_active_language(uiTheme.lang || "ru");
+    set_active_language(uiTheme.lang || "en");
 }
 
 function rebuild_pl_fonts() {
@@ -1858,12 +1858,7 @@ function on_key_down(vk) {
     if (handle_modal_key_down(vk))
         return true;
     if (vk === VK_SPACE) {
-        if (fb.IsPlaying)
-            fb.PlayOrPause();
-        else
-            fb.Play();
-        window.Repaint();
-        return true;
+        return handle_common_keydown(vk);
     }
     const p = playlist();
     if (p < 0)

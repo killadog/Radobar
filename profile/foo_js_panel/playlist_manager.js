@@ -33,10 +33,9 @@ const PM_SETTINGS = {
     sbFadeSpeed: 0.14
 };
 
-
 let uiTheme = load_theme();
 if (typeof set_active_language === "function") {
-    set_active_language(uiTheme.lang || "ru");
+    set_active_language(uiTheme.lang || "en");
 }
 
 let font = gdi.Font(uiTheme.fontFamily || PM_SETTINGS.fontFamily, uiTheme.fontSize || PM_SETTINGS.fontSize, 0);
@@ -1282,12 +1281,7 @@ function on_mouse_wheel(step) {
 }
 function on_key_down(vk) {
     if (vk === VK_SPACE) {
-        if (fb.IsPlaying)
-            fb.PlayOrPause();
-        else
-            fb.Play();
-        window.Repaint();
-        return true;
+        return handle_common_keydown(vk);
     }
     const active = plman.ActivePlaylist;
     if (vk === VK_RETURN) {

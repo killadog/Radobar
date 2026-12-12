@@ -266,7 +266,7 @@ const fontTooltip = gdi.Font(NP_SETTINGS.fontFamily, 11, 0);
 
 let uiTheme = load_theme();
 if (typeof set_active_language === "function") {
-    set_active_language(uiTheme.lang || "ru");
+    set_active_language(uiTheme.lang || "en");
 }
 
 let isModalOpenInPlaylist = false;
@@ -1257,29 +1257,15 @@ function on_mouse_wheel(step) {
         fb.VolumeDown();
     window.Repaint();
 }
+
 function on_key_down(vk) {
     if (isModalOpenInPlaylist && (vk === VK_UP || vk === VK_DOWN || vk === VK_RETURN || vk === VK_ESCAPE || vk === VK_SPACE)) {
         window.NotifyOthers("modal_key_down", String(vk));
         return true;
     }
-    if (vk === VK_SPACE) {
-        if (fb.IsPlaying)
-            fb.PlayOrPause();
-        else
-            fb.Play();
-        window.Repaint();
-        return true;
-    }
-    if (vk === VK_RETURN) {
-        const playing = plman.GetPlayingItemLocation();
-        if (fb.IsPlaying && playing.IsValid && plman.ActivePlaylist !== playing.PlaylistIndex) {
-            plman.ActivePlaylist = playing.PlaylistIndex;
-        }
-        window.NotifyOthers("scroll_to_playing", "");
-        return true;
-    }
-    return false;
+    return handle_common_keydown(vk);
 }
+
 function on_playback_new_track() {
     save_traffic();
     sessionRadioBytes = 0;

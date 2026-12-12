@@ -306,7 +306,7 @@ const fontDb = gdi.Font("Segoe UI", 9, 0);
 
 let uiTheme = load_theme();
 if (typeof set_active_language === "function") {
-    set_active_language(uiTheme.lang || "ru");
+    set_active_language(uiTheme.lang || "en");
 }
 
 if (uiTheme.visMode === "spectrum" || uiTheme.visMode === "meter" || uiTheme.visMode === "both") {
@@ -740,25 +740,11 @@ function on_size() {
     clear_vis_bar_cache();
     window.Repaint();
 }
+
 function on_key_down(vk) {
-    if (vk === VK_SPACE) {
-        if (fb.IsPlaying)
-            fb.PlayOrPause();
-        else
-            fb.Play();
-        window.Repaint();
-        return true;
-    }
-    if (vk === VK_RETURN) {
-        const playing = plman.GetPlayingItemLocation();
-        if (fb.IsPlaying && playing.IsValid && plman.ActivePlaylist !== playing.PlaylistIndex) {
-            plman.ActivePlaylist = playing.PlaylistIndex;
-        }
-        window.NotifyOthers("scroll_to_playing", "");
-        return true;
-    }
-    return false;
+    return handle_common_keydown(vk);
 }
+
 start_vis_timer();
 function on_script_unload() {
     if (visTimer) {

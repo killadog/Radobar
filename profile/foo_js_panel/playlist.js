@@ -166,19 +166,10 @@ if (typeof set_active_language === "function") {
 function rebuild_pl_fonts() {
     const fam = uiTheme.fontFamily || PL_SETTINGS.fontFamily;
     const sz = uiTheme.fontSize || PL_SETTINGS.fontSize;
-    if (font && typeof font.Dispose === "function") {
-        try {
-            font.Dispose();
-        } catch (e) { }
-    }
-    if (bold && typeof bold.Dispose === "function") {
-        try {
-            bold.Dispose();
-        } catch (e) { }
-    }
     font = gdi.Font(fam, sz, 0);
     bold = gdi.Font(fam, sz, 0);
 }
+
 rebuild_pl_fonts();
 
 let bgCache = null, bgW = 0, bgH = 0;
@@ -2374,15 +2365,6 @@ function on_script_unload() {
         hoverRepaintTimer = null;
     }
     stop_pl_marquee();
-    const allPlFonts = new Array(font, bold);
-    for (let i = 0; i < allPlFonts.length; i++) {
-        const fObj = allPlFonts.at(i);
-        if (fObj && typeof fObj.Dispose === "function") {
-            try {
-                fObj.Dispose();
-            } catch (e) { }
-        }
-    }
     dispose_modals_resources();
     clear_img_cache();
     clear_bg_cache();

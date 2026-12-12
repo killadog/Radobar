@@ -274,31 +274,12 @@ function rebuild_np_fonts() {
     const fam = uiTheme.fontFamily || NP_SETTINGS.fontFamily;
     const baseSz = uiTheme.fontSize || 13;
     const delta = baseSz - 13;
-    if (fontTop && typeof fontTop.Dispose === "function") {
-        try {
-            fontTop.Dispose();
-        } catch (e) { }
-    }
-    if (fontBottom && typeof fontBottom.Dispose === "function") {
-        try {
-            fontBottom.Dispose();
-        } catch (e) { }
-    }
-    if (fontChapter && typeof fontChapter.Dispose === "function") {
-        try {
-            fontChapter.Dispose();
-        } catch (e) { }
-    }
-    if (fontTime && typeof fontTime.Dispose === "function") {
-        try {
-            fontTime.Dispose();
-        } catch (e) { }
-    }
     fontTop = gdi.Font(fam, Math.max(12, NP_SETTINGS.topFontSize + delta), NP_SETTINGS.topFontBold);
     fontBottom = gdi.Font(fam, Math.max(10, NP_SETTINGS.bottomFontSize + delta), NP_SETTINGS.bottomFontBold);
     fontChapter = gdi.Font(fam, Math.max(9, NP_SETTINGS.chapterFontSize + delta), NP_SETTINGS.chapterFontBold);
     fontTime = gdi.Font(fam, Math.max(9, NP_SETTINGS.timeFontSize + delta), 0);
 }
+
 rebuild_np_fonts();
 const tfArtist = fb.TitleFormat("[%artist%]");
 const tfAlbumTitle = fb.TitleFormat("[%album% · ]%title%[ · $year(%date%)]");
@@ -1518,15 +1499,6 @@ function on_script_unload() {
         if (coverBackdropCache[k] && coverBackdropCache[k].bmp) {
             try {
                 coverBackdropCache[k].bmp.Dispose();
-            } catch (e) { }
-        }
-    }
-    const npFonts = new Array(fontTop, fontBottom, fontChapter, fontTime, fontTooltip);
-    for (let i = 0; i < npFonts.length; i++) {
-        const f = at(npFonts, i);
-        if (f && typeof f.Dispose === "function") {
-            try {
-                f.Dispose();
             } catch (e) { }
         }
     }

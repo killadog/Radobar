@@ -661,16 +661,6 @@ let prevFontActive = null;
 function get_preview_fonts(fam, sz) {
     const key = fam + "-" + sz;
     if (prevFontCacheKey !== key || !prevFontNormal || !prevFontActive) {
-        if (prevFontNormal && typeof prevFontNormal.Dispose === "function") {
-            try {
-                prevFontNormal.Dispose();
-            } catch (e) { }
-        }
-        if (prevFontActive && typeof prevFontActive.Dispose === "function") {
-            try {
-                prevFontActive.Dispose();
-            } catch (e) { }
-        }
         prevFontCacheKey = key;
         prevFontNormal = gdi.Font(fam, sz, 0);
         prevFontActive = gdi.Font(fam, sz, 0);
@@ -680,6 +670,7 @@ function get_preview_fonts(fam, sz) {
         active: prevFontActive
     };
 }
+
 function get_font_item_font(fam) {
     if (!fontPreviewItemCache[fam]) {
         fontPreviewItemCache[fam] = gdi.Font(fam, PL_SETTINGS.presetFontSize, 0);
@@ -1869,38 +1860,7 @@ function dispose_modals_resources() {
         window.ClearInterval(effectPreviewAnimTimer);
         effectPreviewAnimTimer = null;
     }
-    const cachedFonts = Object.values(fontPreviewItemCache);
-    for (let i = 0; i < cachedFonts.length; i++) {
-        const fObj = cachedFonts.at(i);
-        if (fObj && typeof fObj.Dispose === "function") {
-            try {
-                fObj.Dispose();
-            } catch (e) { }
-        }
-    }
-    if (prevFontNormal && typeof prevFontNormal.Dispose === "function") {
-        try {
-            prevFontNormal.Dispose();
-        } catch (e) { }
-        prevFontNormal = null;
-    }
-    if (prevFontActive && typeof prevFontActive.Dispose === "function") {
-        try {
-            prevFontActive.Dispose();
-        } catch (e) { }
-        prevFontActive = null;
-    }
-    const modalFonts = new Array(
-        fontPreset, fontPresetBold, fontPresetTitle,
-        fontChap, fontChapBold, fontChapTime, fontChapTitle
-    );
-    for (let i = 0; i < modalFonts.length; i++) {
-        const f = modalFonts.at(i);
-        if (f && typeof f.Dispose === "function") {
-            try {
-                f.Dispose();
-            } catch (e) { }
-        }
-    }
+    prevFontNormal = null;
+    prevFontActive = null;
     clear_effect_preview_bmp();
 }

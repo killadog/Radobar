@@ -57,11 +57,6 @@ if (typeof set_active_language === "function") {
 
 let fontVol = gdi.Font(uiTheme.fontFamily || CTRL_SETTINGS.fontFamily, Math.max(9, (uiTheme.fontSize || 13) - 2), 0);
 function rebuild_ctrl_fonts() {
-    if (fontVol) {
-        try {
-            fontVol.Dispose();
-        } catch (e) { }
-    }
     const fam = uiTheme.fontFamily || CTRL_SETTINGS.fontFamily;
     const baseSize = uiTheme.fontSize || 13;
     fontVol = gdi.Font(fam, Math.max(9, baseSize - 2), 0);
@@ -886,12 +881,8 @@ function on_script_unload() {
         window.ClearInterval(hoverAnimTimer);
         hoverAnimTimer = null;
     }
-    if (fontVol && typeof fontVol.Dispose === "function") {
-        try {
-            fontVol.Dispose();
-        } catch (e) { }
-    }
     for (const k in imgCache) {
+
         if (imgCache[k]) {
             try {
                 imgCache[k].Dispose();

@@ -764,23 +764,8 @@ function on_script_unload() {
         window.ClearInterval(visPauseAnimTimer);
         visPauseAnimTimer = null;
     }
-    if (fontDb) {
-        try {
-            fontDb.Dispose();
-        } catch (e) { }
-    }
     clear_vis_bar_cache();
     clear_vis_pause_cache();
-    if (visPauseDarkImg && typeof visPauseDarkImg.Dispose === "function") {
-        try {
-            visPauseDarkImg.Dispose();
-        } catch (e) { }
-    }
-    if (visPauseLightImg && typeof visPauseLightImg.Dispose === "function") {
-        try {
-            visPauseLightImg.Dispose();
-        } catch (e) { }
-    }
     audioWiz = null;
     reset_matte_cache(true);
 }

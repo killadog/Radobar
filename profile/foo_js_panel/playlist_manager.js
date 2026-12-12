@@ -51,21 +51,6 @@ function get_pm_row_h() {
 function rebuild_pm_fonts() {
     const fam = uiTheme.fontFamily || PM_SETTINGS.fontFamily;
     const sz = uiTheme.fontSize || PM_SETTINGS.fontSize;
-    if (font) {
-        try {
-            font.Dispose();
-        } catch (e) { }
-    }
-    if (bold) {
-        try {
-            bold.Dispose();
-        } catch (e) { }
-    }
-    if (countFont) {
-        try {
-            countFont.Dispose();
-        } catch (e) { }
-    }
     font = gdi.Font(fam, sz, 0);
     bold = gdi.Font(fam, sz, 0);
     countFont = gdi.Font(fam, Math.max(9, sz - 1), 0);
@@ -411,11 +396,6 @@ function toggle_playlist_lock(idx) {
     } else {
         delete customLocks[name];
     }
-    try {
-        if (typeof plman.SetPlaylistLocked === "function") {
-            plman.SetPlaylistLocked(idx, nextState);
-        }
-    } catch (e) { }
     save_playlist_locks(customLocks);
     window.NotifyOthers("playlist_locks_changed", JSON.stringify(customLocks));
     refresh();

@@ -69,6 +69,7 @@ let pmMarqueeOffset = 0;
 let pmMarqueeMaxOffset = 0;
 let pmMarqueeDir = 1;
 let pmMarqueePauseUntil = 0;
+let pmMarqueeLastTick = 0;
 let pmMarqueeTimer = null;
 let pmMarqueeBmp = null;
 let pmMarqueeBmpKey = "";
@@ -113,28 +114,51 @@ function stop_pm_marquee() {
     pmMarqueePauseUntil = 0;
 }
 
+function repaint_pm_row(rowIdx) {
+    if (rowIdx < top)
+        return;
+    const rowH = get_pm_row_h();
+    const ry = (rowIdx - top) * rowH;
+    if (ry >= window.Height)
+        return;
+    if (typeof window.RepaintRect === "function") {
+        window.RepaintRect(0, ry, window.Width, rowH);
+    } else {
+        window.Repaint();
+    }
+}
+
 function update_pm_marquee_target(rowIdx) {
     if (rowIdx === pmMarqueeRow)
         return;
+    const prevRow = pmMarqueeRow;
     stop_pm_marquee();
+    if (prevRow >= 0) {
+        repaint_pm_row(prevRow);
+    }
     if (rowIdx < 0 || rowIdx >= items.length)
         return;
     pmMarqueeRow = rowIdx;
     pmMarqueeOffset = 0;
     pmMarqueeDir = 1;
-    pmMarqueePauseUntil = Date.now() + 550;
+    pmMarqueeLastTick = Date.now();
+    pmMarqueePauseUntil = pmMarqueeLastTick + 550;
     pmMarqueeTimer = window.SetInterval(() => {
+        const now = Date.now();
+        const dtSec = Math.max(0.005, Math.min(0.1, (now - pmMarqueeLastTick) / 1000));
+        pmMarqueeLastTick = now;
         if (pmMarqueeRow < 0 || pmMarqueeRow !== hoverRow || dragFrom >= 0 || pmSbDrag) {
+            const oldRow = pmMarqueeRow;
             stop_pm_marquee();
-            window.Repaint();
+            if (oldRow >= 0)
+                repaint_pm_row(oldRow);
             return;
         }
         if (pmMarqueeMaxOffset <= 0)
             return;
-        const now = Date.now();
         if (now < pmMarqueePauseUntil)
             return;
-        const speedPx = 1.35;
+        const speedPx = 62 * dtSec;
         if (pmMarqueeDir === 1) {
             pmMarqueeOffset += speedPx;
             if (pmMarqueeOffset >= pmMarqueeMaxOffset) {
@@ -150,9 +174,10 @@ function update_pm_marquee_target(rowIdx) {
                 pmMarqueePauseUntil = now + 750;
             }
         }
-        window.Repaint();
-    }, 22);
+        repaint_pm_row(pmMarqueeRow);
+    }, 20);
 }
+
 
 
 let pmSbDrag = false;

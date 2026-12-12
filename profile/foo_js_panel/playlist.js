@@ -259,6 +259,7 @@ let plMarqueeOffset = 0;
 let plMarqueeMaxOffset = 0;
 let plMarqueeDir = 1;
 let plMarqueePauseUntil = 0;
+let plMarqueeLastTick = 0;
 let plMarqueeTimer = null;
 let plMarqueeBmp = null;
 let plMarqueeBmpKey = "";
@@ -302,10 +303,33 @@ function stop_pl_marquee() {
     plMarqueeDir = 1;
     plMarqueePauseUntil = 0;
 }
+function repaint_pl_row(rowIdx) {
+    if (rowIdx < 0)
+        return;
+    const curRowH = get_row_h();
+    const ry = Math.round(rowIdx * curRowH - scrollY);
+    if (ry + curRowH <= 0 || ry >= window.Height)
+        return;
+    const drawY = Math.max(0, ry);
+    const drawH = Math.min(window.Height - drawY, ry + curRowH - drawY);
+    if (drawH <= 0)
+        return;
+    if (typeof window.RepaintRect === "function") {
+        const bounds = get_center_bounds();
+        window.RepaintRect(bounds.sx, drawY, bounds.cw, drawH);
+    } else {
+        window.Repaint();
+    }
+}
+
 function update_pl_marquee_target(rowIdx) {
     if (rowIdx === plMarqueeRow)
         return;
+    const prevRow = plMarqueeRow;
     stop_pl_marquee();
+    if (prevRow >= 0) {
+        repaint_pl_row(prevRow);
+    }
     if (!PL_SETTINGS.hoverMarquee)
         return;
     if (rowIdx < 0 || rowIdx >= rows.length)
@@ -313,19 +337,24 @@ function update_pl_marquee_target(rowIdx) {
     plMarqueeRow = rowIdx;
     plMarqueeOffset = 0;
     plMarqueeDir = 1;
-    plMarqueePauseUntil = Date.now() + 550;
+    plMarqueeLastTick = Date.now();
+    plMarqueePauseUntil = plMarqueeLastTick + 550;
     plMarqueeTimer = window.SetInterval(function () {
+        const now = Date.now();
+        const dtSec = Math.max(0.005, Math.min(0.1, (now - plMarqueeLastTick) / 1000));
+        plMarqueeLastTick = now;
         if (plMarqueeRow < 0 || plMarqueeRow !== hoverRow || dropRow >= 0 || sbDrag || is_any_modal_open()) {
+            const oldRow = plMarqueeRow;
             stop_pl_marquee();
-            window.Repaint();
+            if (oldRow >= 0)
+                repaint_pl_row(oldRow);
             return;
         }
         if (plMarqueeMaxOffset <= 0)
             return;
-        const now = Date.now();
         if (now < plMarqueePauseUntil)
             return;
-        const speedPx = 1.35;
+        const speedPx = 62 * dtSec;
         if (plMarqueeDir === 1) {
             plMarqueeOffset += speedPx;
             if (plMarqueeOffset >= plMarqueeMaxOffset) {
@@ -341,9 +370,10 @@ function update_pl_marquee_target(rowIdx) {
                 plMarqueePauseUntil = now + 750;
             }
         }
-        window.Repaint();
-    }, 22);
+        repaint_pl_row(plMarqueeRow);
+    }, 20);
 }
+
 let manualTrackSwitchTime = 0;
 function mark_manual_track_switch() {
     manualTrackSwitchTime = Date.now();

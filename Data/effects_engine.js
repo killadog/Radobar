@@ -92,6 +92,23 @@ function draw_tiled_effect(gr, w, h, tile) {
 const effectInstancesCache = {};
 let bgAnimTimer = null;
 let bgAnimActiveEffect = "";
+let animFrameBmp = null;
+let animFrameKey = "";
+
+function clear_anim_frame_bmp() {
+    if (animFrameBmp && typeof animFrameBmp.Dispose === "function") {
+        try {
+            animFrameBmp.Dispose();
+        } catch (e) { }
+    }
+    animFrameBmp = null;
+    animFrameKey = "";
+}
+
+function get_bg_anim_step_ms(role) {
+    const isPlaying = (typeof fb !== "undefined") && fb.IsPlaying && !fb.IsPaused;
+    return isPlaying ? ((role === "pl") ? 110 : 80) : 55;
+}
 
 function update_bg_anim_timer(effectFile) {
     const id = String(effectFile || "none").trim();
@@ -106,9 +123,7 @@ function update_bg_anim_timer(effectFile) {
             bgAnimTimer = window.SetInterval(function () {
                 if (typeof window === "undefined" || !window.IsVisible)
                     return;
-                const isPlaying = (typeof fb !== "undefined") && fb.IsPlaying && !fb.IsPaused;
-                // Во время воспроизведения уступаем приоритет кадров визуализатору, синхронизируя фоновые панели
-                const stepMs = isPlaying ? ((role === "pl") ? 110 : 80) : 55;
+                const stepMs = get_bg_anim_step_ms(role);
                 const bucket = (Date.now() / stepMs) | 0;
                 if (bucket !== lastBucket) {
                     lastBucket = bucket;
@@ -118,12 +133,14 @@ function update_bg_anim_timer(effectFile) {
         }
     } else {
         bgAnimActiveEffect = id;
+        clear_anim_frame_bmp();
         if (bgAnimTimer && typeof window !== "undefined") {
             window.ClearInterval(bgAnimTimer);
             bgAnimTimer = null;
         }
     }
 }
+
 
 function get_cached_effect_inst(effectFile, forceReload) {
     const id = String(effectFile || "none").trim();
@@ -172,6 +189,7 @@ function invalidate_effect_cache(effectFile) {
         delete effectInstancesCache[id];
     }
     clear_shared_tile_ram_cache();
+    clear_anim_frame_bmp();
     bgAnimActiveEffect = "";
 }
 
@@ -182,6 +200,7 @@ function get_preview_effect_inst(effectFile) {
 }
 
 function reset_matte_cache(forceDisposeAll) {
+    clear_anim_frame_bmp();
     if (forceDisposeAll) {
         if (bgAnimTimer && typeof window !== "undefined") {
             window.ClearInterval(bgAnimTimer);
@@ -212,6 +231,24 @@ function draw_matte_bg(gr, w, h, theme) {
     }
     const inst = get_cached_effect_inst(eff, false);
     if (inst && inst.drawBg) {
+        if (inst.isAnimated) {
+            const role = get_panel_role_internal();
+            const stepMs = get_bg_anim_step_ms(role);
+            const bucket = (Date.now() / stepMs) | 0;
+            const pos = (typeof get_panel_global_pos === "function") ? get_panel_global_pos() : { x: 0, y: 0 };
+            const fKey = "bg-" + eff + "-" + w + "x" + h + "-" + pos.x + "," + pos.y + "-" + bucket + "-" + ((theme && theme.bg) >>> 0) + "-" + ((theme && theme.accent) >>> 0);
+            if (!animFrameBmp || animFrameKey !== fKey) {
+                clear_anim_frame_bmp();
+                const bmp = gdi.CreateImage(w, h);
+                const bgGr = bmp.GetGraphics();
+                inst.drawBg(bgGr, w, h, theme);
+                bmp.ReleaseGraphics(bgGr);
+                animFrameBmp = bmp;
+                animFrameKey = fKey;
+            }
+            gr.DrawImage(animFrameBmp, 0, 0, w, h, 0, 0, w, h);
+            return;
+        }
         inst.drawBg(gr, w, h, theme);
     } else {
         gr.FillSolidRect(0, 0, w, h, theme ? theme.bg : 0xFF111113);
@@ -227,6 +264,24 @@ function draw_matte_overlay(gr, w, h, theme) {
     }
     const inst = get_cached_effect_inst(eff, false);
     if (inst && inst.drawOverlay) {
+        if (inst.isAnimated) {
+            const role = get_panel_role_internal();
+            const stepMs = get_bg_anim_step_ms(role);
+            const bucket = (Date.now() / stepMs) | 0;
+            const pos = (typeof get_panel_global_pos === "function") ? get_panel_global_pos() : { x: 0, y: 0 };
+            const fKey = "ov-" + eff + "-" + w + "x" + h + "-" + pos.x + "," + pos.y + "-" + bucket + "-" + ((theme && theme.bg) >>> 0) + "-" + ((theme && theme.accent) >>> 0);
+            if (!animFrameBmp || animFrameKey !== fKey) {
+                clear_anim_frame_bmp();
+                const bmp = gdi.CreateImage(w, h);
+                const ovGr = bmp.GetGraphics();
+                inst.drawOverlay(ovGr, w, h, theme);
+                bmp.ReleaseGraphics(ovGr);
+                animFrameBmp = bmp;
+                animFrameKey = fKey;
+            }
+            gr.DrawImage(animFrameBmp, 0, 0, w, h, 0, 0, w, h);
+            return;
+        }
         inst.drawOverlay(gr, w, h, theme);
     }
 }

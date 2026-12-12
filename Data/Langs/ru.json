@@ -117,5 +117,7 @@
     "preset_vintage_bordeaux": "Винтажный бордо",
     "pm_sync_not_found": "Папка не найдена:\n{0}",
     "pm_sync_title": "Синхронизация плейлиста",
-    "vis_err_ver": "Требуется JS Panel 1.13+"
+    "vis_err_ver": "Требуется JS Panel 1.17+",
+    "btn_yes": "Да",
+    "btn_cancel": "Отмена"
 }

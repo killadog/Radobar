@@ -105,14 +105,17 @@ function save_current_as_preset() {
     window.NotifyOthers("open_theme_presets", "");
 }
 
-function confirm_reset_dialog(message, title) {
-    try {
-        const wsh = new ActiveXObject("WScript.Shell");
-        const ans = wsh.Popup(message, 0, title, 4 + 48 + 256);
-        return ans === 6;
-    } catch (e) {
-        return false;
-    }
+function execute_reset_theme() {
+    isModalOpenInPlaylist = false;
+    const prevVisMode = uiTheme.visMode;
+    const prevLang = uiTheme.lang;
+    uiTheme = Object.assign({}, DEFAULT_THEME);
+    if (prevVisMode)
+        uiTheme.visMode = prevVisMode;
+    if (prevLang)
+        uiTheme.lang = prevLang;
+    rebuild_ctrl_fonts();
+    save_and_broadcast_theme();
 }
 
 function open_theme_menu(btn) {
@@ -206,19 +209,12 @@ function open_theme_menu(btn) {
         window.NotifyOthers("open_effect_settings", "");
     } else if (idx === 5) {
         const baseLabel = L("menu_reset_colors");
-        if (!confirm_reset_dialog(baseLabel + "?", baseLabel)) {
-            return;
-        }
-        isModalOpenInPlaylist = false;
-        const prevVisMode = uiTheme.visMode;
-        const prevLang = uiTheme.lang;
-        uiTheme = Object.assign({}, DEFAULT_THEME);
-        if (prevVisMode)
-            uiTheme.visMode = prevVisMode;
-        if (prevLang)
-            uiTheme.lang = prevLang;
-        rebuild_ctrl_fonts();
-        save_and_broadcast_theme();
+        isModalOpenInPlaylist = true;
+        window.NotifyOthers("open_confirm_dialog", JSON.stringify({
+            id: "ctrl_reset_theme",
+            title: baseLabel,
+            message: baseLabel + "?"
+        }));
     }
 }
 
@@ -856,8 +852,10 @@ function on_notify_data(name, info) {
         } catch (e) { }
     } else if (name === "modal_closed") {
         isModalOpenInPlaylist = false;
-    } else if (name === "open_podcast_chapters") {
+    } else if (name === "modal_opened" || name === "open_podcast_chapters") {
         isModalOpenInPlaylist = true;
+    } else if (name === "confirm_dialog_result" && info === "ctrl_reset_theme") {
+        execute_reset_theme();
     }
 }
 function on_key_down(vk) {

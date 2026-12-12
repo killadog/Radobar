@@ -149,7 +149,7 @@ const DEFAULT_THEME = {
     sliderBg: 0xFF373A40,
     text: 0xFFF5F5F5,
     selText: 0xFF000000,
-    effect: "carbon_mesh.js",
+    effect: "soft_matrix.js",
     effectSeed: 90210,
     fontFamily: "Segoe UI",
     fontSize: 13,

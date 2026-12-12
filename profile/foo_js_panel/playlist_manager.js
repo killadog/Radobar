@@ -40,7 +40,7 @@ if (typeof set_active_language === "function") {
 }
 
 let font = gdi.Font(uiTheme.fontFamily || PM_SETTINGS.fontFamily, uiTheme.fontSize || PM_SETTINGS.fontSize, 0);
-let bold = gdi.Font(uiTheme.fontFamily || PM_SETTINGS.fontFamily, uiTheme.fontSize || PM_SETTINGS.fontSize, 1);
+let bold = gdi.Font(uiTheme.fontFamily || PM_SETTINGS.fontFamily, uiTheme.fontSize || PM_SETTINGS.fontSize, 0);
 let countFont = gdi.Font(uiTheme.fontFamily || PM_SETTINGS.fontFamily, Math.max(9, (uiTheme.fontSize || PM_SETTINGS.fontSize) - 1), 0);
 
 function get_pm_row_h() {
@@ -67,7 +67,7 @@ function rebuild_pm_fonts() {
         } catch (e) { }
     }
     font = gdi.Font(fam, sz, 0);
-    bold = gdi.Font(fam, sz, 1);
+    bold = gdi.Font(fam, sz, 0);
     countFont = gdi.Font(fam, Math.max(9, sz - 1), 0);
 }
 
@@ -86,12 +86,42 @@ let pmMarqueeMaxOffset = 0;
 let pmMarqueeDir = 1;
 let pmMarqueePauseUntil = 0;
 let pmMarqueeTimer = null;
+let pmMarqueeBmp = null;
+let pmMarqueeBmpKey = "";
+
+function clear_pm_marquee_bmp() {
+    if (pmMarqueeBmp && typeof pmMarqueeBmp.Dispose === "function") {
+        try {
+            pmMarqueeBmp.Dispose();
+        } catch (e) { }
+    }
+    pmMarqueeBmp = null;
+    pmMarqueeBmpKey = "";
+}
+
+function get_pm_marquee_bmp(text, fontObj, textCol, fullW, rowH) {
+    const key = text + "|" + (textCol >>> 0) + "|" + fullW + "|" + rowH + "|" + (uiTheme.fontFamily || "") + "|" + (uiTheme.fontSize || 13);
+    if (pmMarqueeBmp && pmMarqueeBmpKey === key) {
+        return pmMarqueeBmp;
+    }
+    clear_pm_marquee_bmp();
+    const bmpW = Math.max(1, fullW + 12);
+    const bmpH = Math.max(1, rowH);
+    const bmp = gdi.CreateImage(bmpW, bmpH);
+    const cg = bmp.GetGraphics();
+    cg.GdiDrawText(text, fontObj, textCol, 0, 0, bmpW, bmpH, DT_VCENTER | DT_SINGLELINE);
+    bmp.ReleaseGraphics(cg);
+    pmMarqueeBmp = bmp;
+    pmMarqueeBmpKey = key;
+    return pmMarqueeBmp;
+}
 
 function stop_pm_marquee() {
     if (pmMarqueeTimer) {
         window.ClearInterval(pmMarqueeTimer);
         pmMarqueeTimer = null;
     }
+    clear_pm_marquee_bmp();
     pmMarqueeRow = -1;
     pmMarqueeOffset = 0;
     pmMarqueeMaxOffset = 0;
@@ -845,6 +875,7 @@ function clean_playlist_items(p) {
     return false;
 }
 function refresh() {
+    clear_pm_marquee_bmp();
     items = [];
     const links = load_folder_links();
     const lastTracksData = load_last_tracks_data();
@@ -987,7 +1018,7 @@ function on_paint(gr) {
         } else if ((isActive || isHover) && PM_SETTINGS.hoverBrightness > 0) {
             gr.FillSolidRect(0, y, w, rowH, hoverBgCol);
         }
-        const f = (isPlaying || isActive) ? bold : font;
+        const f = font;
         const textCol = (isPlaying || isDragTarget) ? uiTheme.selText : baseTextCol;
         const curSubCol = (isPlaying || isDragTarget) ? uiTheme.selText : subTextCol;
         let leftPad = PM_SETTINGS.leftPadding;
@@ -1039,19 +1070,17 @@ function on_paint(gr) {
         const fullTextW = Math.ceil(gr.CalcTextWidth(item.name, f));
         if ((isHover || isPlaying) && i === pmMarqueeRow && fullTextW > nameW) {
             pmMarqueeMaxOffset = fullTextW - nameW + 6;
-            const shiftX = Math.round(pmMarqueeOffset);
-            const clipBmp = gdi.CreateImage(nameW, rowH);
-            const cg = clipBmp.GetGraphics();
-            cg.GdiDrawText(item.name, f, textCol, -shiftX, 0, fullTextW + 12, rowH, DT_VCENTER | DT_SINGLELINE);
-            clipBmp.ReleaseGraphics(cg);
-            gr.DrawImage(clipBmp, leftPad, y, nameW, rowH, 0, 0, nameW, rowH);
-            try {
-                clipBmp.Dispose();
-            } catch (e) { }
+            const shiftX = Math.max(0, Math.round(pmMarqueeOffset));
+            const bmp = get_pm_marquee_bmp(item.name, f, textCol, fullTextW, rowH);
+            const drawW = Math.min(nameW, bmp.Width - shiftX);
+            if (drawW > 0) {
+                gr.DrawImage(bmp, leftPad, y, drawW, rowH, shiftX, 0, drawW, rowH);
+            }
         } else {
             if (i === pmMarqueeRow && fullTextW <= nameW) {
                 pmMarqueeMaxOffset = 0;
                 pmMarqueeOffset = 0;
+                clear_pm_marquee_bmp();
             }
             gr.GdiDrawText(item.name, f, textCol, leftPad, y, nameW, rowH, DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         }
@@ -1456,10 +1485,9 @@ function on_notify_data(name, info) {
             }
             rebuild_pm_fonts();
             dispose_status_icons();
+            clear_pm_marquee_bmp();
             clamp_top();
             reset_matte_cache();
-            if (typeof bgCache !== "undefined")
-                bgCache = null;
             window.Repaint();
         } catch (e) { }
     } else if (name === "podcast_progress_updated") {

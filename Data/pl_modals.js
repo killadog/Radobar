@@ -1,0 +1,1906 @@
+/* Модальные окна для панели Playlist (JS Panel)
+   Расположение: \Data\pl_modals.js */
+
+const fontPreset = gdi.Font(PL_SETTINGS.fontFamily, PL_SETTINGS.presetFontSize, 0);
+const fontPresetBold = gdi.Font(PL_SETTINGS.fontFamily, PL_SETTINGS.presetFontSize, 0);
+const fontPresetTitle = gdi.Font(PL_SETTINGS.fontFamily, PL_SETTINGS.presetTitleFontSize, 0);
+const fontChap = gdi.Font(PL_SETTINGS.fontFamily, PL_SETTINGS.chapFontSize, 0);
+const fontChapBold = gdi.Font(PL_SETTINGS.fontFamily, PL_SETTINGS.chapFontSize, 0);
+const fontChapTime = gdi.Font(PL_SETTINGS.fontFamily, PL_SETTINGS.chapTimeFontSize, 0);
+const fontChapTitle = gdi.Font(PL_SETTINGS.fontFamily, PL_SETTINGS.chapTitleFontSize, 0);
+
+const DT_WORDBREAK = 0x10;
+
+/* ============================================================================
+   1. УНИВЕРСАЛЬНОЕ МОДАЛЬНОЕ ОКНО ПОДТВЕРЖДЕНИЯ (CONFIRM DIALOG)
+   ============================================================================ */
+let confirmModalOpen = false;
+let confirmDialogId = "";
+let confirmDialogTitle = "";
+let confirmDialogMessage = "";
+let confirmYesLabel = "";
+let confirmNoLabel = "";
+let confirmSelectedBtn = 1; /* 0 = Да, 1 = Отмена (по умолчанию безопасный выбор) */
+let confirmYesHover = false;
+let confirmNoHover = false;
+let confirmCloseHover = false;
+let confirmLocalCallback = null;
+
+function is_any_modal_open() {
+    return presetModalOpen || chapModalOpen || fontModalOpen || effectModalOpen || confirmModalOpen;
+}
+
+function open_confirm_dialog(opts, localCallback) {
+    presetModalOpen = false;
+    chapModalOpen = false;
+    fontModalOpen = false;
+    effectModalOpen = false;
+    if (typeof update_effect_preview_timer === "function") {
+        update_effect_preview_timer();
+    }
+    clear_preview_effect_cache();
+
+    confirmDialogId = String((opts && opts.id) || "");
+    confirmDialogTitle = String((opts && opts.title) || "");
+    confirmDialogMessage = String((opts && opts.message) || "");
+    confirmYesLabel = String((opts && opts.yesText) || L("btn_yes"));
+    confirmNoLabel = String((opts && opts.noText) || L("btn_cancel"));
+    confirmSelectedBtn = (opts && opts.defaultYes) ? 0 : 1;
+    confirmYesHover = false;
+    confirmNoHover = false;
+    confirmCloseHover = false;
+    confirmLocalCallback = (typeof localCallback === "function") ? localCallback : null;
+    confirmModalOpen = true;
+    window.NotifyOthers("modal_opened", "");
+    window.Repaint();
+}
+
+function close_confirm_dialog(accepted) {
+    const id = confirmDialogId;
+    const cb = confirmLocalCallback;
+    confirmModalOpen = false;
+    confirmDialogId = "";
+    confirmLocalCallback = null;
+    window.NotifyOthers("modal_closed", "");
+    window.Repaint();
+    if (accepted) {
+        if (cb) {
+            cb();
+        } else if (id) {
+            window.NotifyOthers("confirm_dialog_result", id);
+        }
+    }
+}
+
+function get_confirm_modal_layout(w, h) {
+    const headerH = 34;
+    const footerH = 38;
+    const padX = 16;
+    const padY = 12;
+    const mw = Math.min(440, Math.max(270, w - 32));
+    const lines = confirmDialogMessage.split("\n");
+    const lineCount = Math.max(2, lines.length + 1);
+    const bodyH = Math.max(46, Math.min(h - headerH - footerH - 40, lineCount * 19 + 10));
+    const mh = headerH + padY + bodyH + padY + footerH;
+    const mx = Math.floor((w - mw) / 2);
+    const my = Math.max(12, Math.floor((h - mh) / 2));
+
+    const btnGap = 10;
+    const btnW = Math.floor((mw - padX * 2 - btnGap) / 2);
+    const btnH = footerH - 10;
+    const btnY = my + mh - footerH + 4;
+
+    return {
+        x: mx,
+        y: my,
+        w: mw,
+        h: mh,
+        headerH: headerH,
+        bodyRect: {
+            x: mx + padX,
+            y: my + headerH + padY,
+            w: mw - padX * 2,
+            h: bodyH
+        },
+        closeRect: {
+            x: mx + mw - 32,
+            y: my + 6,
+            w: 24,
+            h: 22
+        },
+        yesRect: {
+            x: mx + padX,
+            y: btnY,
+            w: btnW,
+            h: btnH
+        },
+        noRect: {
+            x: mx + padX + btnW + btnGap,
+            y: btnY,
+            w: btnW,
+            h: btnH
+        }
+    };
+}
+
+function draw_confirm_modal(gr, w, h) {
+    const m = get_confirm_modal_layout(w, h);
+    gr.FillSolidRect(0, 0, w, h, 0x88000000);
+    const bgAlpha = Math.max(0, Math.min(255, PL_SETTINGS.presetBgAlpha));
+    const modalBg = ((bgAlpha << 24) | (uiTheme.bg & 0x00FFFFFF)) >>> 0;
+    const txtRgb = uiTheme.text & 0x00FFFFFF;
+    const subtleFill = ((28 << 24) | txtRgb) >>> 0;
+    const dividerCol = ((45 << 24) | txtRgb) >>> 0;
+
+    draw_smooth_pill(gr, m.x - 4, m.y - 2, m.w + 8, m.h + 8, 8, 0x55000000);
+    draw_smooth_pill(gr, m.x, m.y, m.w, m.h, 6, modalBg, uiTheme.accent, PL_SETTINGS.presetBorderWidth);
+
+    gr.GdiDrawText(confirmDialogTitle, fontPresetTitle, uiTheme.text, m.x + 14, m.y + 2, m.w - 50, m.headerH - 2, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    gr.FillSolidRect(m.x + 12, m.y + m.headerH, m.w - 24, 1, dividerCol);
+
+    if (confirmCloseHover) {
+        draw_smooth_pill(gr, m.closeRect.x, m.closeRect.y, m.closeRect.w, m.closeRect.h, 4, subtleFill);
+    }
+    gr.GdiDrawText("✕", fontPresetBold, uiTheme.text, m.closeRect.x, m.closeRect.y, m.closeRect.w, m.closeRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+    gr.GdiDrawText(confirmDialogMessage, fontPreset, uiTheme.text, m.bodyRect.x, m.bodyRect.y, m.bodyRect.w, m.bodyRect.h, DT_LEFT | DT_VCENTER | DT_WORDBREAK);
+
+    const yesActive = confirmYesHover || (confirmSelectedBtn === 0 && !confirmNoHover);
+    const yesBg = yesActive ? uiTheme.accent : subtleFill;
+    const yesTxt = yesActive ? uiTheme.selText : uiTheme.text;
+    draw_smooth_pill(gr, m.yesRect.x, m.yesRect.y, m.yesRect.w, m.yesRect.h, 5, yesBg);
+    gr.GdiDrawText(confirmYesLabel, fontPresetBold, yesTxt, m.yesRect.x + 4, m.yesRect.y, m.yesRect.w - 8, m.yesRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+    const noActive = confirmNoHover || (confirmSelectedBtn === 1 && !confirmYesHover);
+    const noBg = noActive ? uiTheme.accent : subtleFill;
+    const noTxt = noActive ? uiTheme.selText : uiTheme.text;
+    draw_smooth_pill(gr, m.noRect.x, m.noRect.y, m.noRect.w, m.noRect.h, 5, noBg);
+    gr.GdiDrawText(confirmNoLabel, fontPresetBold, noTxt, m.noRect.x + 4, m.noRect.y, m.noRect.w - 8, m.noRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+}
+
+/* ============================================================================
+   2. МОДАЛЬНОЕ ОКНО ПРЕСЕТОВ ЦВЕТОВЫХ СХЕМ
+   ============================================================================ */
+let uiPresets = [];
+let presetModalOpen = false;
+let presetSelectedIdx = -1;
+let lastAppliedPresetIdx = -1;
+let presetHoverIdx = -1;
+let presetDeleteHoverIdx = -1;
+let presetSaveHover = false;
+let presetOverwriteHover = false;
+let presetCloseHover = false;
+let presetScroll = 0;
+let presetSbDrag = false;
+let presetSbGrabOffset = 0;
+let presetSbHover = false;
+
+function save_and_broadcast_theme() {
+    try {
+        const cleanTheme = Object.assign({}, uiTheme);
+        utils.WriteTextFile(THEME_FILE, JSON.stringify(cleanTheme, null, 2));
+    } catch (e) { }
+    reset_matte_cache();
+    clear_bg_cache();
+    clear_smooth_pill_cache();
+    window.NotifyOthers("ui_theme_changed", JSON.stringify(uiTheme));
+    window.Repaint();
+}
+
+function apply_preset_by_index(idx) {
+    if (idx < 0 || idx >= uiPresets.length)
+        return;
+    const prevFam = uiTheme.fontFamily;
+    const prevSz = uiTheme.fontSize;
+    const prevEff = uiTheme.effect;
+    const prevSeed = uiTheme.effectSeed;
+    const prevVisMode = uiTheme.visMode;
+    const prevLang = uiTheme.lang;
+    const pt = uiPresets.slice(idx, idx + 1).pop().theme || DEFAULT_THEME;
+    uiTheme = Object.assign({}, DEFAULT_THEME, pt);
+    if (pt.effect === undefined && prevEff !== undefined) {
+        uiTheme.effect = prevEff;
+    }
+    if (pt.effectSeed === undefined && prevSeed !== undefined) {
+        uiTheme.effectSeed = prevSeed;
+    }
+    if (pt.visMode === undefined && prevVisMode !== undefined) {
+        uiTheme.visMode = prevVisMode;
+    }
+    if (pt.lang === undefined && prevLang !== undefined) {
+        uiTheme.lang = prevLang;
+    }
+    if (!pt.fontFamily && prevFam)
+        uiTheme.fontFamily = prevFam;
+    if (!pt.fontSize && prevSz)
+        uiTheme.fontSize = prevSz;
+    rebuild_pl_fonts();
+    clear_img_cache();
+    clamp_scroll();
+    save_and_broadcast_theme();
+    lastAppliedPresetIdx = idx;
+}
+
+function prompt_rename_preset(currentName) {
+    try {
+        const res = utils.InputBox(window.ID, L("modal_rename_preset_prompt"), L("modal_rename_preset_title"), currentName, true);
+        if (typeof res === "string" && res.trim() !== "") {
+            return res.trim();
+        }
+    } catch (e) { }
+    return null;
+}
+
+function save_current_as_preset() {
+    const newTheme = Object.assign({}, DEFAULT_THEME, uiTheme);
+    newTheme.effect = uiTheme.effect || "none";
+    for (let i = 0; i < uiPresets.length; i++) {
+        const item = uiPresets.slice(i, i + 1).pop();
+        if (is_same_theme(item.theme, newTheme)) {
+            presetHoverIdx = i;
+            presetSelectedIdx = i;
+            window.Repaint();
+            return;
+        }
+    }
+    const baseName = generate_preset_name(newTheme);
+    let finalName = baseName;
+    let counter = 2;
+    while (uiPresets.some(p => p.name === finalName)) {
+        finalName = baseName + " (" + counter + ")";
+        counter++;
+    }
+    uiPresets.push({
+        name: finalName,
+        theme: newTheme
+    });
+    save_presets(uiPresets);
+    presetSelectedIdx = uiPresets.length - 1;
+    presetScroll = Math.max(0, uiPresets.length - 1);
+    window.Repaint();
+}
+
+function overwrite_selected_preset() {
+    if (presetSelectedIdx < 0 || presetSelectedIdx >= uiPresets.length)
+        return;
+    const newTheme = Object.assign({}, DEFAULT_THEME, uiTheme);
+    newTheme.effect = uiTheme.effect || "none";
+    const target = uiPresets.slice(presetSelectedIdx, presetSelectedIdx + 1).pop();
+    target.theme = newTheme;
+    save_presets(uiPresets);
+    window.Repaint();
+}
+function get_preset_modal_layout(w, h) {
+    const headerH = 34;
+    const footerH = 36;
+    const rowH = PL_SETTINGS.presetRowHeight;
+    const padY = 8;
+    const maxPanelW = Math.max(240, w - 32);
+    const mw = Math.min(PL_SETTINGS.presetModalWidth, maxPanelW);
+    const maxListH = Math.max(rowH * 3, h - headerH - footerH - padY * 2 - 32);
+    const maxRowsByHeight = Math.max(3, Math.floor(maxListH / rowH));
+    const targetRows = Math.max(4, Math.min(PL_SETTINGS.presetMaxVisibleRows, maxRowsByHeight));
+    const visibleRows = Math.min(Math.max(4, uiPresets.length), targetRows);
+    const listH = visibleRows * rowH;
+    const mh = headerH + padY + listH + padY + footerH;
+    const mx = Math.floor((w - mw) / 2);
+    const my = Math.max(12, Math.floor((h - mh) / 2));
+    const maxScroll = Math.max(0, uiPresets.length - visibleRows);
+    presetScroll = Math.max(0, Math.min(presetScroll, maxScroll));
+    const listY = my + headerH + padY;
+    const hasSb = maxScroll > 0;
+    const sbW = 8;
+    const sbX = mx + mw - sbW - 10;
+    const sbY = listY + 2;
+    const sbH = Math.max(20, listH - 4);
+    let thumbY = sbY;
+    let thumbH = sbH;
+    let maxThumbY = 0;
+    if (hasSb) {
+        thumbH = Math.max(20, Math.round(sbH * (visibleRows / uiPresets.length)));
+        maxThumbY = sbH - thumbH;
+        thumbY = sbY + Math.round((presetScroll / maxScroll) * maxThumbY);
+    }
+    const btnGap = 8;
+    const totalBtnW = mw - 24;
+    const saveBtnW = Math.floor((totalBtnW - btnGap) * 0.56);
+    const owBtnW = totalBtnW - btnGap - saveBtnW;
+    const btnY = my + mh - footerH + 4;
+    const btnH = footerH - 10;
+    return {
+        x: mx,
+        y: my,
+        w: mw,
+        h: mh,
+        headerH: headerH,
+        footerH: footerH,
+        rowH: rowH,
+        listY: listY,
+        listH: listH,
+        visibleRows: visibleRows,
+        maxScroll: maxScroll,
+        hasSb: hasSb,
+        sbRect: {
+            x: sbX,
+            y: sbY,
+            w: sbW,
+            h: sbH,
+            thumbY: thumbY,
+            thumbH: thumbH,
+            maxThumbY: maxThumbY
+        },
+        contentRight: hasSb ? (sbX - 8) : (mx + mw - 10),
+        closeRect: {
+            x: mx + mw - 32,
+            y: my + 6,
+            w: 24,
+            h: 22
+        },
+        saveRect: {
+            x: mx + 12,
+            y: btnY,
+            w: saveBtnW,
+            h: btnH
+        },
+        overwriteRect: {
+            x: mx + 12 + saveBtnW + btnGap,
+            y: btnY,
+            w: owBtnW,
+            h: btnH
+        }
+    };
+}
+function set_preset_scroll_from_y(y, m) {
+    if (!m.hasSb || m.sbRect.maxThumbY <= 0)
+        return;
+    const ratio = Math.max(0, Math.min(1, (y - m.sbRect.y - presetSbGrabOffset) / m.sbRect.maxThumbY));
+    presetScroll = Math.round(ratio * m.maxScroll);
+    window.Repaint();
+}
+function draw_preset_modal(gr, w, h) {
+    const m = get_preset_modal_layout(w, h);
+    const dimAlpha = Math.max(0, Math.min(255, PL_SETTINGS.presetBackdropAlpha));
+    if (dimAlpha > 0) {
+        gr.FillSolidRect(0, 0, w, h, ((dimAlpha << 24) | 0x000000) >>> 0);
+    }
+    const bgAlpha = Math.max(0, Math.min(255, PL_SETTINGS.presetBgAlpha));
+    const modalBg = ((bgAlpha << 24) | (uiTheme.bg & 0x00FFFFFF)) >>> 0;
+    const txtRgb = uiTheme.text & 0x00FFFFFF;
+    const subtleFill = ((28 << 24) | txtRgb) >>> 0;
+    const subtleBorder = ((90 << 24) | txtRgb) >>> 0;
+    const dividerCol = ((45 << 24) | txtRgb) >>> 0;
+    draw_smooth_pill(gr, m.x - 4, m.y - 2, m.w + 8, m.h + 8, 8, 0x55000000);
+    draw_smooth_pill(gr, m.x, m.y, m.w, m.h, 6, modalBg, uiTheme.accent, PL_SETTINGS.presetBorderWidth);
+    gr.GdiDrawText(L("modal_presets_title"), fontPresetTitle, uiTheme.text, m.x + 14, m.y + 2, m.w - 50, m.headerH - 2, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    gr.FillSolidRect(m.x + 12, m.y + m.headerH, m.w - 24, 1, dividerCol);
+    if (presetCloseHover) {
+        draw_smooth_pill(gr, m.closeRect.x, m.closeRect.y, m.closeRect.w, m.closeRect.h, 4, subtleFill);
+    }
+    gr.GdiDrawText("✕", fontPresetBold, uiTheme.text, m.closeRect.x, m.closeRect.y, m.closeRect.w, m.closeRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    const swSize = PL_SETTINGS.presetSwatchSize;
+    const swGap = 4;
+    const rowLeft = m.x + 10;
+    const rowRight = m.contentRight;
+    const pillW = rowRight - rowLeft;
+    const pillH = m.rowH - 4;
+    for (let i = 0; i < m.visibleRows; i++) {
+        const idx = presetScroll + i;
+        if (idx >= uiPresets.length)
+            break;
+        const p = uiPresets.slice(idx, idx + 1).pop();
+        const t = p.theme || DEFAULT_THEME;
+        const ry = m.listY + i * m.rowH;
+        const isHover = (presetHoverIdx === idx || presetSelectedIdx === idx);
+        const isActive = is_same_theme(uiTheme, t);
+        if (isHover) {
+            draw_smooth_pill(gr, rowLeft, ry + 2, pillW, pillH, 5, uiTheme.accent);
+        } else if (isActive) {
+            draw_smooth_pill(gr, rowLeft, ry + 2, pillW, pillH, 5, subtleFill);
+        }
+        const rowTextCol = isHover ? uiTheme.selText : uiTheme.text;
+        const checkW = 18;
+        if (isActive) {
+            const checkCol = isHover ? uiTheme.selText : uiTheme.accent;
+            gr.GdiDrawText("✓", fontPresetBold, checkCol, rowLeft + 4, ry, checkW, m.rowH, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        }
+        const swatches = new Array(t.bg, t.text, t.accent);
+        let sx = rowLeft + 6 + checkW;
+        const sy = ry + Math.floor((m.rowH - swSize) / 2);
+        const swBorder = isHover ? (((180 << 24) | (uiTheme.selText & 0x00FFFFFF)) >>> 0) : subtleBorder;
+        for (let s = 0; s < swatches.length; s++) {
+            const swCol = swatches.slice(s, s + 1).pop();
+            gr.FillSolidRect(sx, sy, swSize, swSize, swCol);
+            gr.DrawRect(sx, sy, swSize - 1, swSize - 1, 1, swBorder);
+            sx += swSize + swGap;
+        }
+        const delW = 24;
+        const textX = sx + 8;
+        const textW = Math.max(20, rowRight - textX - delW - 4);
+        gr.GdiDrawText(p.name, (isHover || isActive) ? fontPresetBold : fontPreset, rowTextCol, textX, ry, textW, m.rowH, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        if (uiPresets.length > 1) {
+            const delCol = (presetDeleteHoverIdx === idx)
+                ? PL_SETTINGS.presetDeleteHoverCol
+                : (isHover ? uiTheme.selText : (((140 << 24) | txtRgb) >>> 0));
+            gr.GdiDrawText("×", fontPresetBold, delCol, rowRight - delW, ry, delW, m.rowH, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        }
+    }
+    if (m.hasSb) {
+        const sb = m.sbRect;
+        const trackCol = (uiTheme.sliderBg !== undefined) ? uiTheme.sliderBg : 0xFF373A40;
+        gr.FillRoundRect(sb.x, sb.y, sb.w, sb.h, 3, 3, trackCol);
+        const rawAccent = (uiTheme.accent || 0xFFFF8C00) >>> 0;
+        const thumbAlpha = (presetSbDrag || presetSbHover) ? 0xFF : 0xDD;
+        const thumbCol = ((thumbAlpha << 24) | (rawAccent & 0x00FFFFFF)) >>> 0;
+        gr.FillRoundRect(sb.x + 1, sb.thumbY + 1, Math.max(2, sb.w - 2), Math.max(12, sb.thumbH - 2), 2, 2, thumbCol);
+    }
+    const saveBg = presetSaveHover ? uiTheme.accent : subtleFill;
+    const saveTxt = presetSaveHover ? uiTheme.selText : uiTheme.text;
+    draw_smooth_pill(gr, m.saveRect.x, m.saveRect.y, m.saveRect.w, m.saveRect.h, 5, saveBg);
+    gr.GdiDrawText(L("modal_presets_save"), fontPresetBold, saveTxt, m.saveRect.x + 4, m.saveRect.y, m.saveRect.w - 8, m.saveRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    const canOverwrite = (presetSelectedIdx >= 0 && presetSelectedIdx < uiPresets.length);
+    const owBg = canOverwrite ? (presetOverwriteHover ? uiTheme.accent : subtleFill) : (((14 << 24) | txtRgb) >>> 0);
+    const owTxt = canOverwrite ? (presetOverwriteHover ? uiTheme.selText : uiTheme.text) : (((90 << 24) | txtRgb) >>> 0);
+    draw_smooth_pill(gr, m.overwriteRect.x, m.overwriteRect.y, m.overwriteRect.w, m.overwriteRect.h, 5, owBg);
+    gr.GdiDrawText(L("modal_presets_overwrite"), fontPresetBold, owTxt, m.overwriteRect.x + 4, m.overwriteRect.y, m.overwriteRect.w - 8, m.overwriteRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+}
+/* ============================================================================
+3. МОДАЛЬНОЕ ОКНО ГЛАВ ПОДКАСТА
+============================================================================ */
+let chapList = [];
+let chapEpisodeTitle = "";
+let chapTargetPath = "";
+let chapTargetPlIndex = -1;
+let chapTargetRowIndex = -1;
+let chapModalOpen = false;
+let chapHoverIdx = -1;
+let chapKeyboardNav = false;
+let chapAnchorMouseX = -1;
+let chapAnchorMouseY = -1;
+let chapCloseHover = false;
+let chapScroll = 0;
+let chapSbDrag = false;
+let chapSbGrabOffset = 0;
+let chapSbHover = false;
+function get_active_chapter_index_for_modal() {
+    if (!chapList || chapList.length === 0 || !fb.IsPlaying)
+        return -1;
+    const np = fb.GetNowPlaying();
+    if (!np)
+        return -1;
+    if (chapTargetPath && normalize_fs_path(np.Path).toLowerCase() !== normalize_fs_path(chapTargetPath).toLowerCase()) {
+        return -1;
+    }
+    const sec = fb.PlaybackTime;
+    let foundIdx = 0;
+    for (let i = 0; i < chapList.length; i++) {
+        const item = chapList.slice(i, i + 1).pop();
+        if (sec + 0.25 >= item.start) {
+            foundIdx = i;
+        } else {
+            break;
+        }
+    }
+    return foundIdx;
+}
+function get_chap_modal_layout(w, h) {
+    const headerH = 36;
+    const rowH = PL_SETTINGS.chapRowHeight;
+    const padY = 8;
+    const maxPanelW = Math.max(260, w - 32);
+    const mw = Math.min(PL_SETTINGS.chapModalWidth, maxPanelW);
+    const maxListH = Math.max(rowH * 3, h - headerH - padY * 2 - 32);
+    const maxRowsByHeight = Math.max(3, Math.floor(maxListH / rowH));
+    const targetRows = Math.max(3, Math.min(PL_SETTINGS.chapMaxVisibleRows, maxRowsByHeight));
+    const visibleRows = Math.min(Math.max(3, chapList.length), targetRows);
+    const listH = visibleRows * rowH;
+    const mh = headerH + padY + listH + padY;
+    const mx = Math.floor((w - mw) / 2);
+    const my = Math.max(12, Math.floor((h - mh) / 2));
+    const maxScroll = Math.max(0, chapList.length - visibleRows);
+    chapScroll = Math.max(0, Math.min(chapScroll, maxScroll));
+    const listY = my + headerH + padY;
+    const hasSb = maxScroll > 0;
+    const sbW = 8;
+    const sbX = mx + mw - sbW - 10;
+    const sbY = listY + 2;
+    const sbH = Math.max(20, listH - 4);
+    let thumbY = sbY;
+    let thumbH = sbH;
+    let maxThumbY = 0;
+    if (hasSb) {
+        thumbH = Math.max(20, Math.round(sbH * (visibleRows / chapList.length)));
+        maxThumbY = sbH - thumbH;
+        thumbY = sbY + Math.round((chapScroll / maxScroll) * maxThumbY);
+    }
+    return {
+        x: mx,
+        y: my,
+        w: mw,
+        h: mh,
+        headerH: headerH,
+        rowH: rowH,
+        listY: listY,
+        listH: listH,
+        visibleRows: visibleRows,
+        maxScroll: maxScroll,
+        hasSb: hasSb,
+        sbRect: {
+            x: sbX,
+            y: sbY,
+            w: sbW,
+            h: sbH,
+            thumbY: thumbY,
+            thumbH: thumbH,
+            maxThumbY: maxThumbY
+        },
+        contentRight: hasSb ? (sbX - 8) : (mx + mw - 10),
+        closeRect: {
+            x: mx + mw - 32,
+            y: my + 7,
+            w: 24,
+            h: 22
+        }
+    };
+}
+function set_chap_scroll_from_y(y, m) {
+    if (!m.hasSb || m.sbRect.maxThumbY <= 0)
+        return;
+    const ratio = Math.max(0, Math.min(1, (y - m.sbRect.y - chapSbGrabOffset) / m.sbRect.maxThumbY));
+    chapScroll = Math.round(ratio * m.maxScroll);
+    window.Repaint();
+}
+function activate_chapter_by_index(idx) {
+    if (idx < 0 || idx >= chapList.length)
+        return;
+    const chItem = chapList.slice(idx, idx + 1).pop();
+    const targetSec = chItem.start;
+    const np = fb.IsPlaying ? fb.GetNowPlaying() : null;
+    const isSamePlaying = Boolean(np && (!chapTargetPath || normalize_fs_path(np.Path).toLowerCase() === normalize_fs_path(chapTargetPath).toLowerCase()));
+    if (isSamePlaying) {
+        fb.PlaybackTime = targetSec;
+        update_current_track_position(true, false);
+    } else if (chapTargetPlIndex >= 0 && chapTargetPlIndex < plman.PlaylistCount && chapTargetRowIndex >= 0) {
+        const tList = plman.GetPlaylistItems(chapTargetPlIndex);
+        if (chapTargetRowIndex < tList.Count) {
+            const targetHandle = tList.Item(chapTargetRowIndex);
+            remember_track(chapTargetPlIndex, chapTargetRowIndex, Math.floor(targetSec), Math.floor(targetHandle.Length), false);
+            mark_manual_track_switch();
+            plman.ActivePlaylist = chapTargetPlIndex;
+            plman.ExecutePlaylistDefaultAction(chapTargetPlIndex, chapTargetRowIndex);
+        }
+    }
+    if (PL_SETTINGS.chapCloseOnPick) {
+        chapModalOpen = false;
+        window.NotifyOthers("modal_closed", "");
+    }
+    window.Repaint();
+}
+function draw_chap_modal(gr, w, h) {
+    const m = get_chap_modal_layout(w, h);
+    const dimAlpha = Math.max(0, Math.min(255, PL_SETTINGS.chapBackdropAlpha));
+    if (dimAlpha > 0) {
+        gr.FillSolidRect(0, 0, w, h, ((dimAlpha << 24) | 0x000000) >>> 0);
+    }
+    const bgAlpha = Math.max(0, Math.min(255, PL_SETTINGS.chapBgAlpha));
+    const modalBg = ((bgAlpha << 24) | (uiTheme.bg & 0x00FFFFFF)) >>> 0;
+    const txtRgb = uiTheme.text & 0x00FFFFFF;
+    const subtleFill = ((28 << 24) | txtRgb) >>> 0;
+    const dividerCol = ((45 << 24) | txtRgb) >>> 0;
+    const mutedCol = ((165 << 24) | txtRgb) >>> 0;
+    draw_smooth_pill(gr, m.x - 4, m.y - 2, m.w + 8, m.h + 8, 8, 0x55000000);
+    draw_smooth_pill(gr, m.x, m.y, m.w, m.h, 6, modalBg, uiTheme.accent, PL_SETTINGS.chapBorderWidth);
+    const headerTitle = chapEpisodeTitle
+        ? L("modal_chapters_title_ep", chapList.length, chapEpisodeTitle)
+        : L("modal_chapters_title", chapList.length);
+    gr.GdiDrawText(headerTitle, fontChapTitle, uiTheme.text, m.x + 14, m.y + 2, m.w - 50, m.headerH - 2, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    gr.FillSolidRect(m.x + 12, m.y + m.headerH, m.w - 24, 1, dividerCol);
+    if (chapCloseHover) {
+        draw_smooth_pill(gr, m.closeRect.x, m.closeRect.y, m.closeRect.w, m.closeRect.h, 4, subtleFill);
+    }
+    gr.GdiDrawText("✕", fontChapBold, uiTheme.text, m.closeRect.x, m.closeRect.y, m.closeRect.w, m.closeRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    const activeIdx = get_active_chapter_index_for_modal();
+    const rowLeft = m.x + 10;
+    const rowRight = m.contentRight;
+    const timeColW = PL_SETTINGS.chapTimeColWidth;
+    const pillW = rowRight - rowLeft;
+    const pillH = m.rowH - 4;
+    for (let i = 0; i < m.visibleRows; i++) {
+        const idx = chapScroll + i;
+        if (idx >= chapList.length)
+            break;
+        const ch = chapList.slice(idx, idx + 1).pop();
+        const ry = m.listY + i * m.rowH;
+        const isHover = (chapHoverIdx === idx);
+        const isActive = (idx === activeIdx);
+        if (isHover) {
+            draw_smooth_pill(gr, rowLeft, ry + 2, pillW, pillH, 5, uiTheme.accent);
+        } else if (isActive) {
+            draw_smooth_pill(gr, rowLeft, ry + 2, pillW, pillH, 5, subtleFill);
+        }
+        const checkW = 18;
+        if (isActive) {
+            const checkCol = isHover ? uiTheme.selText : uiTheme.accent;
+            gr.GdiDrawText("✓", fontChapBold, checkCol, rowLeft + 4, ry, checkW, m.rowH, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        }
+        const timeX = rowLeft + 4 + checkW;
+        const timeText = format_duration_sec(ch.start);
+        const timeCol = isHover ? uiTheme.selText : (isActive ? uiTheme.accent : mutedCol);
+        gr.GdiDrawText(timeText, isActive ? fontChapBold : fontChapTime, timeCol, timeX, ry, timeColW - 6, m.rowH, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+        const titleX = timeX + timeColW + 6;
+        const titleW = Math.max(20, rowRight - titleX - 8);
+        const titleCol = isHover ? uiTheme.selText : (isActive ? uiTheme.accent : uiTheme.text);
+        gr.GdiDrawText(ch.title, (isHover || isActive) ? fontChapBold : fontChap, titleCol, titleX, ry, titleW, m.rowH, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    }
+    if (m.hasSb) {
+        const sb = m.sbRect;
+        const trackCol = (uiTheme.sliderBg !== undefined) ? uiTheme.sliderBg : 0xFF373A40;
+        gr.FillRoundRect(sb.x, sb.y, sb.w, sb.h, 3, 3, trackCol);
+        const rawAccent = (uiTheme.accent || 0xFFFF8C00) >>> 0;
+        const thumbAlpha = (chapSbDrag || chapSbHover) ? 0xFF : 0xDD;
+        const thumbCol = ((thumbAlpha << 24) | (rawAccent & 0x00FFFFFF)) >>> 0;
+        gr.FillRoundRect(sb.x + 1, sb.thumbY + 1, Math.max(2, sb.w - 2), Math.max(12, sb.thumbH - 2), 2, 2, thumbCol);
+    }
+}
+/* ============================================================================
+4. МОДАЛЬНОЕ ОКНО ШРИФТА И РАЗМЕРА
+============================================================================ */
+let fontModalOpen = false;
+let fontSelectedFamily = "Segoe UI";
+let fontSelectedSize = 13;
+let fontHoverFamIdx = -1;
+let fontHoverSizeIdx = -1;
+let fontCloseHover = false;
+let fontApplyHover = false;
+let fontListScroll = 0;
+let fontUpHover = false;
+let fontDownHover = false;
+const fontPreviewItemCache = {};
+let prevFontCacheKey = "";
+let prevFontNormal = null;
+let prevFontActive = null;
+function get_preview_fonts(fam, sz) {
+    const key = fam + "-" + sz;
+    if (prevFontCacheKey !== key || !prevFontNormal || !prevFontActive) {
+        if (prevFontNormal && typeof prevFontNormal.Dispose === "function") {
+            try {
+                prevFontNormal.Dispose();
+            } catch (e) { }
+        }
+        if (prevFontActive && typeof prevFontActive.Dispose === "function") {
+            try {
+                prevFontActive.Dispose();
+            } catch (e) { }
+        }
+        prevFontCacheKey = key;
+        prevFontNormal = gdi.Font(fam, sz, 0);
+        prevFontActive = gdi.Font(fam, sz, 0);
+    }
+    return {
+        normal: prevFontNormal,
+        active: prevFontActive
+    };
+}
+function get_font_item_font(fam) {
+    if (!fontPreviewItemCache[fam]) {
+        fontPreviewItemCache[fam] = gdi.Font(fam, PL_SETTINGS.presetFontSize, 0);
+    }
+    return fontPreviewItemCache[fam];
+}
+function get_font_modal_layout(w, h) {
+    const headerH = 34;
+    const footerH = 36;
+    const pad = 10;
+    const arrowH = 18;
+    const rowH = 26;
+    const listRows = 7;
+    const listH = listRows * rowH;
+    const totalListH = listH + arrowH * 2;
+    const previewH = 68;
+    const mw = Math.min(PL_SETTINGS.fontModalWidth, Math.max(280, w - 32));
+    const mh = headerH + pad + totalListH + pad + previewH + pad + footerH;
+    const mx = Math.floor((w - mw) / 2);
+    const my = Math.max(12, Math.floor((h - mh) / 2));
+    const topArrowY = my + headerH + pad;
+    const listY = topArrowY + arrowH;
+    const botArrowY = listY + listH;
+    const sizeColW = 74;
+    const famColW = mw - pad * 3 - sizeColW;
+    const famX = mx + pad;
+    const sizeX = famX + famColW + pad;
+    const maxFamScroll = Math.max(0, PL_SETTINGS.fontList.length - listRows);
+    fontListScroll = Math.max(0, Math.min(fontListScroll, maxFamScroll));
+    const previewY = botArrowY + arrowH + pad;
+    return {
+        x: mx,
+        y: my,
+        w: mw,
+        h: mh,
+        headerH: headerH,
+        footerH: footerH,
+        arrowH: arrowH,
+        rowH: rowH,
+        topArrowY: topArrowY,
+        listY: listY,
+        botArrowY: botArrowY,
+        listH: listH,
+        totalListH: totalListH,
+        listRows: listRows,
+        famX: famX,
+        famW: famColW,
+        sizeX: sizeX,
+        sizeW: sizeColW,
+        maxFamScroll: maxFamScroll,
+        previewRect: {
+            x: mx + pad,
+            y: previewY,
+            w: mw - pad * 2,
+            h: previewH
+        },
+        closeRect: {
+            x: mx + mw - 32,
+            y: my + 6,
+            w: 24,
+            h: 22
+        },
+        applyRect: {
+            x: mx + 12,
+            y: my + mh - footerH + 4,
+            w: mw - 24,
+            h: footerH - 10
+        }
+    };
+}
+function draw_font_modal(gr, w, h) {
+    const m = get_font_modal_layout(w, h);
+    const bgAlpha = Math.max(0, Math.min(255, PL_SETTINGS.presetBgAlpha));
+    const modalBg = ((bgAlpha << 24) | (uiTheme.bg & 0x00FFFFFF)) >>> 0;
+    const txtRgb = uiTheme.text & 0x00FFFFFF;
+    const subtleFill = ((28 << 24) | txtRgb) >>> 0;
+    const dividerCol = ((45 << 24) | txtRgb) >>> 0;
+    draw_smooth_pill(gr, m.x - 4, m.y - 2, m.w + 8, m.h + 8, 8, 0x55000000);
+    draw_smooth_pill(gr, m.x, m.y, m.w, m.h, 6, modalBg, uiTheme.accent, PL_SETTINGS.presetBorderWidth);
+    gr.GdiDrawText(L("modal_font_title"), fontPresetTitle, uiTheme.text, m.x + 14, m.y + 2, m.w - 50, m.headerH - 2, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    gr.FillSolidRect(m.x + 12, m.y + m.headerH, m.w - 24, 1, dividerCol);
+    if (fontCloseHover) {
+        draw_smooth_pill(gr, m.closeRect.x, m.closeRect.y, m.closeRect.w, m.closeRect.h, 4, subtleFill);
+    }
+    gr.GdiDrawText("✕", fontPresetBold, uiTheme.text, m.closeRect.x, m.closeRect.y, m.closeRect.w, m.closeRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    for (let i = 0; i < m.listRows; i++) {
+        const idx = fontListScroll + i;
+        if (idx >= PL_SETTINGS.fontList.length)
+            break;
+        const fam = PL_SETTINGS.fontList.slice(idx, idx + 1).pop();
+        const ry = m.listY + i * m.rowH;
+        const isHover = (fontHoverFamIdx === idx);
+        const isActive = (fam === fontSelectedFamily);
+        if (isHover) {
+            draw_smooth_pill(gr, m.famX, ry + 1, m.famW, m.rowH - 2, 4, uiTheme.accent);
+        } else if (isActive) {
+            draw_smooth_pill(gr, m.famX, ry + 1, m.famW, m.rowH - 2, 4, subtleFill);
+        }
+        const col = isHover ? uiTheme.selText : (isActive ? uiTheme.accent : uiTheme.text);
+        if (isActive) {
+            gr.GdiDrawText("✓", fontPresetBold, col, m.famX + 4, ry, 16, m.rowH, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        }
+        gr.GdiDrawText(fam, get_font_item_font(fam), isHover ? uiTheme.selText : uiTheme.text, m.famX + 22, ry, m.famW - 26, m.rowH, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    }
+    const canUp = fontListScroll > 0;
+    const canDown = fontListScroll < m.maxFamScroll;
+    const bgR = (uiTheme.bg >> 16) & 0xFF,
+        bgG = (uiTheme.bg >> 8) & 0xFF,
+        bgB = (uiTheme.bg & 0xFF);
+    const txR = (uiTheme.text >> 16) & 0xFF,
+        txG = (uiTheme.text >> 8) & 0xFF,
+        txB = (uiTheme.text & 0xFF);
+    const disabledCol = (0xFF000000 |
+        (Math.round(bgR + (txR - bgR) * 0.25) << 16) |
+        (Math.round(bgG + (txG - bgG) * 0.25) << 8) |
+        Math.round(bgB + (txB - bgB) * 0.25)) >>> 0;
+    const arrowTriX = m.famX + 24;
+    if (canUp && fontUpHover) {
+        draw_smooth_pill(gr, m.famX, m.topArrowY + 1, m.famW, m.arrowH - 2, 4, subtleFill);
+    }
+    const upCol = !canUp ? disabledCol : (fontUpHover ? uiTheme.accent : uiTheme.text);
+    gr.GdiDrawText("▲", fontChapTime, upCol, arrowTriX, m.topArrowY, 16, m.arrowH, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    if (canDown && fontDownHover) {
+        draw_smooth_pill(gr, m.famX, m.botArrowY + 1, m.famW, m.arrowH - 2, 4, subtleFill);
+    }
+    const downCol = !canDown ? disabledCol : (fontDownHover ? uiTheme.accent : uiTheme.text);
+    gr.GdiDrawText("▼", fontChapTime, downCol, arrowTriX, m.botArrowY, 16, m.arrowH, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    const szCount = PL_SETTINGS.fontSizes.length;
+    const szRowH = Math.floor(m.totalListH / szCount);
+    for (let s = 0; s < szCount; s++) {
+        const sz = PL_SETTINGS.fontSizes.slice(s, s + 1).pop();
+        const sy = m.topArrowY + s * szRowH;
+        const isHover = (fontHoverSizeIdx === s);
+        const isActive = (sz === fontSelectedSize);
+        if (isHover) {
+            draw_smooth_pill(gr, m.sizeX, sy + 1, m.sizeW, szRowH - 2, 4, uiTheme.accent);
+        } else if (isActive) {
+            draw_smooth_pill(gr, m.sizeX, sy + 1, m.sizeW, szRowH - 2, 4, subtleFill);
+        }
+        const col = isHover ? uiTheme.selText : (isActive ? uiTheme.accent : uiTheme.text);
+        gr.GdiDrawText(sz + " px", (isHover || isActive) ? fontPresetBold : fontPreset, col, m.sizeX, sy, m.sizeW, szRowH, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    }
+    const pr = m.previewRect;
+    draw_smooth_pill(gr, pr.x, pr.y, pr.w, pr.h, 5, subtleFill);
+    const halfH = Math.floor((pr.h - 6) / 2);
+    const pFonts = get_preview_fonts(fontSelectedFamily, fontSelectedSize);
+    draw_smooth_pill(gr, pr.x + 6, pr.y + 3, pr.w - 12, halfH, 4, uiTheme.accent);
+    gr.GdiDrawText(PL_SETTINGS.fontPreviewEn, pFonts.active, uiTheme.selText, pr.x + 14, pr.y + 3, pr.w - 64, halfH, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    gr.GdiDrawText("8:44", pFonts.active, uiTheme.selText, pr.x + pr.w - 56, pr.y + 3, 42, halfH, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+    const row2Y = pr.y + 3 + halfH;
+    gr.GdiDrawText(PL_SETTINGS.fontPreviewRu, pFonts.normal, uiTheme.text, pr.x + 14, row2Y, pr.w - 64, halfH, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    gr.GdiDrawText("4:17", pFonts.normal, uiTheme.text, pr.x + pr.w - 56, row2Y, 42, halfH, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+    const applyBg = fontApplyHover ? uiTheme.accent : subtleFill;
+    const applyTxt = fontApplyHover ? uiTheme.selText : uiTheme.text;
+    draw_smooth_pill(gr, m.applyRect.x, m.applyRect.y, m.applyRect.w, m.applyRect.h, 5, applyBg);
+    gr.GdiDrawText(L("modal_font_apply", fontSelectedFamily, fontSelectedSize), fontPresetBold, applyTxt, m.applyRect.x, m.applyRect.y, m.applyRect.w, m.applyRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+}
+function apply_selected_font_settings() {
+    uiTheme.fontFamily = fontSelectedFamily;
+    uiTheme.fontSize = fontSelectedSize;
+    rebuild_pl_fonts();
+    clear_img_cache();
+    clamp_scroll();
+    fontModalOpen = false;
+    window.NotifyOthers("modal_closed", "");
+    save_and_broadcast_theme();
+}
+/* ============================================================================
+5. МОДАЛЬНОЕ ОКНО ЭФФЕКТОВ ФОНА
+============================================================================ */
+let effectModalOpen = false;
+let effectPreviewAnimTimer = null;
+let effectLastRenderMs = -1;
+let effectItemsList = [];
+let effectSelectedId = "none";
+let effectPreviewSeed = 90210;
+let effectHoverIdx = -1;
+let effectCloseHover = false;
+let effectApplyHover = false;
+let effectListScroll = 0;
+let effectUpHover = false;
+let effectDownHover = false;
+let effectPreviewBmp = null;
+let effectPreviewKey = "";
+function update_effect_preview_timer() {
+    let needAnim = false;
+    if (effectModalOpen && effectSelectedId && effectSelectedId !== "none") {
+        const inst = (typeof get_preview_effect_inst === "function") ? get_preview_effect_inst(effectSelectedId) : null;
+        needAnim = Boolean(inst && inst.isAnimated);
+    }
+    if (needAnim) {
+        if (!effectPreviewAnimTimer) {
+            effectPreviewAnimTimer = window.SetInterval(function () {
+                if (effectModalOpen && window.IsVisible) {
+                    window.Repaint();
+                }
+            }, 35);
+        }
+    } else if (effectPreviewAnimTimer) {
+        window.ClearInterval(effectPreviewAnimTimer);
+        effectPreviewAnimTimer = null;
+    }
+}
+function clear_effect_preview_bmp() {
+    if (effectPreviewBmp && typeof effectPreviewBmp.Dispose === "function") {
+        try {
+            effectPreviewBmp.Dispose();
+        } catch (e) { }
+    }
+    effectPreviewBmp = null;
+    effectPreviewKey = "";
+}
+function close_effect_modal() {
+    effectModalOpen = false;
+    update_effect_preview_timer();
+    clear_effect_preview_bmp();
+    clear_preview_effect_cache();
+    try {
+        utils.WriteTextFile(THEME_FILE, JSON.stringify(uiTheme, null, 2));
+    } catch (e) { }
+    window.NotifyOthers("modal_closed", "");
+    window.Repaint();
+}
+function get_effect_modal_layout(w, h) {
+    const headerH = 34;
+    const footerH = 36;
+    const pad = 10;
+    const arrowH = 18;
+    const rowH = 26;
+    const listRows = 6;
+    const listH = listRows * rowH;
+    const totalListH = listH + arrowH * 2;
+    const previewH = 74;
+    const mw = Math.min(PL_SETTINGS.effectModalWidth, Math.max(280, w - 32));
+    const mh = headerH + pad + totalListH + pad + previewH + pad + footerH;
+    const mx = Math.floor((w - mw) / 2);
+    const my = Math.max(12, Math.floor((h - mh) / 2));
+    const topArrowY = my + headerH + pad;
+    const listY = topArrowY + arrowH;
+    const botArrowY = listY + listH;
+    const listX = mx + pad;
+    const listW = mw - pad * 2;
+    const maxScroll = Math.max(0, effectItemsList.length - listRows);
+    effectListScroll = Math.max(0, Math.min(effectListScroll, maxScroll));
+    const previewY = botArrowY + arrowH + pad;
+    return {
+        x: mx,
+        y: my,
+        w: mw,
+        h: mh,
+        headerH: headerH,
+        footerH: footerH,
+        arrowH: arrowH,
+        rowH: rowH,
+        topArrowY: topArrowY,
+        listY: listY,
+        botArrowY: botArrowY,
+        listH: listH,
+        totalListH: totalListH,
+        listRows: listRows,
+        listX: listX,
+        listW: listW,
+        maxScroll: maxScroll,
+        previewRect: {
+            x: mx + pad,
+            y: previewY,
+            w: mw - pad * 2,
+            h: previewH
+        },
+        closeRect: {
+            x: mx + mw - 32,
+            y: my + 6,
+            w: 24,
+            h: 22
+        },
+        applyRect: {
+            x: mx + 12,
+            y: my + mh - footerH + 4,
+            w: mw - 24,
+            h: footerH - 10
+        }
+    };
+}
+function draw_effect_modal(gr, w, h) {
+    const m = get_effect_modal_layout(w, h);
+    const bgAlpha = Math.max(0, Math.min(255, PL_SETTINGS.presetBgAlpha));
+    const modalBg = ((bgAlpha << 24) | (uiTheme.bg & 0x00FFFFFF)) >>> 0;
+    const txtRgb = uiTheme.text & 0x00FFFFFF;
+    const subtleFill = ((28 << 24) | txtRgb) >>> 0;
+    const subtleBorder = ((70 << 24) | txtRgb) >>> 0;
+    const dividerCol = ((45 << 24) | txtRgb) >>> 0;
+    draw_smooth_pill(gr, m.x - 4, m.y - 2, m.w + 8, m.h + 8, 8, 0x55000000);
+    draw_smooth_pill(gr, m.x, m.y, m.w, m.h, 6, modalBg, uiTheme.accent, PL_SETTINGS.presetBorderWidth);
+    const effHeader = effectLastRenderMs >= 0 ? L("modal_effects_title_ms", effectLastRenderMs) : L("modal_effects_title");
+    gr.GdiDrawText(effHeader, fontPresetTitle, uiTheme.text, m.x + 14, m.y + 2, m.w - 50, m.headerH - 2, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    gr.FillSolidRect(m.x + 12, m.y + m.headerH, m.w - 24, 1, dividerCol);
+    if (effectCloseHover) {
+        draw_smooth_pill(gr, m.closeRect.x, m.closeRect.y, m.closeRect.w, m.closeRect.h, 4, subtleFill);
+    }
+    gr.GdiDrawText("✕", fontPresetBold, uiTheme.text, m.closeRect.x, m.closeRect.y, m.closeRect.w, m.closeRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    for (let i = 0; i < m.listRows; i++) {
+        const idx = effectListScroll + i;
+        if (idx >= effectItemsList.length)
+            break;
+        const item = effectItemsList.slice(idx, idx + 1).pop();
+        const ry = m.listY + i * m.rowH;
+        const isHover = (effectHoverIdx === idx);
+        const isActive = (item.id.toLowerCase() === effectSelectedId.toLowerCase());
+        if (isHover) {
+            draw_smooth_pill(gr, m.listX, ry + 1, m.listW, m.rowH - 2, 4, uiTheme.accent);
+        } else if (isActive) {
+            draw_smooth_pill(gr, m.listX, ry + 1, m.listW, m.rowH - 2, 4, subtleFill);
+        }
+        const col = isHover ? uiTheme.selText : (isActive ? uiTheme.accent : uiTheme.text);
+        if (isActive) {
+            gr.GdiDrawText("✓", fontPresetBold, col, m.listX + 6, ry, 18, m.rowH, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        }
+        let fileTagW = 0;
+        if (isHover && item.id && item.id !== "none") {
+            fileTagW = Math.ceil(gr.CalcTextWidth(item.id, fontChapTime)) + 12;
+            const tagCol = ((0xBB << 24) | (uiTheme.selText & 0x00FFFFFF)) >>> 0;
+            gr.GdiDrawText(item.id, fontChapTime, tagCol, m.listX + m.listW - fileTagW - 6, ry, fileTagW, m.rowH, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+        }
+        const nameMaxW = Math.max(20, m.listW - 34 - fileTagW);
+        gr.GdiDrawText(item.name, (isHover || isActive) ? fontPresetBold : fontPreset, isHover ? uiTheme.selText : uiTheme.text, m.listX + 26, ry, nameMaxW, m.rowH, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    }
+    const canUp = effectListScroll > 0;
+    const canDown = effectListScroll < m.maxScroll;
+    const bgR = (uiTheme.bg >> 16) & 0xFF,
+        bgG = (uiTheme.bg >> 8) & 0xFF,
+        bgB = (uiTheme.bg & 0xFF);
+    const txR = (uiTheme.text >> 16) & 0xFF,
+        txG = (uiTheme.text >> 8) & 0xFF,
+        txB = (uiTheme.text & 0xFF);
+    const disabledCol = (0xFF000000 |
+        (Math.round(bgR + (txR - bgR) * 0.25) << 16) |
+        (Math.round(bgG + (txG - bgG) * 0.25) << 8) |
+        Math.round(bgB + (txB - bgB) * 0.25)) >>> 0;
+    const arrowTriX = m.listX + 26;
+    if (canUp && effectUpHover) {
+        draw_smooth_pill(gr, m.listX, m.topArrowY + 1, m.listW, m.arrowH - 2, 4, subtleFill);
+    }
+    const upCol = !canUp ? disabledCol : (effectUpHover ? uiTheme.accent : uiTheme.text);
+    gr.GdiDrawText("▲", fontChapTime, upCol, arrowTriX, m.topArrowY, 16, m.arrowH, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    if (canDown && effectDownHover) {
+        draw_smooth_pill(gr, m.listX, m.botArrowY + 1, m.listW, m.arrowH - 2, 4, subtleFill);
+    }
+    const downCol = !canDown ? disabledCol : (effectDownHover ? uiTheme.accent : uiTheme.text);
+    gr.GdiDrawText("▼", fontChapTime, downCol, arrowTriX, m.botArrowY, 16, m.arrowH, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    const pr = m.previewRect;
+    if (pr.w > 4 && pr.h > 4) {
+        const inst = get_preview_effect_inst(effectSelectedId);
+        const isAnimPreview = Boolean(inst && inst.isAnimated);
+        const pKey = pr.w + "-" + pr.h + "-" + effectSelectedId + "-" + effectPreviewSeed + "-" + (uiTheme.bg >>> 0) + "-" + (uiTheme.accent >>> 0);
+        if (isAnimPreview || !effectPreviewBmp || effectPreviewKey !== pKey) {
+            clear_effect_preview_bmp();
+            effectPreviewKey = pKey;
+            const prevBmp = gdi.CreateImage(pr.w, pr.h);
+            const pg = prevBmp.GetGraphics();
+            const previewTheme = Object.assign({}, uiTheme, {
+                effect: effectSelectedId,
+                effectSeed: effectPreviewSeed
+            });
+            if (inst && inst.drawBg) {
+                inst.drawBg(pg, pr.w, pr.h, previewTheme);
+            } else {
+                pg.FillSolidRect(0, 0, pr.w, pr.h, uiTheme.bg);
+                if (inst && inst.drawOverlay) {
+                    inst.drawOverlay(pg, pr.w, pr.h, previewTheme);
+                }
+            }
+            prevBmp.ReleaseGraphics(pg);
+            effectPreviewBmp = prevBmp;
+        }
+        gr.DrawImage(effectPreviewBmp, pr.x, pr.y, pr.w, pr.h, 0, 0, pr.w, pr.h);
+        gr.DrawRect(pr.x, pr.y, pr.w - 1, pr.h - 1, 1, subtleBorder);
+    }
+    let selName = L("effect_none");
+    for (let k = 0; k < effectItemsList.length; k++) {
+        const effItem = effectItemsList.slice(k, k + 1).pop();
+        if (effItem.id.toLowerCase() === effectSelectedId.toLowerCase()) {
+            selName = effItem.name;
+            break;
+        }
+    }
+    const applyBg = effectApplyHover ? uiTheme.accent : subtleFill;
+    const applyTxt = effectApplyHover ? uiTheme.selText : uiTheme.text;
+    draw_smooth_pill(gr, m.applyRect.x, m.applyRect.y, m.applyRect.w, m.applyRect.h, 5, applyBg);
+    gr.GdiDrawText(L("modal_effects_apply", selName), fontPresetBold, applyTxt, m.applyRect.x, m.applyRect.y, m.applyRect.w, m.applyRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+}
+
+function apply_selected_effect_settings() {
+    const t0 = Date.now();
+    if (uiTheme.effect === effectSelectedId) {
+        effectPreviewSeed = Math.floor(Math.random() * 1000000);
+    }
+    uiTheme.effect = effectSelectedId;
+    uiTheme.effectSeed = effectPreviewSeed;
+    clear_effect_preview_bmp();
+    if (typeof invalidate_effect_cache === "function") {
+        invalidate_effect_cache(effectSelectedId);
+    }
+    reset_matte_cache();
+    const payload = Object.assign({}, uiTheme, { _forceReloadEffect: true });
+    window.NotifyOthers("ui_theme_changed", JSON.stringify(payload));
+    window.Repaint();
+    window.SetTimeout(function () {
+        effectLastRenderMs = Date.now() - t0;
+        if (effectModalOpen) {
+            window.Repaint();
+        }
+    }, 0);
+}
+
+/* ============================================================================
+   6. ЕДИНЫЕ ОБРАБОТЧИКИ ВВОДА, УВЕДОМЛЕНИЙ И ОЧИСТКИ РЕСУРСОВ МОДАЛОК
+   ============================================================================ */
+function draw_active_modal(gr, w, h) {
+    if (confirmModalOpen) {
+        draw_confirm_modal(gr, w, h);
+    } else if (presetModalOpen) {
+        draw_preset_modal(gr, w, h);
+    } else if (chapModalOpen) {
+        draw_chap_modal(gr, w, h);
+    } else if (fontModalOpen) {
+        draw_font_modal(gr, w, h);
+    } else if (effectModalOpen) {
+        draw_effect_modal(gr, w, h);
+    }
+}
+
+function handle_modal_lbtn_down(x, y) {
+    if (confirmModalOpen) {
+        const m = get_confirm_modal_layout(window.Width, window.Height);
+        if (x < m.x || x > m.x + m.w || y < m.y || y > m.y + m.h) {
+            close_confirm_dialog(false);
+            return true;
+        }
+        if (x >= m.closeRect.x && x <= m.closeRect.x + m.closeRect.w &&
+            y >= m.closeRect.y && y <= m.closeRect.y + m.closeRect.h) {
+            close_confirm_dialog(false);
+            return true;
+        }
+        if (x >= m.yesRect.x && x <= m.yesRect.x + m.yesRect.w &&
+            y >= m.yesRect.y && y <= m.yesRect.y + m.yesRect.h) {
+            close_confirm_dialog(true);
+            return true;
+        }
+        if (x >= m.noRect.x && x <= m.noRect.x + m.noRect.w &&
+            y >= m.noRect.y && y <= m.noRect.y + m.noRect.h) {
+            close_confirm_dialog(false);
+            return true;
+        }
+        return true;
+    }
+    if (presetModalOpen) {
+        const m = get_preset_modal_layout(window.Width, window.Height);
+        if (x < m.x || x > m.x + m.w || y < m.y || y > m.y + m.h) {
+            if (PL_SETTINGS.presetCloseOnOutsideClick) {
+                presetModalOpen = false;
+                window.NotifyOthers("modal_closed", "");
+                window.Repaint();
+            }
+            return true;
+        }
+        if (x >= m.closeRect.x && x <= m.closeRect.x + m.closeRect.w &&
+            y >= m.closeRect.y && y <= m.closeRect.y + m.closeRect.h) {
+            presetModalOpen = false;
+            window.NotifyOthers("modal_closed", "");
+            window.Repaint();
+            return true;
+        }
+        if (x >= m.saveRect.x && x <= m.saveRect.x + m.saveRect.w &&
+            y >= m.saveRect.y && y <= m.saveRect.y + m.saveRect.h) {
+            save_current_as_preset();
+            return true;
+        }
+        if (x >= m.overwriteRect.x && x <= m.overwriteRect.x + m.overwriteRect.w &&
+            y >= m.overwriteRect.y && y <= m.overwriteRect.y + m.overwriteRect.h) {
+            overwrite_selected_preset();
+            return true;
+        }
+        if (m.hasSb && x >= m.sbRect.x - 4 && x <= m.sbRect.x + m.sbRect.w + 4 &&
+            y >= m.sbRect.y && y <= m.sbRect.y + m.sbRect.h) {
+            presetSbDrag = true;
+            if (y >= m.sbRect.thumbY && y <= m.sbRect.thumbY + m.sbRect.thumbH) {
+                presetSbGrabOffset = y - m.sbRect.thumbY;
+            } else {
+                presetSbGrabOffset = Math.round(m.sbRect.thumbH / 2);
+                set_preset_scroll_from_y(y, m);
+            }
+            window.Repaint();
+            return true;
+        }
+        if (y >= m.listY && y < m.listY + m.visibleRows * m.rowH && x >= m.x + 10 && x < m.contentRight) {
+            const row = Math.floor((y - m.listY) / m.rowH);
+            const idx = presetScroll + row;
+            if (idx >= 0 && idx < uiPresets.length) {
+                if (uiPresets.length > 1 && x >= m.contentRight - 26) {
+                    uiPresets.splice(idx, 1);
+                    if (presetSelectedIdx === idx)
+                        presetSelectedIdx = -1;
+                    else if (presetSelectedIdx > idx)
+                        presetSelectedIdx--;
+                    if (lastAppliedPresetIdx === idx)
+                        lastAppliedPresetIdx = -1;
+                    else if (lastAppliedPresetIdx > idx)
+                        lastAppliedPresetIdx--;
+                    save_presets(uiPresets);
+                    presetHoverIdx = -1;
+                    presetDeleteHoverIdx = -1;
+                    window.Repaint();
+                } else {
+                    presetSelectedIdx = idx;
+                    apply_preset_by_index(idx);
+                }
+            }
+        }
+        return true;
+    }
+    if (chapModalOpen) {
+        const m = get_chap_modal_layout(window.Width, window.Height);
+        if (x < m.x || x > m.x + m.w || y < m.y || y > m.y + m.h) {
+            if (PL_SETTINGS.chapCloseOnOutsideClick) {
+                chapModalOpen = false;
+                window.NotifyOthers("modal_closed", "");
+                window.Repaint();
+            }
+            return true;
+        }
+        if (x >= m.closeRect.x && x <= m.closeRect.x + m.closeRect.w &&
+            y >= m.closeRect.y && y <= m.closeRect.y + m.closeRect.h) {
+            chapModalOpen = false;
+            window.NotifyOthers("modal_closed", "");
+            window.Repaint();
+            return true;
+        }
+        if (m.hasSb && x >= m.sbRect.x - 4 && x <= m.sbRect.x + m.sbRect.w + 4 &&
+            y >= m.sbRect.y && y <= m.sbRect.y + m.sbRect.h) {
+            chapSbDrag = true;
+            if (y >= m.sbRect.thumbY && y <= m.sbRect.thumbY + m.sbRect.thumbH) {
+                chapSbGrabOffset = y - m.sbRect.thumbY;
+            } else {
+                chapSbGrabOffset = Math.round(m.sbRect.thumbH / 2);
+                set_chap_scroll_from_y(y, m);
+            }
+            window.Repaint();
+            return true;
+        }
+        if (y >= m.listY && y < m.listY + m.visibleRows * m.rowH && x >= m.x + 10 && x < m.contentRight) {
+            const row = Math.floor((y - m.listY) / m.rowH);
+            const idx = chapScroll + row;
+            if (idx >= 0 && idx < chapList.length) {
+                chapHoverIdx = idx;
+                activate_chapter_by_index(idx);
+            }
+        }
+        return true;
+    }
+    if (fontModalOpen) {
+        const m = get_font_modal_layout(window.Width, window.Height);
+        if (x < m.x || x > m.x + m.w || y < m.y || y > m.y + m.h) {
+            fontModalOpen = false;
+            window.NotifyOthers("modal_closed", "");
+            window.Repaint();
+            return true;
+        }
+        if (x >= m.closeRect.x && x <= m.closeRect.x + m.closeRect.w &&
+            y >= m.closeRect.y && y <= m.closeRect.y + m.closeRect.h) {
+            fontModalOpen = false;
+            window.NotifyOthers("modal_closed", "");
+            window.Repaint();
+            return true;
+        }
+        if (x >= m.applyRect.x && x <= m.applyRect.x + m.applyRect.w &&
+            y >= m.applyRect.y && y <= m.applyRect.y + m.applyRect.h) {
+            apply_selected_font_settings();
+            return true;
+        }
+        if (y >= m.topArrowY && y < m.botArrowY + m.arrowH) {
+            if (x >= m.famX && x <= m.famX + m.famW) {
+                if (y < m.listY && fontListScroll > 0) {
+                    fontListScroll--;
+                    window.Repaint();
+                } else if (y >= m.botArrowY && fontListScroll < m.maxFamScroll) {
+                    fontListScroll++;
+                    window.Repaint();
+                } else if (y >= m.listY && y < m.botArrowY) {
+                    const row = Math.floor((y - m.listY) / m.rowH);
+                    const idx = fontListScroll + row;
+                    if (idx >= 0 && idx < PL_SETTINGS.fontList.length) {
+                        fontSelectedFamily = PL_SETTINGS.fontList.at(idx);
+                        window.Repaint();
+                    }
+                }
+                return true;
+            }
+            if (x >= m.sizeX && x <= m.sizeX + m.sizeW) {
+                const szRowH = Math.floor(m.totalListH / PL_SETTINGS.fontSizes.length);
+                const sIdx = Math.floor((y - m.topArrowY) / szRowH);
+                if (sIdx >= 0 && sIdx < PL_SETTINGS.fontSizes.length) {
+                    fontSelectedSize = PL_SETTINGS.fontSizes.at(sIdx);
+                    window.Repaint();
+                }
+                return true;
+            }
+        }
+        return true;
+    }
+    if (effectModalOpen) {
+        const m = get_effect_modal_layout(window.Width, window.Height);
+        if (x < m.x || x > m.x + m.w || y < m.y || y > m.y + m.h) {
+            close_effect_modal();
+            return true;
+        }
+        if (x >= m.closeRect.x && x <= m.closeRect.x + m.closeRect.w &&
+            y >= m.closeRect.y && y <= m.closeRect.y + m.closeRect.h) {
+            close_effect_modal();
+            return true;
+        }
+        if (x >= m.applyRect.x && x <= m.applyRect.x + m.applyRect.w &&
+            y >= m.applyRect.y && y <= m.applyRect.y + m.applyRect.h) {
+            apply_selected_effect_settings();
+            return true;
+        }
+        if (y >= m.topArrowY && y < m.botArrowY + m.arrowH && x >= m.listX && x <= m.listX + m.listW) {
+            if (y < m.listY && effectListScroll > 0) {
+                effectListScroll--;
+                window.Repaint();
+            } else if (y >= m.botArrowY && effectListScroll < m.maxScroll) {
+                effectListScroll++;
+                window.Repaint();
+            } else if (y >= m.listY && y < m.botArrowY) {
+                const row = Math.floor((y - m.listY) / m.rowH);
+                const idx = effectListScroll + row;
+                if (idx >= 0 && idx < effectItemsList.length) {
+                    effectSelectedId = effectItemsList.at(idx).id;
+                    effectPreviewSeed = Math.floor(Math.random() * 1000000);
+                    update_effect_preview_timer();
+                    const previewTheme = Object.assign({}, uiTheme, {
+                        effect: effectSelectedId,
+                        effectSeed: effectPreviewSeed
+                    });
+                    window.NotifyOthers("preload_effect", JSON.stringify(previewTheme));
+                    window.Repaint();
+                }
+            }
+            return true;
+        }
+        return true;
+    }
+    return false;
+}
+function handle_modal_lbtn_up() {
+    if (confirmModalOpen) {
+        return true;
+    }
+    if (presetModalOpen) {
+        if (presetSbDrag) {
+            presetSbDrag = false;
+            window.Repaint();
+        }
+        return true;
+    }
+    if (chapModalOpen) {
+        if (chapSbDrag) {
+            chapSbDrag = false;
+            window.Repaint();
+        }
+        return true;
+    }
+    if (fontModalOpen || effectModalOpen) {
+        return true;
+    }
+    return false;
+}
+function handle_modal_lbtn_dblclk(x, y) {
+    if (presetModalOpen) {
+        const m = get_preset_modal_layout(window.Width, window.Height);
+        if (y >= m.listY && y < m.listY + m.visibleRows * m.rowH && x >= m.x + 10 && x < m.contentRight - 26) {
+            const row = Math.floor((y - m.listY) / m.rowH);
+            const idx = presetScroll + row;
+            if (idx >= 0 && idx < uiPresets.length) {
+                const target = uiPresets.at(idx);
+                const newName = prompt_rename_preset(target.name);
+                if (newName) {
+                    target.name = newName;
+                    delete target.id;
+                    save_presets(uiPresets);
+                    window.Repaint();
+                }
+            }
+        }
+        return true;
+    }
+    return is_any_modal_open();
+}
+function handle_modal_rbtn_up(x, y) {
+    if (presetModalOpen) {
+        const m = get_preset_modal_layout(window.Width, window.Height);
+        if (y >= m.listY && y < m.listY + m.visibleRows * m.rowH && x >= m.x + 10 && x < m.contentRight - 26) {
+            const row = Math.floor((y - m.listY) / m.rowH);
+            const idx = presetScroll + row;
+            if (idx >= 0 && idx < uiPresets.length) {
+                presetSelectedIdx = idx;
+                window.Repaint();
+            }
+        }
+        return true;
+    }
+    return is_any_modal_open();
+}
+function handle_modal_move(x, y, mask) {
+    if (confirmModalOpen) {
+        const m = get_confirm_modal_layout(window.Width, window.Height);
+        const cHov = (x >= m.closeRect.x && x <= m.closeRect.x + m.closeRect.w &&
+            y >= m.closeRect.y && y <= m.closeRect.y + m.closeRect.h);
+        const yHov = (x >= m.yesRect.x && x <= m.yesRect.x + m.yesRect.w &&
+            y >= m.yesRect.y && y <= m.yesRect.y + m.yesRect.h);
+        const nHov = (x >= m.noRect.x && x <= m.noRect.x + m.noRect.w &&
+            y >= m.noRect.y && y <= m.noRect.y + m.noRect.h);
+        if (cHov !== confirmCloseHover || yHov !== confirmYesHover || nHov !== confirmNoHover) {
+            confirmCloseHover = cHov;
+            confirmYesHover = yHov;
+            confirmNoHover = nHov;
+            if (yHov)
+                confirmSelectedBtn = 0;
+            else if (nHov)
+                confirmSelectedBtn = 1;
+            window.Repaint();
+        }
+        return true;
+    }
+    if (presetModalOpen) {
+        const m = get_preset_modal_layout(window.Width, window.Height);
+        if (presetSbDrag) {
+            if (mask & 1)
+                set_preset_scroll_from_y(y, m);
+            else
+                presetSbDrag = false;
+            return true;
+        }
+        presetSbHover = (m.hasSb && x >= m.sbRect.x - 4 && x <= m.sbRect.x + m.sbRect.w + 4 &&
+            y >= m.sbRect.y && y <= m.sbRect.y + m.sbRect.h);
+        presetCloseHover = (x >= m.closeRect.x && x <= m.closeRect.x + m.closeRect.w &&
+            y >= m.closeRect.y && y <= m.closeRect.y + m.closeRect.h);
+        presetSaveHover = (x >= m.saveRect.x && x <= m.saveRect.x + m.saveRect.w &&
+            y >= m.saveRect.y && y <= m.saveRect.y + m.saveRect.h);
+        presetOverwriteHover = (x >= m.overwriteRect.x && x <= m.overwriteRect.x + m.overwriteRect.w &&
+            y >= m.overwriteRect.y && y <= m.overwriteRect.y + m.overwriteRect.h);
+        presetHoverIdx = -1;
+        presetDeleteHoverIdx = -1;
+        if (!presetSbHover && y >= m.listY && y < m.listY + m.visibleRows * m.rowH && x >= m.x + 10 && x < m.contentRight) {
+            const row = Math.floor((y - m.listY) / m.rowH);
+            const idx = presetScroll + row;
+            if (idx >= 0 && idx < uiPresets.length) {
+                presetHoverIdx = idx;
+                if (uiPresets.length > 1 && x >= m.contentRight - 26) {
+                    presetDeleteHoverIdx = idx;
+                }
+            }
+        }
+        window.Repaint();
+        return true;
+    }
+    if (chapModalOpen) {
+        if (chapKeyboardNav && !chapSbDrag) {
+            if (chapAnchorMouseX < 0) {
+                chapAnchorMouseX = x;
+                chapAnchorMouseY = y;
+                return true;
+            }
+            if (Math.abs(x - chapAnchorMouseX) < 6 && Math.abs(y - chapAnchorMouseY) < 6) {
+                return true;
+            }
+            chapKeyboardNav = false;
+        }
+        const m = get_chap_modal_layout(window.Width, window.Height);
+        if (chapSbDrag) {
+            if (mask & 1)
+                set_chap_scroll_from_y(y, m);
+            else
+                chapSbDrag = false;
+            return true;
+        }
+        chapSbHover = (m.hasSb && x >= m.sbRect.x - 4 && x <= m.sbRect.x + m.sbRect.w + 4 &&
+            y >= m.sbRect.y && y <= m.sbRect.y + m.sbRect.h);
+        chapCloseHover = (x >= m.closeRect.x && x <= m.closeRect.x + m.closeRect.w &&
+            y >= m.closeRect.y && y <= m.closeRect.y + m.closeRect.h);
+        chapHoverIdx = -1;
+        if (!chapSbHover && y >= m.listY && y < m.listY + m.visibleRows * m.rowH && x >= m.x + 10 && x < m.contentRight) {
+            const row = Math.floor((y - m.listY) / m.rowH);
+            const idx = chapScroll + row;
+            if (idx >= 0 && idx < chapList.length) {
+                chapHoverIdx = idx;
+            }
+        }
+        window.Repaint();
+        return true;
+    }
+    if (fontModalOpen) {
+        const m = get_font_modal_layout(window.Width, window.Height);
+        fontCloseHover = (x >= m.closeRect.x && x <= m.closeRect.x + m.closeRect.w && y >= m.closeRect.y && y <= m.closeRect.y + m.closeRect.h);
+        fontApplyHover = (x >= m.applyRect.x && x <= m.applyRect.x + m.applyRect.w && y >= m.applyRect.y && y <= m.applyRect.y + m.applyRect.h);
+        fontHoverFamIdx = -1;
+        fontHoverSizeIdx = -1;
+        fontUpHover = false;
+        fontDownHover = false;
+        if (y >= m.topArrowY && y < m.botArrowY + m.arrowH) {
+            if (x >= m.famX && x <= m.famX + m.famW) {
+                if (y < m.listY) {
+                    fontUpHover = true;
+                } else if (y >= m.botArrowY) {
+                    fontDownHover = true;
+                } else {
+                    const idx = fontListScroll + Math.floor((y - m.listY) / m.rowH);
+                    if (idx >= 0 && idx < PL_SETTINGS.fontList.length)
+                        fontHoverFamIdx = idx;
+                }
+            } else if (x >= m.sizeX && x <= m.sizeX + m.sizeW) {
+                const szRowH = Math.floor(m.totalListH / PL_SETTINGS.fontSizes.length);
+                const sIdx = Math.floor((y - m.topArrowY) / szRowH);
+                if (sIdx >= 0 && sIdx < PL_SETTINGS.fontSizes.length)
+                    fontHoverSizeIdx = sIdx;
+            }
+        }
+        window.Repaint();
+        return true;
+    }
+    if (effectModalOpen) {
+        const m = get_effect_modal_layout(window.Width, window.Height);
+        effectCloseHover = (x >= m.closeRect.x && x <= m.closeRect.x + m.closeRect.w && y >= m.closeRect.y && y <= m.closeRect.y + m.closeRect.h);
+        effectApplyHover = (x >= m.applyRect.x && x <= m.applyRect.x + m.applyRect.w && y >= m.applyRect.y && y <= m.applyRect.y + m.applyRect.h);
+        effectHoverIdx = -1;
+        effectUpHover = false;
+        effectDownHover = false;
+        if (y >= m.topArrowY && y < m.botArrowY + m.arrowH && x >= m.listX && x <= m.listX + m.listW) {
+            if (y < m.listY) {
+                effectUpHover = true;
+            } else if (y >= m.botArrowY) {
+                effectDownHover = true;
+            } else {
+                const idx = effectListScroll + Math.floor((y - m.listY) / m.rowH);
+                if (idx >= 0 && idx < effectItemsList.length)
+                    effectHoverIdx = idx;
+            }
+        }
+        window.Repaint();
+        return true;
+    }
+    return false;
+}
+function handle_modal_wheel(delta) {
+    if (confirmModalOpen) {
+        return true;
+    }
+    if (presetModalOpen) {
+        const m = get_preset_modal_layout(window.Width, window.Height);
+        if (m.hasSb) {
+            presetScroll = Math.max(0, Math.min(m.maxScroll, presetScroll - (delta > 0 ? 1 : -1)));
+            window.Repaint();
+        }
+        return true;
+    }
+    if (chapModalOpen) {
+        const m = get_chap_modal_layout(window.Width, window.Height);
+        if (m.hasSb) {
+            chapScroll = Math.max(0, Math.min(m.maxScroll, chapScroll - (delta > 0 ? 1 : -1)));
+            window.Repaint();
+        }
+        return true;
+    }
+    if (fontModalOpen) {
+        const m = get_font_modal_layout(window.Width, window.Height);
+        if (m.maxFamScroll > 0) {
+            fontListScroll = Math.max(0, Math.min(m.maxFamScroll, fontListScroll - (delta > 0 ? 1 : -1)));
+            window.Repaint();
+        }
+        return true;
+    }
+    if (effectModalOpen) {
+        const m = get_effect_modal_layout(window.Width, window.Height);
+        if (m.maxScroll > 0) {
+            effectListScroll = Math.max(0, Math.min(m.maxScroll, effectListScroll - (delta > 0 ? 1 : -1)));
+            window.Repaint();
+        }
+        return true;
+    }
+    return false;
+}
+function handle_modal_key_down(vk) {
+    if (confirmModalOpen) {
+        if (vk === VK_SPACE)
+            return true;
+        if (vk === VK_ESCAPE) {
+            close_confirm_dialog(false);
+            return true;
+        }
+        if (vk === 0x25 || vk === 0x27 || vk === VK_UP || vk === VK_DOWN) {
+            confirmSelectedBtn = (confirmSelectedBtn === 0) ? 1 : 0;
+            confirmYesHover = false;
+            confirmNoHover = false;
+            window.Repaint();
+            return true;
+        }
+        if (vk === VK_RETURN) {
+            close_confirm_dialog(confirmSelectedBtn === 0);
+            return true;
+        }
+        return true;
+    }
+    if (presetModalOpen) {
+        if (vk === VK_SPACE)
+            return true;
+        if (vk === VK_ESCAPE) {
+            presetModalOpen = false;
+            window.NotifyOthers("modal_closed", "");
+            window.Repaint();
+            return true;
+        }
+        if ((vk === VK_UP || vk === VK_DOWN) && uiPresets.length > 0) {
+            const delta = (vk === VK_UP) ? -1 : 1;
+            let baseIdx = presetSelectedIdx >= 0 ? presetSelectedIdx : presetHoverIdx;
+            if (baseIdx < 0) {
+                for (let k = 0; k < uiPresets.length; k++) {
+                    const pItem = uiPresets.at(k);
+                    if (is_same_theme(uiTheme, pItem.theme || DEFAULT_THEME)) {
+                        baseIdx = k;
+                        break;
+                    }
+                }
+            }
+            const nextIdx = Math.max(0, Math.min(uiPresets.length - 1, (baseIdx < 0 ? 0 : baseIdx + delta)));
+            presetSelectedIdx = nextIdx;
+            presetHoverIdx = nextIdx;
+            const m = get_preset_modal_layout(window.Width, window.Height);
+            if (nextIdx < presetScroll)
+                presetScroll = nextIdx;
+            else if (nextIdx >= presetScroll + m.visibleRows)
+                presetScroll = nextIdx - m.visibleRows + 1;
+            apply_preset_by_index(nextIdx);
+            return true;
+        }
+        if (vk === VK_RETURN) {
+            if (presetSelectedIdx >= 0 && presetSelectedIdx < uiPresets.length) {
+                apply_preset_by_index(presetSelectedIdx);
+            }
+            presetModalOpen = false;
+            window.NotifyOthers("modal_closed", "");
+            window.Repaint();
+            return true;
+        }
+        return true;
+    }
+    if (chapModalOpen) {
+        if (vk === VK_SPACE)
+            return true;
+        if (vk === VK_ESCAPE) {
+            chapModalOpen = false;
+            window.NotifyOthers("modal_closed", "");
+            window.Repaint();
+            return true;
+        }
+        if ((vk === VK_UP || vk === VK_DOWN) && chapList.length > 0) {
+            const delta = (vk === VK_UP) ? -1 : 1;
+            let baseIdx = chapHoverIdx >= 0 ? chapHoverIdx : get_active_chapter_index_for_modal();
+            const nextIdx = Math.max(0, Math.min(chapList.length - 1, (baseIdx < 0 ? 0 : baseIdx + delta)));
+            chapHoverIdx = nextIdx;
+            chapKeyboardNav = true;
+            chapAnchorMouseX = -1;
+            chapAnchorMouseY = -1;
+            const m = get_chap_modal_layout(window.Width, window.Height);
+            if (nextIdx < chapScroll)
+                chapScroll = nextIdx;
+            else if (nextIdx >= chapScroll + m.visibleRows)
+                chapScroll = nextIdx - m.visibleRows + 1;
+            window.Repaint();
+            return true;
+        }
+        if (vk === VK_RETURN && chapList.length > 0) {
+            const targetIdx = chapHoverIdx >= 0 ? chapHoverIdx : get_active_chapter_index_for_modal();
+            if (targetIdx >= 0 && targetIdx < chapList.length) {
+                activate_chapter_by_index(targetIdx);
+            }
+            return true;
+        }
+        return true;
+    }
+    if (fontModalOpen) {
+        if (vk === VK_SPACE)
+            return true;
+        if (vk === VK_ESCAPE) {
+            fontModalOpen = false;
+            window.NotifyOthers("modal_closed", "");
+            window.Repaint();
+            return true;
+        }
+        if ((vk === VK_UP || vk === VK_DOWN) && PL_SETTINGS.fontList.length > 0) {
+            const delta = (vk === VK_UP) ? -1 : 1;
+            const curIdx = PL_SETTINGS.fontList.indexOf(fontSelectedFamily);
+            const nextIdx = Math.max(0, Math.min(PL_SETTINGS.fontList.length - 1, (curIdx < 0 ? 0 : curIdx + delta)));
+            fontSelectedFamily = PL_SETTINGS.fontList.at(nextIdx);
+            const m = get_font_modal_layout(window.Width, window.Height);
+            if (nextIdx < fontListScroll)
+                fontListScroll = nextIdx;
+            else if (nextIdx >= fontListScroll + m.listRows)
+                fontListScroll = nextIdx - m.listRows + 1;
+            window.Repaint();
+            return true;
+        }
+        if (vk === VK_RETURN) {
+            apply_selected_font_settings();
+            return true;
+        }
+        return true;
+    }
+    if (effectModalOpen) {
+        if (vk === VK_SPACE)
+            return true;
+        if (vk === VK_ESCAPE) {
+            close_effect_modal();
+            return true;
+        }
+        if ((vk === VK_UP || vk === VK_DOWN) && effectItemsList.length > 0) {
+            const delta = (vk === VK_UP) ? -1 : 1;
+            let curIdx = 0;
+            for (let k = 0; k < effectItemsList.length; k++) {
+                if (effectItemsList.at(k).id.toLowerCase() === effectSelectedId.toLowerCase()) {
+                    curIdx = k;
+                    break;
+                }
+            }
+            const nextIdx = Math.max(0, Math.min(effectItemsList.length - 1, curIdx + delta));
+            effectSelectedId = effectItemsList.at(nextIdx).id;
+            effectPreviewSeed = Math.floor(Math.random() * 1000000);
+            update_effect_preview_timer();
+            const previewTheme = Object.assign({}, uiTheme, {
+                effect: effectSelectedId,
+                effectSeed: effectPreviewSeed
+            });
+            window.NotifyOthers("preload_effect", JSON.stringify(previewTheme));
+            const m = get_effect_modal_layout(window.Width, window.Height);
+            if (nextIdx < effectListScroll)
+                effectListScroll = nextIdx;
+            else if (nextIdx >= effectListScroll + m.listRows)
+                effectListScroll = nextIdx - m.listRows + 1;
+            window.Repaint();
+            return true;
+        }
+        if (vk === VK_RETURN) {
+            apply_selected_effect_settings();
+            return true;
+        }
+        return true;
+    }
+    return false;
+}
+function handle_modal_notify(name, info) {
+    if (name === "open_confirm_dialog") {
+        try {
+            const opts = JSON.parse(info);
+            open_confirm_dialog(opts, null);
+        } catch (e) { }
+        return true;
+    }
+    if (name === "open_theme_presets") {
+        confirmModalOpen = false;
+        chapModalOpen = false;
+        fontModalOpen = false;
+        effectModalOpen = false;
+        clear_preview_effect_cache();
+        uiPresets = load_presets();
+        presetScroll = 0;
+        presetSelectedIdx = -1;
+        presetHoverIdx = -1;
+        presetDeleteHoverIdx = -1;
+        for (let k = 0; k < uiPresets.length; k++) {
+            const pItem = uiPresets.at(k);
+            if (is_same_theme(uiTheme, pItem.theme || DEFAULT_THEME)) {
+                presetSelectedIdx = k;
+                presetScroll = Math.max(0, k - 2);
+                break;
+            }
+        }
+        if (presetSelectedIdx < 0 && lastAppliedPresetIdx >= 0 && lastAppliedPresetIdx < uiPresets.length) {
+            presetSelectedIdx = lastAppliedPresetIdx;
+            presetScroll = Math.max(0, lastAppliedPresetIdx - 2);
+        }
+        presetModalOpen = true;
+        window.Repaint();
+        return true;
+    }
+    if (name === "open_font_settings") {
+        confirmModalOpen = false;
+        presetModalOpen = false;
+        chapModalOpen = false;
+        effectModalOpen = false;
+        clear_preview_effect_cache();
+        fontSelectedFamily = uiTheme.fontFamily || PL_SETTINGS.fontFamily;
+        fontSelectedSize = uiTheme.fontSize || PL_SETTINGS.fontSize;
+        const curIdx = PL_SETTINGS.fontList.indexOf(fontSelectedFamily);
+        fontListScroll = curIdx >= 0 ? Math.max(0, curIdx - 2) : 0;
+        fontHoverFamIdx = -1;
+        fontHoverSizeIdx = -1;
+        fontModalOpen = true;
+        window.Repaint();
+        return true;
+    }
+    if (name === "open_effect_settings") {
+        confirmModalOpen = false;
+        presetModalOpen = false;
+        chapModalOpen = false;
+        fontModalOpen = false;
+        effectLastRenderMs = -1;
+        effectItemsList = scan_available_effects();
+        effectSelectedId = uiTheme.effect || "none";
+        effectPreviewSeed = uiTheme.effectSeed || 90210;
+        let curIdx = 0;
+        for (let k = 0; k < effectItemsList.length; k++) {
+            if (effectItemsList.at(k).id.toLowerCase() === effectSelectedId.toLowerCase()) {
+                curIdx = k;
+                break;
+            }
+        }
+        effectListScroll = Math.max(0, curIdx - 2);
+        effectHoverIdx = -1;
+        effectCloseHover = false;
+        effectApplyHover = false;
+        effectModalOpen = true;
+        update_effect_preview_timer();
+        window.Repaint();
+        return true;
+    }
+    if (name === "open_podcast_chapters") {
+        try {
+            const payload = JSON.parse(info);
+            if (payload && Array.isArray(payload.chapters) && payload.chapters.length > 0) {
+                confirmModalOpen = false;
+                presetModalOpen = false;
+                fontModalOpen = false;
+                effectModalOpen = false;
+                clear_preview_effect_cache();
+                chapList = payload.chapters;
+                chapEpisodeTitle = String(payload.title || "");
+                chapTargetPath = String(payload.path || "");
+                chapTargetPlIndex = typeof payload.plIndex === "number" ? payload.plIndex : -1;
+                chapTargetRowIndex = typeof payload.rowIndex === "number" ? payload.rowIndex : -1;
+                chapHoverIdx = -1;
+                chapKeyboardNav = false;
+                chapCloseHover = false;
+                const activeIdx = get_active_chapter_index_for_modal();
+                chapScroll = activeIdx >= 0 ? Math.max(0, activeIdx - 2) : 0;
+                chapModalOpen = true;
+                window.Repaint();
+            }
+        } catch (e) { }
+        return true;
+    }
+    if (name === "update_podcast_chapters") {
+        try {
+            const payload = JSON.parse(info);
+            if (payload && Array.isArray(payload.chapters)) {
+                if (chapModalOpen && chapTargetPath && payload.path &&
+                    normalize_fs_path(chapTargetPath).toLowerCase() !== normalize_fs_path(payload.path).toLowerCase()) {
+                    return true;
+                }
+                chapList = payload.chapters;
+                chapEpisodeTitle = String(payload.title || "");
+                if (chapList.length === 0) {
+                    chapModalOpen = false;
+                }
+                window.Repaint();
+            }
+        } catch (e) { }
+        return true;
+    }
+    if (name === "modal_key_down") {
+        if (is_any_modal_open()) {
+            handle_modal_key_down(Number(info));
+        }
+        return true;
+    }
+    return false;
+}
+function dispose_modals_resources() {
+    if (effectPreviewAnimTimer) {
+        window.ClearInterval(effectPreviewAnimTimer);
+        effectPreviewAnimTimer = null;
+    }
+    const cachedFonts = Object.values(fontPreviewItemCache);
+    for (let i = 0; i < cachedFonts.length; i++) {
+        const fObj = cachedFonts.at(i);
+        if (fObj && typeof fObj.Dispose === "function") {
+            try {
+                fObj.Dispose();
+            } catch (e) { }
+        }
+    }
+    if (prevFontNormal && typeof prevFontNormal.Dispose === "function") {
+        try {
+            prevFontNormal.Dispose();
+        } catch (e) { }
+        prevFontNormal = null;
+    }
+    if (prevFontActive && typeof prevFontActive.Dispose === "function") {
+        try {
+            prevFontActive.Dispose();
+        } catch (e) { }
+        prevFontActive = null;
+    }
+    const modalFonts = new Array(
+        fontPreset, fontPresetBold, fontPresetTitle,
+        fontChap, fontChapBold, fontChapTime, fontChapTitle
+    );
+    for (let i = 0; i < modalFonts.length; i++) {
+        const f = modalFonts.at(i);
+        if (f && typeof f.Dispose === "function") {
+            try {
+                f.Dispose();
+            } catch (e) { }
+        }
+    }
+    clear_effect_preview_bmp();
+}

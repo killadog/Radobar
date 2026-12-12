@@ -22,12 +22,12 @@ coverShadowAlpha    : Непрозрачность тени от 0 до 255 (180
 
 const NP_SETTINGS = {
     fontFamily: "Segoe UI",
-    topFontSize: 18,
-    topFontBold: 1,
+    topFontSize: 24,
+    topFontBold: 0,
     bottomFontSize: 15,
     bottomFontBold: 0,
     chapterFontSize: 13,
-    chapterFontBold: 1,
+    chapterFontBold: 0,
     timeFontSize: 13,
 
     chaptersOnlyPodcasts: true,
@@ -262,7 +262,7 @@ let fontTop = gdi.Font(NP_SETTINGS.fontFamily, NP_SETTINGS.topFontSize, NP_SETTI
 let fontBottom = gdi.Font(NP_SETTINGS.fontFamily, NP_SETTINGS.bottomFontSize, NP_SETTINGS.bottomFontBold);
 let fontChapter = gdi.Font(NP_SETTINGS.fontFamily, NP_SETTINGS.chapterFontSize, NP_SETTINGS.chapterFontBold);
 let fontTime = gdi.Font(NP_SETTINGS.fontFamily, NP_SETTINGS.timeFontSize, 0);
-const fontTooltip = gdi.Font(NP_SETTINGS.fontFamily, 11, 1);
+const fontTooltip = gdi.Font(NP_SETTINGS.fontFamily, 11, 0);
 
 let uiTheme = load_theme();
 if (typeof set_active_language === "function") {
@@ -474,12 +474,16 @@ function schedule_refresh_chapters(forceRefresh) {
             }
             return;
         }
+
         const reqId = Date.now() + "" + Math.floor(Math.random() * 100000);
-        const outFile = (SYS_TEMP_DIR || (ROOT_DIR + "Data" + BS)) + "fb2k_chap" + reqId + ".txt";
+        const tempBase = SYS_TEMP_DIR || (ROOT_DIR + "Data" + BS);
+        const outFile = tempBase + "fb2k_chap" + reqId + ".txt";
+        const jobFile = tempBase + "fb2k_job" + reqId + ".txt";
         try {
+            utils.WriteTextFile(jobFile, filePath + "\r\n" + outFile);
             const wsh = new ActiveXObject("WScript.Shell");
             const t0 = Date.now();
-            wsh.Run('wscript.exe //B //Nologo "' + CHAPTER_VBS + '" "' + filePath + '" "' + outFile + '"', 0, false);
+            wsh.Run('wscript.exe /' + '/B /' + '/Nologo "' + CHAPTER_VBS + '" "' + jobFile + '"', 0, false);
             let attempts = 0;
             chapterPollTimer = window.SetInterval(function () {
                 attempts++;
@@ -625,15 +629,7 @@ function format_bytes(bytes) {
     const gb = mb / 1024;
     return gb.toFixed(2) + " " + L("unit_gb");
 }
-function confirm_reset_dialog(message, title) {
-    try {
-        const wsh = new ActiveXObject("WScript.Shell");
-        const ans = wsh.Popup(message, 0, title, 4 + 48 + 256);
-        return ans === 6;
-    } catch (e) {
-        return false;
-    }
-}
+
 function update_radio_traffic() {
     if (!fb.IsPlaying || fb.IsPaused || !is_radio()) {
         lastPlaybackPos = 0;
@@ -1208,22 +1204,19 @@ function on_mouse_rbtn_up(x, y) {
         sessionRadioBytes = 0;
         window.Repaint();
     } else if (idx === 4) {
-        if (confirm_reset_dialog(
-            L("np_confirm_traffic_msg", format_bytes(totalRadioBytes)),
-            L("np_confirm_traffic_title"))) {
-            sessionRadioBytes = 0;
-            totalRadioBytes = 0;
-            save_traffic();
-            window.Repaint();
-        }
+        isModalOpenInPlaylist = true;
+        window.NotifyOthers("open_confirm_dialog", JSON.stringify({
+            id: "np_reset_traffic",
+            title: L("np_confirm_traffic_title"),
+            message: L("np_confirm_traffic_msg", format_bytes(totalRadioBytes))
+        }));
     } else if (idx === 5) {
-        if (confirm_reset_dialog(
-            L("np_confirm_time_msg", format_time(totalRadioSeconds)),
-            L("np_confirm_time_title"))) {
-            totalRadioSeconds = 0;
-            save_traffic();
-            window.Repaint();
-        }
+        isModalOpenInPlaylist = true;
+        window.NotifyOthers("open_confirm_dialog", JSON.stringify({
+            id: "np_reset_time",
+            title: L("np_confirm_time_title"),
+            message: L("np_confirm_time_msg", format_time(totalRadioSeconds))
+        }));
     }
     return true;
 }
@@ -1401,14 +1394,23 @@ function on_notify_data(name, info) {
             }
             rebuild_np_fonts();
             reset_matte_cache();
-            if (typeof bgCache !== "undefined")
-                bgCache = null;
             window.Repaint();
         } catch (e) { }
     } else if (name === "modal_closed") {
         isModalOpenInPlaylist = false;
-    } else if (name === "open_theme_presets" || name === "open_font_settings" || name === "open_effect_settings") {
+    } else if (name === "modal_opened" || name === "open_theme_presets" || name === "open_font_settings" || name === "open_effect_settings") {
         isModalOpenInPlaylist = true;
+    } else if (name === "confirm_dialog_result") {
+        if (info === "np_reset_traffic") {
+            sessionRadioBytes = 0;
+            totalRadioBytes = 0;
+            save_traffic();
+            window.Repaint();
+        } else if (info === "np_reset_time") {
+            totalRadioSeconds = 0;
+            save_traffic();
+            window.Repaint();
+        }
     } else if (name === "podcast_mode_changed") {
         schedule_refresh_chapters(true);
         window.Repaint();
@@ -1455,7 +1457,7 @@ function cleanup_stale_chapter_temp_files() {
             continue;
         seen[lowDir] = true;
         try {
-            const files = utils.Glob(dir + "fb2k_chap*.txt");
+            const files = utils.Glob(dir + "fb2k_*.txt");
             if (Array.isArray(files)) {
                 const fso = new ActiveXObject("Scripting.FileSystemObject");
                 for (let i = 0; i < files.length; i++) {

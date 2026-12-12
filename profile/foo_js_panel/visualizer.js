@@ -246,15 +246,19 @@ function ensure_vis_pause_anim() {
     }, 16);
 }
 
-function get_vis_pause_rect(w) {
-    const size = 23;
+function get_vis_pause_rect(w, h) {
+    const rowH = Math.floor((h - 14) / 3);
+    const baseD3 = Math.max(22, Math.min(32, rowH - 6));
+    const size = Math.max(18, Math.round(baseD3 * 0.75));
+    const y = 5 + Math.floor((rowH - size) / 2);
+    const x = w - size - 6;
     return {
-        x: w - size - 6,
-        y: 6,
+        x: x,
+        y: y,
         w: size,
         h: size,
-        cx: w - size / 2 - 6,
-        cy: 6 + size / 2,
+        cx: x + size / 2,
+        cy: y + size / 2,
         r: size / 2
     };
 }
@@ -262,11 +266,12 @@ function get_vis_pause_rect(w) {
 function hit_vis_pause_btn(x, y) {
     if (!visPaused)
         return false;
-    const b = get_vis_pause_rect(window.Width);
+    const b = get_vis_pause_rect(window.Width, window.Height);
     const dx = x - b.cx;
     const dy = y - b.cy;
     return (dx * dx + dy * dy <= b.r * b.r);
 }
+
 
 function get_cached_spectrum_bar(barW, h, segs, segH, gapY, col) {
     const key = barW + "x" + h + "_" + segs + "_" + segH + "_" + gapY + "_" + (col >>> 0);
@@ -602,7 +607,7 @@ function on_paint(gr) {
         draw_meter(gr, splitX + 2 + pad, pad, Math.max(10, w - splitX - 2 - pad * 2), innerH, activeCol);
     }
     if (visPaused) {
-        const b = get_vis_pause_rect(w);
+        const b = get_vis_pause_rect(w, h);
         const pScale = visPausePressed ? 0.90 : 1.0;
         const t = visPauseHoverT * (visPausePressed ? 0.65 : 1.0);
         const bw = Math.round(b.w * pScale);

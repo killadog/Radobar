@@ -32,7 +32,10 @@
 # 5. Открываем папку Data/Radio_Covers, но оставляем в ней только .gitkeep
 !/Data/Radio_Covers/
 /Data/Radio_Covers/*
-!/Data/Radio_Covers/.gitkeep
+# !/Data/Radio_Covers/.gitkeep
+!/Data/Radio_Covers/Liquid\ DnB\ Station.png
+!/Data/Radio_Covers/Mixadance\ Fm.jpg
+!/Data/Radio_Covers/Mixadance\ Relax.jpg
 
 # 6. Открываем папку profile, но блокируем всё её содержимое
 !/profile/

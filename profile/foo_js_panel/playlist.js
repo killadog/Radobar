@@ -35,7 +35,9 @@ const PL_SETTINGS = {
     resumeMinSec: 3,
     podcastBarHeight: 3,
     podcastDimText: 0.45,
+    metaDimText: 0.76,          // Яркость второстепенных тегов (альбом и год): от 0.1 до 1.0 (1.0 — как артист/трек)
     hoverMarquee: true,
+
 
     presetModalWidth: 440,
     presetRowHeight: 32,
@@ -262,6 +264,10 @@ function is_playlist_locked(p) {
 var _lb = String.fromCharCode(91);
 var _rb = String.fromCharCode(93);
 const tfLeftLocal = fb.TitleFormat(_lb + '%artist% · ' + _rb + _lb + '%album% · ' + _rb + '%title%' + _lb + ' · $year(%date%)' + _rb);
+const tfSegArtist = fb.TitleFormat(_lb + '%artist%' + _rb);
+const tfSegAlbum = fb.TitleFormat(_lb + '%album%' + _rb);
+const tfSegTitle = fb.TitleFormat('%title%');
+const tfSegYear = fb.TitleFormat(_lb + '$year(%date%)' + _rb);
 const tfLeftRadio = fb.TitleFormat('$if2(%stream_name%,%title%)');
 const tfRight = fb.TitleFormat('%length%');
 const tfSearchLocal = fb.TitleFormat('$if2(%artist% %title%,%filename%)');
@@ -295,8 +301,31 @@ function clear_pl_marquee_bmp() {
     plMarqueeBmpKey = "";
 }
 
-function get_pl_marquee_bmp(text, fontObj, textCol, fullW, rowH) {
-    const key = text + "|" + (textCol >>> 0) + "|" + fullW + "|" + rowH + "|" + (uiTheme.fontFamily || "") + "|" + (uiTheme.fontSize || 13);
+function draw_row_segments_line(gr, segments, fontObj, mainCol, subCol, x, y, maxW, rowH, useEllipsis) {
+    let curX = x;
+    const rightLimit = x + maxW;
+    const flags = 0x4 | 0x20 | 0x800;
+    for (let s = 0; s < segments.length; s++) {
+        const seg = segments.at(s);
+        if (!seg || !seg.t)
+            continue;
+        const availW = rightLimit - curX;
+        if (availW <= 0)
+            break;
+        const col = seg.hi ? mainCol : subCol;
+        const segW = Math.ceil(gr.CalcTextWidth(seg.t, fontObj));
+        if (!useEllipsis || curX + segW <= rightLimit) {
+            gr.GdiDrawText(seg.t, fontObj, col, curX, y, Math.max(segW + 4, availW), rowH, flags);
+            curX += segW;
+        } else {
+            gr.GdiDrawText(seg.t, fontObj, col, curX, y, availW, rowH, flags | 0x8000);
+            break;
+        }
+    }
+}
+
+function get_pl_marquee_bmp(text, segments, fontObj, mainCol, subCol, fullW, rowH) {
+    const key = text + "|" + (mainCol >>> 0) + "|" + (subCol >>> 0) + "|" + fullW + "|" + rowH + "|" + (uiTheme.fontFamily || "") + "|" + (uiTheme.fontSize || 13);
     if (plMarqueeBmp && plMarqueeBmpKey === key) {
         return plMarqueeBmp;
     }
@@ -305,7 +334,11 @@ function get_pl_marquee_bmp(text, fontObj, textCol, fullW, rowH) {
     const bmpH = Math.max(1, rowH);
     const bmp = gdi.CreateImage(bmpW, bmpH);
     const cg = bmp.GetGraphics();
-    cg.GdiDrawText(text, fontObj, textCol, 0, 0, bmpW, bmpH, 0x4 | 0x20);
+    if (segments && segments.length > 0) {
+        draw_row_segments_line(cg, segments, fontObj, mainCol, subCol, 0, 0, bmpW, bmpH, false);
+    } else {
+        cg.GdiDrawText(text, fontObj, mainCol, 0, 0, bmpW, bmpH, 0x4 | 0x20);
+    }
     bmp.ReleaseGraphics(cg);
     plMarqueeBmp = bmp;
     plMarqueeBmpKey = key;
@@ -1397,11 +1430,33 @@ function on_get_album_art_done(trackHandle, artId, rawImg) {
     });
     window.Repaint();
 }
+function build_local_row_segments(artStr, albStr, titStr, yrStr) {
+    const segs = new Array();
+    if (artStr) {
+        segs.push({ t: artStr, hi: true });
+        segs.push({ t: " · ", hi: false });
+    }
+    if (albStr) {
+        segs.push({ t: albStr + " · ", hi: false });
+    }
+    if (titStr) {
+        segs.push({ t: titStr, hi: true });
+    }
+    if (yrStr) {
+        segs.push({ t: " · " + yrStr, hi: false });
+    }
+    return segs;
+}
+
 function refresh() {
     clear_pl_marquee_bmp();
     const p = playlist();
     const items = p >= 0 ? plman.GetPlaylistItems(p) : fb.CreateHandleList();
     const leftLocal = tfLeftLocal.EvalWithMetadbs(items);
+    const segArtists = tfSegArtist.EvalWithMetadbs(items);
+    const segAlbums = tfSegAlbum.EvalWithMetadbs(items);
+    const segTitles = tfSegTitle.EvalWithMetadbs(items);
+    const segYears = tfSegYear.EvalWithMetadbs(items);
     const leftRadio = tfLeftRadio.EvalWithMetadbs(items);
     const right = tfRight.EvalWithMetadbs(items);
     rows = new Array();
@@ -1425,8 +1480,16 @@ function refresh() {
         }
         const cachedName = streamMode ? get_radio_station_entry(stationNameCache, link).name : "";
         const labelLeft = streamMode ? (cachedName || rawRadioName || link) : leftLocal.at(idx);
+        const rowSegs = streamMode
+            ? null
+            : build_local_row_segments(
+                String(segArtists.at(idx) || ""),
+                String(segAlbums.at(idx) || ""),
+                String(segTitles.at(idx) || ""),
+                String(segYears.at(idx) || ""));
         rows.push({
             left: labelLeft,
+            segments: rowSegs,
             right: streamMode ? '' : right.at(idx),
             handle: track,
             key: normalize_track_key(track.Path, track.SubSong),
@@ -1434,6 +1497,7 @@ function refresh() {
             isRadio: streamMode
         });
     }
+
     if (namesUpdated) {
         save_station_names_cache();
     }
@@ -1483,6 +1547,8 @@ function on_paint(gr) {
         txG = (baseTextCol >> 8) & 0xFF,
         txB = baseTextCol & 0xFF;
     const dimTextCol = (0xFF000000 | (Math.round(bgR + (txR - bgR) * dimK) << 16) | (Math.round(bgG + (txG - bgG) * dimK) << 8) | Math.round(bgB + (txB - bgB) * dimK)) >>> 0;
+    const metaK = Math.max(0.1, Math.min(1.0, PL_SETTINGS.metaDimText !== undefined ? PL_SETTINGS.metaDimText : 0.76));
+    const metaTextCol = (0xFF000000 | (Math.round(bgR + (txR - bgR) * metaK) << 16) | (Math.round(bgG + (txG - bgG) * metaK) << 8) | Math.round(bgB + (txB - bgB) * metaK)) >>> 0;
     const anyModalOpen = is_any_modal_open();
     for (let i = firstRow; i < rows.length; ++i) {
         const y = Math.round(i * curRowH - scrollY);
@@ -1569,11 +1635,13 @@ function on_paint(gr) {
         if (rightLabel) {
             gr.GdiDrawText(rightLabel, f, timeCol, contentRightX - rightAreaW, y, rightAreaW, curRowH, 0x2 | 0x4 | 0x20);
         }
+        const subTextCol = isPlaying ? uiTheme.selText : (podCompleted ? dimTextCol : metaTextCol);
+        const hasSegs = Boolean(!row.isRadio && row.segments && row.segments.length > 0);
         const fullTitleW = Math.ceil(gr.CalcTextWidth(displayTitle, f));
         if ((isHover || isPlaying) && i === plMarqueeRow && fullTitleW > titleMaxW) {
             plMarqueeMaxOffset = fullTitleW - titleMaxW + 6;
             const shiftX = Math.max(0, Math.round(plMarqueeOffset));
-            const bmp = get_pl_marquee_bmp(displayTitle, f, textCol, fullTitleW, curRowH);
+            const bmp = get_pl_marquee_bmp(displayTitle, hasSegs ? row.segments : null, f, textCol, subTextCol, fullTitleW, curRowH);
             const drawW = Math.min(titleMaxW, bmp.Width - shiftX);
             if (drawW > 0) {
                 gr.DrawImage(bmp, textLeft, y, drawW, curRowH, shiftX, 0, drawW, curRowH);
@@ -1584,7 +1652,11 @@ function on_paint(gr) {
                 plMarqueeOffset = 0;
                 clear_pl_marquee_bmp();
             }
-            gr.GdiDrawText(displayTitle, f, textCol, textLeft, y, titleMaxW, curRowH, 0x4 | 0x20 | 0x8000);
+            if (hasSegs) {
+                draw_row_segments_line(gr, row.segments, f, textCol, subTextCol, textLeft, y, titleMaxW, curRowH, true);
+            } else {
+                gr.GdiDrawText(displayTitle, f, textCol, textLeft, y, titleMaxW, curRowH, 0x4 | 0x20 | 0x8000);
+            }
         }
     }
     if (dropRow >= 0) {

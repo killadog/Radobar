@@ -512,9 +512,15 @@ function schedule_refresh_chapters(forceRefresh) {
                         broadcast_chapters_state(shouldOpen);
                         window.Repaint();
                     }
-                } else if (attempts >= 120) {
+                } else if (attempts >= 360) {
                     window.ClearInterval(chapterPollTimer);
                     chapterPollTimer = null;
+                    try {
+                        const fsoTimeout = new ActiveXObject("Scripting.FileSystemObject");
+                        if (fsoTimeout.FileExists(jobFile)) {
+                            fsoTimeout.DeleteFile(jobFile, true);
+                        }
+                    } catch (e) { }
                     if (!req) {
                         lastChapterDebug = L("np_dbg_timeout");
                         pendingOpenChaptersModal = false;
@@ -923,6 +929,17 @@ function is_over_seek_bar(x, y) {
         x >= bar_rect.x - 5 && x <= bar_rect.x + bar_rect.w + 5 &&
         y >= bar_rect.y - 10 && y <= bar_rect.y + bar_rect.h + 10);
 }
+function dim_np_color(col, factor) {
+    const k = Math.max(0.05, Math.min(1.0, factor));
+    const bg = (uiTheme.bg || 0xFF111113) >>> 0;
+    const tx = (col || 0xFFFFFFFF) >>> 0;
+    const bgR = (bg >> 16) & 0xFF, bgG = (bg >> 8) & 0xFF, bgB = bg & 0xFF;
+    const txR = (tx >> 16) & 0xFF, txG = (tx >> 8) & 0xFF, txB = tx & 0xFF;
+    const r = Math.round(bgR + (txR - bgR) * k);
+    const g = Math.round(bgG + (txG - bgG) * k);
+    const b = Math.round(bgB + (txB - bgB) * k);
+    return ((0xFF << 24) | (r << 16) | (g << 8) | b) >>> 0;
+}
 function on_paint(gr) {
     const w = window.Width,
         h = window.Height;
@@ -960,8 +977,8 @@ function on_paint(gr) {
     };
     if (fb.IsPlaying || lastState.hasData || currentArt || prevArt) {
         const isStopped = !fb.IsPlaying;
-        const topColor = isStopped ? RGB(170, 170, 170) : uiTheme.text;
-        const bottomColor = isStopped ? RGB(130, 130, 130) : uiTheme.text;
+        const topColor = isStopped ? dim_np_color(uiTheme.text, 0.58) : uiTheme.text;
+        const bottomColor = isStopped ? dim_np_color(uiTheme.text, 0.42) : dim_np_color(uiTheme.text, 0.72);
         const cw = Math.min(w, NP_SETTINGS.maxContentWidth);
         const sx = Math.floor((w - cw) / 2);
         const areaX = sx + 8;
@@ -1022,7 +1039,7 @@ function on_paint(gr) {
             gr.GdiDrawText(lastState.bottomText, fontBottom, bottomColor, textBlockX, botY, textBlockW, botLineH, centerFlags);
             const chapLabel = activeChap.title;
             const chapCol = isStopped
-                ? RGB(140, 140, 140)
+                ? dim_np_color(uiTheme.text, 0.45)
                 : (NP_SETTINGS.chapterUseAccentCol ? uiTheme.accent : uiTheme.text);
             const measuredW = Math.min(textBlockW, Math.ceil(gr.CalcTextWidth(chapLabel, fontChapter)) + 16);
             const chapHitX = textBlockX + Math.round((textBlockW - measuredW) / 2);

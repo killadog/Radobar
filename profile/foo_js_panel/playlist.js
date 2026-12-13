@@ -35,9 +35,9 @@ const PL_SETTINGS = {
     resumeMinSec: 3,
     podcastBarHeight: 3,
     podcastDimText: 0.45,
+    missingDimText: 0.62,       // Яркость недоступных (пропавших) файлов: от 0.1 до 1.0
     metaDimText: 0.76,          // Яркость второстепенных тегов (альбом и год): от 0.1 до 1.0 (1.0 — как артист/трек)
     hoverMarquee: true,
-
 
     presetModalWidth: 440,
     presetRowHeight: 32,
@@ -312,7 +312,7 @@ function draw_row_segments_line(gr, segments, fontObj, mainCol, subCol, x, y, ma
         const availW = rightLimit - curX;
         if (availW <= 0)
             break;
-        const col = seg.hi ? mainCol : subCol;
+        const col = seg.col !== undefined ? seg.col : (seg.hi ? mainCol : subCol);
         const segW = Math.ceil(gr.CalcTextWidth(seg.t, fontObj));
         if (!useEllipsis || curX + segW <= rightLimit) {
             gr.GdiDrawText(seg.t, fontObj, col, curX, y, Math.max(segW + 4, availW), rowH, flags);
@@ -325,7 +325,8 @@ function draw_row_segments_line(gr, segments, fontObj, mainCol, subCol, x, y, ma
 }
 
 function get_pl_marquee_bmp(text, segments, fontObj, mainCol, subCol, fullW, rowH) {
-    const key = text + "|" + (mainCol >>> 0) + "|" + (subCol >>> 0) + "|" + fullW + "|" + rowH + "|" + (uiTheme.fontFamily || "") + "|" + (uiTheme.fontSize || 13);
+    const firstCol = (segments && segments.length > 0 && segments.at(0).col !== undefined) ? (segments.at(0).col >>> 0) : 0;
+    const key = text + "|" + (mainCol >>> 0) + "|" + (subCol >>> 0) + "|" + firstCol + "|" + fullW + "|" + rowH + "|" + (uiTheme.fontFamily || "") + "|" + (uiTheme.fontSize || 13);
     if (plMarqueeBmp && plMarqueeBmpKey === key) {
         return plMarqueeBmp;
     }
@@ -1422,12 +1423,15 @@ function on_get_album_art_done(trackHandle, artId, rawImg) {
             } catch (e) { }
         }
     }
-    Object.defineProperty(imgCache, uid, {
-        value: makeThumb(rawImg),
-        writable: true,
-        enumerable: true,
-        configurable: true
-    });
+    const thumbImg = makeThumb(rawImg);
+    if (thumbImg) {
+        Object.defineProperty(imgCache, uid, {
+            value: thumbImg,
+            writable: true,
+            enumerable: true,
+            configurable: true
+        });
+    }
     window.Repaint();
 }
 function build_local_row_segments(artStr, albStr, titStr, yrStr) {
@@ -1487,6 +1491,7 @@ function refresh() {
                 String(segAlbums.at(idx) || ""),
                 String(segTitles.at(idx) || ""),
                 String(segYears.at(idx) || ""));
+        const fileMissing = !streamMode && !utils.IsFile(link);
         rows.push({
             left: labelLeft,
             segments: rowSegs,
@@ -1494,8 +1499,10 @@ function refresh() {
             handle: track,
             key: normalize_track_key(track.Path, track.SubSong),
             durationSec: Math.max(0, Math.floor(track.Length)),
-            isRadio: streamMode
+            isRadio: streamMode,
+            isMissing: fileMissing
         });
+
     }
 
     if (namesUpdated) {
@@ -1540,6 +1547,7 @@ function on_paint(gr) {
     const firstRow = Math.max(0, Math.floor(scrollY / curRowH));
     const fixedBarW = Math.max(20, contentRightX - textLeft - 70);
     const dimK = Math.max(0.1, Math.min(1.0, PL_SETTINGS.podcastDimText !== undefined ? PL_SETTINGS.podcastDimText : 0.45));
+    const missK = Math.max(0.1, Math.min(1.0, PL_SETTINGS.missingDimText !== undefined ? PL_SETTINGS.missingDimText : 0.62));
     const bgR = (uiTheme.bg >> 16) & 0xFF,
         bgG = (uiTheme.bg >> 8) & 0xFF,
         bgB = uiTheme.bg & 0xFF;
@@ -1547,6 +1555,7 @@ function on_paint(gr) {
         txG = (baseTextCol >> 8) & 0xFF,
         txB = baseTextCol & 0xFF;
     const dimTextCol = (0xFF000000 | (Math.round(bgR + (txR - bgR) * dimK) << 16) | (Math.round(bgG + (txG - bgG) * dimK) << 8) | Math.round(bgB + (txB - bgB) * dimK)) >>> 0;
+    const missTextCol = (0xFF000000 | (Math.round(bgR + (txR - bgR) * missK) << 16) | (Math.round(bgG + (txG - bgG) * missK) << 8) | Math.round(bgB + (txB - bgB) * missK)) >>> 0;
     const metaK = Math.max(0.1, Math.min(1.0, PL_SETTINGS.metaDimText !== undefined ? PL_SETTINGS.metaDimText : 0.76));
     const metaTextCol = (0xFF000000 | (Math.round(bgR + (txR - bgR) * metaK) << 16) | (Math.round(bgG + (txG - bgG) * metaK) << 8) | Math.round(bgB + (txB - bgB) * metaK)) >>> 0;
     const anyModalOpen = is_any_modal_open();
@@ -1571,7 +1580,7 @@ function on_paint(gr) {
         }
         const cachedStation = row.isRadio ? get_radio_station_entry(stationNameCache, row.handle.Path).name : "";
         const displayTitle = row.isRadio ? (cachedStation || row.left) : row.left;
-        const thumb = row.isRadio ? getRadioThumb(displayTitle) : fetchTrackArt(row.handle);
+        const thumb = row.isMissing ? null : (row.isRadio ? getRadioThumb(displayTitle) : fetchTrackArt(row.handle));
         if (thumb) {
             const ix = coverX + Math.round((coverSize - thumb.Width) / 2);
             const iy = y + coverPad + Math.round((coverSize - thumb.Height) / 2);
@@ -1601,8 +1610,9 @@ function on_paint(gr) {
             }
         }
         const f = font;
-        const textCol = isPlaying ? uiTheme.selText : (podCompleted ? dimTextCol : baseTextCol);
-        const timeCol = isPlaying ? uiTheme.selText : (podCompleted ? dimTextCol : baseTextCol);
+        const rowDimCol = podCompleted ? dimTextCol : (row.isMissing ? missTextCol : baseTextCol);
+        const textCol = isPlaying ? uiTheme.selText : rowDimCol;
+        const timeCol = isPlaying ? uiTheme.selText : rowDimCol;
         let rightLabel = row.right;
         let rightAreaW = 62;
         if (isPodPl && !row.isRadio && isHover) {
@@ -1635,13 +1645,22 @@ function on_paint(gr) {
         if (rightLabel) {
             gr.GdiDrawText(rightLabel, f, timeCol, contentRightX - rightAreaW, y, rightAreaW, curRowH, 0x2 | 0x4 | 0x20);
         }
-        const subTextCol = isPlaying ? uiTheme.selText : (podCompleted ? dimTextCol : metaTextCol);
-        const hasSegs = Boolean(!row.isRadio && row.segments && row.segments.length > 0);
-        const fullTitleW = Math.ceil(gr.CalcTextWidth(displayTitle, f));
+        const subTextCol = isPlaying ? uiTheme.selText : ((podCompleted || row.isMissing) ? rowDimCol : metaTextCol);
+        const isReddishBg = (bgR > 110 && (bgR - bgG) > 45 && (bgR - bgB) > 45);
+        const crossCol = isPlaying ? uiTheme.selText : (isReddishBg ? 0xFFFFE04D : 0xFFFF4D4D);
+        const rowTitleText = row.isMissing ? ("× " + displayTitle) : displayTitle;
+        const rowSegsList = row.isMissing
+            ? [{ t: "× ", hi: true, col: crossCol }].concat(
+                (row.segments && row.segments.length > 0)
+                    ? row.segments
+                    : [{ t: displayTitle, hi: false }])
+            : row.segments;
+        const hasSegs = Boolean(!row.isRadio && rowSegsList && rowSegsList.length > 0);
+        const fullTitleW = Math.ceil(gr.CalcTextWidth(rowTitleText, f));
         if ((isHover || isPlaying) && i === plMarqueeRow && fullTitleW > titleMaxW) {
             plMarqueeMaxOffset = fullTitleW - titleMaxW + 6;
             const shiftX = Math.max(0, Math.round(plMarqueeOffset));
-            const bmp = get_pl_marquee_bmp(displayTitle, hasSegs ? row.segments : null, f, textCol, subTextCol, fullTitleW, curRowH);
+            const bmp = get_pl_marquee_bmp(rowTitleText, hasSegs ? rowSegsList : null, f, textCol, subTextCol, fullTitleW, curRowH);
             const drawW = Math.min(titleMaxW, bmp.Width - shiftX);
             if (drawW > 0) {
                 gr.DrawImage(bmp, textLeft, y, drawW, curRowH, shiftX, 0, drawW, curRowH);
@@ -1653,9 +1672,9 @@ function on_paint(gr) {
                 clear_pl_marquee_bmp();
             }
             if (hasSegs) {
-                draw_row_segments_line(gr, row.segments, f, textCol, subTextCol, textLeft, y, titleMaxW, curRowH, true);
+                draw_row_segments_line(gr, rowSegsList, f, textCol, subTextCol, textLeft, y, titleMaxW, curRowH, true);
             } else {
-                gr.GdiDrawText(displayTitle, f, textCol, textLeft, y, titleMaxW, curRowH, 0x4 | 0x20 | 0x8000);
+                gr.GdiDrawText(rowTitleText, f, textCol, textLeft, y, titleMaxW, curRowH, 0x4 | 0x20 | 0x8000);
             }
         }
     }
@@ -2367,7 +2386,7 @@ function on_colours_changed() {
 function on_focus(is_focused) {
     if (is_focused) {
         pendingCovers = {};
-        window.Repaint();
+        refresh();
     }
 }
 function on_notify_data(name, info) {

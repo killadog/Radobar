@@ -9,7 +9,7 @@
       "sliderBg": 4281809472,
       "text": 4294309365,
       "selText": 4278190080,
-      "effect": "carbon_mesh.js",
+      "effect": "soft_matrix.js",
       "fontFamily": "Segoe UI",
       "fontSize": 13
     }
@@ -24,7 +24,7 @@
       "sliderBg": 4280824898,
       "text": 4293457144,
       "selText": 4278190080,
-      "effect": "star_dust.js",
+      "effect": "live_fireflies.js",
       "fontFamily": "Segoe UI",
       "fontSize": 13
     }
@@ -33,18 +33,15 @@
     "id": "preset_emerald_graphite",
     "name": "Emerald Graphite",
     "theme": {
-      "bg": 4279308563,
-      "accent": 4294937600,
-      "sliderFill": 4294937600,
-      "sliderBg": 4281809472,
-      "text": 4294309365,
+      "bg": 4279375380,
+      "accent": 4281257073,
+      "sliderFill": 4281257073,
+      "sliderBg": 4281219123,
+      "text": 4293981682,
       "selText": 4278190080,
-      "effect": "soft_matrix.js",
-      "effectSeed": 520119,
+      "effect": "carbon_mesh.js",
       "fontFamily": "Segoe UI",
-      "fontSize": 13,
-      "lang": "en",
-      "visMode": "spectrum"
+      "fontSize": 13
     }
   },
   {
@@ -57,77 +54,9 @@
       "sliderBg": 4282198320,
       "text": 4294503920,
       "selText": 4278190080,
-      "effect": "soft_matrix.js",
+      "effect": "water_horizon.js",
       "fontFamily": "Segoe UI",
       "fontSize": 13
-    }
-  },
-  {
-    "name": "Blue / White / Orange",
-    "theme": {
-      "bg": 4283916993,
-      "accent": 4294937600,
-      "sliderFill": 4294937600,
-      "sliderBg": 4281809472,
-      "text": 4294309365,
-      "selText": 4278190080,
-      "effect": "soft_matrix.js",
-      "effectSeed": 520119,
-      "fontFamily": "Segoe UI",
-      "fontSize": 13,
-      "lang": "en",
-      "visMode": "spectrum"
-    }
-  },
-  {
-    "name": "Dark Gray / White / Blue",
-    "theme": {
-      "bg": 4280362023,
-      "accent": 4283445488,
-      "sliderFill": 4283445488,
-      "sliderBg": 4283388501,
-      "text": 4294243831,
-      "selText": 4294967295,
-      "effect": "star_dust.js",
-      "effectSeed": 681366,
-      "fontFamily": "Segoe UI",
-      "fontSize": 13,
-      "lang": "en",
-      "visMode": "spectrum"
-    }
-  },
-  {
-    "name": "Purple / White / Purple",
-    "theme": {
-      "bg": 4280096556,
-      "accent": 4290459371,
-      "sliderFill": 4290459371,
-      "sliderBg": 4283189337,
-      "text": 4294243831,
-      "selText": 4294967295,
-      "effect": "ambient_orbs.js",
-      "effectSeed": 703017,
-      "fontFamily": "Segoe UI",
-      "fontSize": 13,
-      "lang": "en",
-      "visMode": "spectrum"
-    }
-  },
-  {
-    "name": "Light Gray / Black / Orange",
-    "theme": {
-      "bg": 4292536539,
-      "accent": 4292635670,
-      "sliderFill": 4292635670,
-      "sliderBg": 4289641136,
-      "text": 4279506200,
-      "selText": 4294967295,
-      "effect": "none",
-      "effectSeed": 71584,
-      "fontFamily": "Segoe UI",
-      "fontSize": 13,
-      "lang": "en",
-      "visMode": "spectrum"
     }
   }
 ]

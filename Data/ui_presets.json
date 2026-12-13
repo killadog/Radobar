@@ -33,15 +33,18 @@
     "id": "preset_emerald_graphite",
     "name": "Emerald Graphite",
     "theme": {
-      "bg": 4279375380,
-      "accent": 4281257073,
-      "sliderFill": 4281257073,
-      "sliderBg": 4281219123,
-      "text": 4293981682,
+      "bg": 4279308563,
+      "accent": 4294937600,
+      "sliderFill": 4294937600,
+      "sliderBg": 4281809472,
+      "text": 4294309365,
       "selText": 4278190080,
-      "effect": "digital_rain.js",
+      "effect": "soft_matrix.js",
+      "effectSeed": 520119,
       "fontFamily": "Segoe UI",
-      "fontSize": 13
+      "fontSize": 13,
+      "lang": "en",
+      "visMode": "spectrum"
     }
   },
   {
@@ -57,6 +60,23 @@
       "effect": "soft_matrix.js",
       "fontFamily": "Segoe UI",
       "fontSize": 13
+    }
+  },
+  {
+    "name": "Blue / White / Orange",
+    "theme": {
+      "bg": 4283916993,
+      "accent": 4294937600,
+      "sliderFill": 4294937600,
+      "sliderBg": 4281809472,
+      "text": 4294309365,
+      "selText": 4278190080,
+      "effect": "soft_matrix.js",
+      "effectSeed": 520119,
+      "fontFamily": "Segoe UI",
+      "fontSize": 13,
+      "lang": "en",
+      "visMode": "spectrum"
     }
   }
 ]

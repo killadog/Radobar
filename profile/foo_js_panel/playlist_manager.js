@@ -37,6 +37,7 @@ let uiTheme = load_theme();
 if (typeof set_active_language === "function") {
     set_active_language(uiTheme.lang || "en");
 }
+let isModalOpenInPlaylist = false;
 
 let font = gdi.Font(uiTheme.fontFamily || PM_SETTINGS.fontFamily, uiTheme.fontSize || PM_SETTINGS.fontSize, 0);
 let bold = gdi.Font(uiTheme.fontFamily || PM_SETTINGS.fontFamily, uiTheme.fontSize || PM_SETTINGS.fontSize, 0);
@@ -811,29 +812,33 @@ function prompt_link_folder(p, menuX, menuY) {
         }
     }
     if (!chosenRel) {
-        let input = null;
-        try {
-            input = utils.InputBox(
-                window.ID,
-                L("pm_folder_prompt"),
-                L("pm_folder_title", plName),
-                currentRel,
-                true);
-        } catch (e) {
-            return;
-        }
-        if (typeof input !== "string" || input.trim() === "")
-            return;
-        chosenRel = to_portable_rel_folder(input);
+        isModalOpenInPlaylist = true;
+        window.NotifyOthers("open_input_dialog", JSON.stringify({
+            id: "pm_link_folder",
+            title: L("pm_folder_title", plName),
+            prompt: L("pm_folder_prompt"),
+            value: currentRel,
+            meta: p
+        }));
+        return;
     }
-    links[plName] = chosenRel;
+    apply_linked_folder_to_playlist(p, chosenRel);
+}
+
+function apply_linked_folder_to_playlist(p, relFolder) {
+    if (p < 0 || p >= plman.PlaylistCount)
+        return;
+    const plName = plman.GetPlaylistName(p);
+    const links = load_folder_links();
+    links[plName] = relFolder;
     save_folder_links(links);
-    sync_playlist_with_folder(p, chosenRel);
+    sync_playlist_with_folder(p, relFolder);
     window.SetTimeout(() => {
         refresh();
         window.NotifyOthers("playlist_synced", "");
     }, 150);
 }
+
 function unlink_playlist_folder(p) {
     if (p < 0 || p >= plman.PlaylistCount)
         return;
@@ -934,52 +939,91 @@ function get_unique_playlist_name(baseName, excludeIdx) {
     }
 }
 
-function rename_playlist(idx) {
+function execute_rename_playlist(idx, newNameRaw) {
     if (idx < 0 || idx >= plman.PlaylistCount)
         return;
     const oldName = plman.GetPlaylistName(idx);
-    try {
-        const newName = utils.InputBox(window.ID, L("pm_rename_prompt"), L("pm_rename_title"), oldName, true);
-        if (typeof newName === 'string' && newName.trim() !== '') {
-            const uniqueName = get_unique_playlist_name(newName.trim(), idx);
-            if (uniqueName === oldName)
-                return;
-            plman.RenamePlaylist(idx, uniqueName);
-            const links = load_folder_links();
-            if (links[oldName]) {
-                links[uniqueName] = links[oldName];
-                delete links[oldName];
-                save_folder_links(links);
-            }
-            if (customLocks[oldName]) {
-                customLocks[uniqueName] = true;
-                delete customLocks[oldName];
-                save_playlist_locks(customLocks);
-                window.NotifyOthers("playlist_locks_changed", JSON.stringify(customLocks));
-            }
-            const ltData = load_last_tracks_data();
-            if (ltData[oldName]) {
-                ltData[uniqueName] = ltData[oldName];
-                delete ltData[oldName];
-                save_last_tracks_data(ltData);
-                window.NotifyOthers("podcast_mode_changed", uniqueName);
-            }
-        }
-    } catch (e) { }
+    const clean = String(newNameRaw || "").trim();
+    if (clean === "")
+        return;
+    const uniqueName = get_unique_playlist_name(clean, idx);
+    if (uniqueName === oldName)
+        return;
+    plman.RenamePlaylist(idx, uniqueName);
+    const links = load_folder_links();
+    if (links[oldName]) {
+        links[uniqueName] = links[oldName];
+        delete links[oldName];
+        save_folder_links(links);
+    }
+    if (customLocks[oldName]) {
+        customLocks[uniqueName] = true;
+        delete customLocks[oldName];
+        save_playlist_locks(customLocks);
+        window.NotifyOthers("playlist_locks_changed", JSON.stringify(customLocks));
+    }
+    const ltData = load_last_tracks_data();
+    if (ltData[oldName]) {
+        ltData[uniqueName] = ltData[oldName];
+        delete ltData[oldName];
+        save_last_tracks_data(ltData);
+        window.NotifyOthers("podcast_mode_changed", uniqueName);
+    }
 }
 
 function create_new_playlist() {
-    const idx = plman.PlaylistCount;
     const defaultName = get_unique_playlist_name(L("pm_new_default"), -1);
-    try {
-        const name = utils.InputBox(window.ID, L("pm_new_prompt"), L("pm_new_title"), defaultName, true);
-        if (typeof name === 'string' && name.trim() !== '') {
-            const uniqueName = get_unique_playlist_name(name.trim(), -1);
-            plman.CreatePlaylist(idx, uniqueName);
-            plman.ActivePlaylist = idx;
-        }
-    } catch (e) { }
+    isModalOpenInPlaylist = true;
+    window.NotifyOthers("open_input_dialog", JSON.stringify({
+        id: "pm_create_playlist",
+        title: L("pm_new_title"),
+        prompt: L("pm_new_prompt"),
+        value: defaultName,
+        meta: null
+    }));
 }
+
+let pendingDeletePlaylistIdx = -1;
+
+function execute_delete_playlist(idx) {
+    if (idx < 0 || idx >= plman.PlaylistCount || is_playlist_locked(idx))
+        return;
+    const delName = plman.GetPlaylistName(idx);
+    unlink_playlist_folder(idx);
+    plman.RemovePlaylist(idx);
+    const ltData = load_last_tracks_data();
+    if (ltData[delName]) {
+        delete ltData[delName];
+        save_last_tracks_data(ltData);
+    }
+}
+
+function request_delete_playlist(idx) {
+    if (idx < 0 || idx >= plman.PlaylistCount || is_playlist_locked(idx))
+        return;
+    const delName = plman.GetPlaylistName(idx);
+    const cnt = get_playlist_stats(idx).count;
+    pendingDeletePlaylistIdx = idx;
+    isModalOpenInPlaylist = true;
+    window.NotifyOthers("open_confirm_dialog", JSON.stringify({
+        id: "pm_delete_playlist",
+        title: L("pm_del_confirm_title"),
+        message: L("pm_del_confirm_msg", delName, cnt)
+    }));
+}
+
+function on_paint(gr) {
+    const defaultName = get_unique_playlist_name(L("pm_new_default"), -1);
+    isModalOpenInPlaylist = true;
+    window.NotifyOthers("open_input_dialog", JSON.stringify({
+        id: "pm_create_playlist",
+        title: L("pm_new_title"),
+        prompt: L("pm_new_prompt"),
+        value: defaultName,
+        meta: null
+    }));
+}
+
 
 function on_paint(gr) {
     const rowH = get_pm_row_h();
@@ -1269,14 +1313,7 @@ function on_mouse_rbtn_up(x, y) {
         const dupName = get_unique_playlist_name(plman.GetPlaylistName(r) + L("pm_copy_suffix"), -1);
         plman.DuplicatePlaylist(r, dupName);
     } else if (idx === 4 && r >= 0 && !is_playlist_locked(r)) {
-        const delName = plman.GetPlaylistName(r);
-        unlink_playlist_folder(r);
-        plman.RemovePlaylist(r);
-        const ltData = load_last_tracks_data();
-        if (ltData[delName]) {
-            delete ltData[delName];
-            save_last_tracks_data(ltData);
-        }
+        request_delete_playlist(r);
     } else if (idx === 6 && r >= 0 && !is_playlist_locked(r)) {
         const links = load_folder_links();
         const plName = plman.GetPlaylistName(r);
@@ -1304,10 +1341,19 @@ function on_mouse_wheel(step) {
     wake_pm_scrollbar();
     window.Repaint();
 }
+
+function on_char(code) {
+    if (forward_modal_char(code, isModalOpenInPlaylist))
+        return true;
+}
+
 function on_key_down(vk) {
+    if (forward_modal_keydown(vk, isModalOpenInPlaylist))
+        return true;
     if (vk === VK_SPACE) {
         return handle_common_keydown(vk);
     }
+
     const active = plman.ActivePlaylist;
     if (vk === VK_RETURN) {
         const playing = plman.GetPlayingItemLocation();
@@ -1333,14 +1379,7 @@ function on_key_down(vk) {
     if (vk === VK_DELETE && active >= 0) {
         if (is_playlist_locked(active))
             return true;
-        const delName = plman.GetPlaylistName(active);
-        unlink_playlist_folder(active);
-        plman.RemovePlaylist(active);
-        const ltData = load_last_tracks_data();
-        if (ltData[delName]) {
-            delete ltData[delName];
-            save_last_tracks_data(ltData);
-        }
+        request_delete_playlist(active);
         return true;
     }
     if (vk === VK_F2 && active >= 0) {
@@ -1489,10 +1528,41 @@ function on_notify_data(name, info) {
             reset_matte_cache();
             window.Repaint();
         } catch (e) { }
+    } else if (name === "modal_closed") {
+        isModalOpenInPlaylist = false;
+    } else if (name === "modal_opened" || name === "open_theme_presets" || name === "open_font_settings" || name === "open_effect_settings" || name === "open_input_dialog" || name === "open_confirm_dialog") {
+        isModalOpenInPlaylist = true;
+    } else if (name === "confirm_dialog_result") {
+        if (info === "pm_delete_playlist" && pendingDeletePlaylistIdx >= 0) {
+            const targetIdx = pendingDeletePlaylistIdx;
+            pendingDeletePlaylistIdx = -1;
+            execute_delete_playlist(targetIdx);
+        }
     } else if (name === "podcast_progress_updated") {
         refresh();
+    } else if (name === "input_dialog_result") {
+        try {
+            const res = JSON.parse(info);
+            if (res && res.id === "pm_rename_playlist") {
+                execute_rename_playlist(Number(res.meta), res.value);
+            } else if (res && res.id === "pm_create_playlist") {
+                const clean = String(res.value || "").trim();
+                if (clean !== "") {
+                    const idx = plman.PlaylistCount;
+                    const uniqueName = get_unique_playlist_name(clean, -1);
+                    plman.CreatePlaylist(idx, uniqueName);
+                    plman.ActivePlaylist = idx;
+                }
+            } else if (res && res.id === "pm_link_folder") {
+                const clean = String(res.value || "").trim();
+                if (clean !== "") {
+                    apply_linked_folder_to_playlist(Number(res.meta), to_portable_rel_folder(clean));
+                }
+            }
+        } catch (e) { }
     }
 }
+
 refresh();
 if (PM_SETTINGS.autoSyncFolders) {
     window.SetTimeout(() => {

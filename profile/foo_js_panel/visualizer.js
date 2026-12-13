@@ -308,6 +308,7 @@ let uiTheme = load_theme();
 if (typeof set_active_language === "function") {
     set_active_language(uiTheme.lang || "en");
 }
+let isModalOpenInPlaylist = false;
 
 if (uiTheme.visMode === "spectrum" || uiTheme.visMode === "meter" || uiTheme.visMode === "both") {
     VIS_SETTINGS.mode = uiTheme.visMode;
@@ -698,6 +699,14 @@ function on_mouse_rbtn_up(x, y) {
 function on_notify_data(name, info) {
     if (handle_panel_geom_notify(name, info))
         return;
+    if (name === "modal_closed") {
+        isModalOpenInPlaylist = false;
+        return;
+    }
+    if (name === "modal_opened" || name === "open_theme_presets" || name === "open_font_settings" || name === "open_effect_settings" || name === "open_input_dialog" || name === "open_confirm_dialog") {
+        isModalOpenInPlaylist = true;
+        return;
+    }
     if (name === "ui_theme_changed") {
         try {
             const parsed = JSON.parse(info);
@@ -741,9 +750,17 @@ function on_size() {
     window.Repaint();
 }
 
+function on_char(code) {
+    if (forward_modal_char(code, isModalOpenInPlaylist))
+        return true;
+}
+
 function on_key_down(vk) {
+    if (forward_modal_keydown(vk, isModalOpenInPlaylist))
+        return true;
     return handle_common_keydown(vk);
 }
+
 
 start_vis_timer();
 function on_script_unload() {

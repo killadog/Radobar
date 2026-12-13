@@ -279,7 +279,6 @@ function rebuild_np_fonts() {
     fontChapter = gdi.Font(fam, Math.max(9, NP_SETTINGS.chapterFontSize + delta), NP_SETTINGS.chapterFontBold);
     fontTime = gdi.Font(fam, Math.max(9, NP_SETTINGS.timeFontSize + delta), 0);
 }
-
 rebuild_np_fonts();
 const tfArtist = fb.TitleFormat("[%artist%]");
 const tfAlbumTitle = fb.TitleFormat("[%album% · ]%title%[ · $year(%date%)]");
@@ -455,7 +454,6 @@ function schedule_refresh_chapters(forceRefresh) {
             }
             return;
         }
-
         const reqId = Date.now() + "" + Math.floor(Math.random() * 100000);
         const tempBase = SYS_TEMP_DIR || (ROOT_DIR + "Data" + BS);
         const outFile = tempBase + "fb2k_chap" + reqId + ".txt";
@@ -610,7 +608,6 @@ function format_bytes(bytes) {
     const gb = mb / 1024;
     return gb.toFixed(2) + " " + L("unit_gb");
 }
-
 function update_radio_traffic() {
     if (!fb.IsPlaying || fb.IsPaused || !is_radio()) {
         lastPlaybackPos = 0;
@@ -783,6 +780,12 @@ function clear_locked_radio_art() {
         }
     }
 }
+function get_cached_station_name_by_url(url) {
+    if (!url)
+        return "";
+    const map = load_radio_names_map();
+    return get_radio_station_entry(map, url).name;
+}
 function find_radio_cover(handle) {
     if (!handle)
         return null;
@@ -790,10 +793,11 @@ function find_radio_cover(handle) {
     if (url === lockedStationUrl && lockedRadioArt) {
         return lockedRadioArt;
     }
-    let title = (url === lockedStationUrl && lockedStationName)
+    const cachedName = get_cached_station_name_by_url(url);
+    let title = cachedName || ((url === lockedStationUrl && lockedStationName)
         ? lockedStationName
-        : tfRadioTop.EvalWithMetadb(handle);
-    title = title.split(BS).join('_').split('/').join('_').replace(/[:*?"<>|]/g, '_').trim();
+        : tfRadioTop.EvalWithMetadb(handle));
+    title = title.split(BS).join('').split('/').join('').replace(/[:*?"<>|]/g, '_').trim();
     if (!title)
         return null;
     for (let i = 0; i < IMG_EXTS.length; i++) {
@@ -892,9 +896,13 @@ function sync_radio_station(isNewTrack) {
         return;
     }
     const url = tfPath.Eval().trim();
+    const cachedName = get_cached_station_name_by_url(url);
     if (isNewTrack || lockedStationUrl !== url) {
         lockedStationUrl = url;
-        lockedStationName = "";
+        lockedStationName = cachedName;
+        clear_locked_radio_art();
+    } else if (cachedName && lockedStationName !== cachedName) {
+        lockedStationName = cachedName;
         clear_locked_radio_art();
     }
     const currentTop = tfRadioTop.Eval().trim();
@@ -1166,6 +1174,25 @@ function on_mouse_rbtn_up(x, y) {
     } else {
         menu.AppendMenuItem(0x0001, 10, L("np_chapters_none", lastChapterDebug || L("np_no_data")));
     }
+    const rawSearchSrc = is_radio()
+        ? String(lastState.bottomText || "")
+        : (String(lastState.topText || "") + " " + String(tfArtist.Eval() ? fb.TitleFormat("%title%").Eval() : ""));
+    const searchQueryRaw = rawSearchSrc.split("\u00B7").join(" ").replace(/\s+/g, " ").trim();
+    const rawSearchQueryWithSep = is_radio()
+        ? String(lastState.bottomText || "").trim()
+        : (String(lastState.topText || "").trim() && fb.TitleFormat("%title%").Eval().trim()
+            ? (String(lastState.topText || "").trim() + " \u00B7 " + fb.TitleFormat("%title%").Eval().trim())
+            : searchQueryRaw);
+    if (searchQueryRaw !== "") {
+        menu.AppendMenuSeparator();
+        const searchSub = window.CreatePopupMenu();
+        searchSub.AppendMenuItem(0, 21, "Discogs");
+        searchSub.AppendMenuItem(0, 22, "MusicBrainz");
+        searchSub.AppendMenuItem(0, 23, "YouTube");
+        searchSub.AppendMenuItem(0, 24, "Yandex Music");
+        searchSub.AppendMenuItem(0, 25, "Google");
+        searchSub.AppendTo(menu, 0x0010, L("np_search_track"));
+    }
     menu.AppendMenuSeparator();
     menu.AppendMenuItem(0, 1, L("np_refresh_art"));
     menu.AppendMenuSeparator();
@@ -1173,7 +1200,9 @@ function on_mouse_rbtn_up(x, y) {
     menu.AppendMenuItem(0, 4, L("np_reset_total_traffic", format_bytes(totalRadioBytes)));
     menu.AppendMenuItem(0, 5, L("np_reset_total_time", format_time(totalRadioSeconds)));
     const idx = menu.TrackPopupMenu(x, y);
-    if (idx === 10) {
+    if (idx >= 21 && idx <= 25 && searchQueryRaw !== "") {
+        open_track_search_url(idx - 20, idx === 25 ? rawSearchQueryWithSep : searchQueryRaw);
+    } else if (idx === 10) {
         open_chapters_menu();
     } else if (idx === 1) {
         lockedStationUrl = '';
@@ -1258,11 +1287,14 @@ function on_mouse_wheel(step) {
     window.Repaint();
 }
 
-function on_key_down(vk) {
-    if (isModalOpenInPlaylist && (vk === VK_UP || vk === VK_DOWN || vk === VK_RETURN || vk === VK_ESCAPE || vk === VK_SPACE)) {
-        window.NotifyOthers("modal_key_down", String(vk));
+function on_char(code) {
+    if (forward_modal_char(code, isModalOpenInPlaylist))
         return true;
-    }
+}
+
+function on_key_down(vk) {
+    if (forward_modal_keydown(vk, isModalOpenInPlaylist))
+        return true;
     return handle_common_keydown(vk);
 }
 
@@ -1365,7 +1397,7 @@ function on_notify_data(name, info) {
         } catch (e) { }
     } else if (name === "modal_closed") {
         isModalOpenInPlaylist = false;
-    } else if (name === "modal_opened" || name === "open_theme_presets" || name === "open_font_settings" || name === "open_effect_settings") {
+    } else if (name === "modal_opened" || name === "open_theme_presets" || name === "open_font_settings" || name === "open_effect_settings" || name === "open_input_dialog" || name === "open_confirm_dialog") {
         isModalOpenInPlaylist = true;
     } else if (name === "confirm_dialog_result") {
         if (info === "np_reset_traffic") {
@@ -1378,6 +1410,12 @@ function on_notify_data(name, info) {
             save_traffic();
             window.Repaint();
         }
+    } else if (name === "radio_names_changed") {
+        lockedStationUrl = "";
+        lockedStationName = "";
+        clear_locked_radio_art();
+        load_cover(true);
+        window.Repaint();
     } else if (name === "podcast_mode_changed") {
         schedule_refresh_chapters(true);
         window.Repaint();

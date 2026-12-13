@@ -173,26 +173,45 @@ function rebuild_pl_fonts() {
 rebuild_pl_fonts();
 
 let bgCache = null, bgW = 0, bgH = 0;
-const RADIO_NAMES_FILE = ROOT_DIR + "Data" + BS + "radio_names.json";
-
-function load_station_names_cache() {
-    try {
-        if (utils.IsFile(RADIO_NAMES_FILE)) {
-            const obj = JSON.parse(utils.ReadTextFile(RADIO_NAMES_FILE));
-            if (obj && typeof obj === "object")
-                return obj;
-        }
-    } catch (e) { }
-    return {};
-}
+let imgCache = {}, pendingCovers = {}, stationNameCache = load_radio_names_map();
 
 function save_station_names_cache() {
-    try {
-        utils.WriteTextFile(RADIO_NAMES_FILE, JSON.stringify(stationNameCache, null, 2));
-    } catch (e) { }
+    save_radio_names_map(stationNameCache);
 }
 
-let imgCache = {}, pendingCovers = {}, stationNameCache = load_station_names_cache();
+function rename_radio_station_row(r) {
+    if (r < 0 || r >= rows.length)
+        return;
+    const targetRow = rows.at(r);
+    if (!targetRow || !targetRow.isRadio)
+        return;
+    const link = targetRow.handle.Path;
+    const entry = get_radio_station_entry(stationNameCache, link);
+    const curName = entry.name || String(targetRow.left || "");
+    open_input_dialog({
+        title: L("pl_rename_station_title"),
+        prompt: L("pl_rename_station_prompt"),
+        value: curName,
+        meta: link
+    }, function (res, stationUrl) {
+        const cleanName = String(res || "").trim();
+        if (cleanName !== "" && stationUrl) {
+            Object.defineProperty(stationNameCache, stationUrl, {
+                value: {
+                    name: cleanName,
+                    manual: true
+                },
+                writable: true,
+                enumerable: true,
+                configurable: true
+            });
+            save_station_names_cache();
+            clear_img_cache();
+            refresh();
+            window.NotifyOthers("radio_names_changed", stationUrl);
+        }
+    });
+}
 
 function clear_img_cache() {
     for (const k in imgCache) {
@@ -245,6 +264,8 @@ var _rb = String.fromCharCode(93);
 const tfLeftLocal = fb.TitleFormat(_lb + '%artist% · ' + _rb + _lb + '%album% · ' + _rb + '%title%' + _lb + ' · $year(%date%)' + _rb);
 const tfLeftRadio = fb.TitleFormat('$if2(%stream_name%,%title%)');
 const tfRight = fb.TitleFormat('%length%');
+const tfSearchLocal = fb.TitleFormat('$if2(%artist% %title%,%filename%)');
+const tfSearchLocalSep = fb.TitleFormat('$if2(%artist% \u00B7 %title%,%filename%)');
 const SORT_PATTERN = "%album artist% | $if(%album%,$trim($cut(%album%,$sub(if3(strstr(%album%,' - '),$strstr(%album%,' ('),$strstr(%album%,' " + _lb + "'),add(len(%album%),1)),1))),%title%) | %discnumber% | %tracknumber% | %title%";
 
 function get_row_h() {
@@ -1300,7 +1321,7 @@ function makeThumb(img) {
 function getRadioThumb(rawTitle) {
     if (!rawTitle)
         return null;
-    const clean = rawTitle.split(BS).join('').split('/').join('').replace(/[:*?"<>|]/g, '_').trim();
+    const clean = rawTitle.split(BS).join('_').split('/').join('_').replace(/[:*?"<>|]/g, '_').trim();
     if (!clean)
         return null;
     const key = 'radio:' + clean.toLowerCase();
@@ -1387,11 +1408,9 @@ function refresh() {
         const link = track.Path;
         const streamMode = is_http_url(link);
         const rawRadioName = String(leftRadio.at(idx) || "").trim();
-        if (streamMode && rawRadioName && !is_raw_url(rawRadioName, link)) {
-            const prevCached = Object.prototype.hasOwnProperty.call(stationNameCache, link)
-                ? Object.getOwnPropertyDescriptor(stationNameCache, link).value
-                : "";
-            if (prevCached !== rawRadioName) {
+        const prevEntry = streamMode ? get_radio_station_entry(stationNameCache, link) : { name: "", manual: false };
+        if (streamMode && !prevEntry.manual && rawRadioName && !is_raw_url(rawRadioName, link)) {
+            if (prevEntry.name !== rawRadioName) {
                 Object.defineProperty(stationNameCache, link, {
                     value: rawRadioName,
                     writable: true,
@@ -1401,9 +1420,7 @@ function refresh() {
                 namesUpdated = true;
             }
         }
-        const cachedName = Object.prototype.hasOwnProperty.call(stationNameCache, link)
-            ? Object.getOwnPropertyDescriptor(stationNameCache, link).value
-            : "";
+        const cachedName = streamMode ? get_radio_station_entry(stationNameCache, link).name : "";
         const labelLeft = streamMode ? (cachedName || rawRadioName || link) : leftLocal.at(idx);
         rows.push({
             left: labelLeft,
@@ -1483,9 +1500,7 @@ function on_paint(gr) {
         if (isPlaying) {
             draw_playing_indicator(gr, playColX, y, playColW, curRowH, uiTheme.selText, fb.IsPaused);
         }
-        const cachedStation = Object.prototype.hasOwnProperty.call(stationNameCache, row.handle.Path)
-            ? Object.getOwnPropertyDescriptor(stationNameCache, row.handle.Path).value
-            : "";
+        const cachedStation = row.isRadio ? get_radio_station_entry(stationNameCache, row.handle.Path).name : "";
         const displayTitle = row.isRadio ? (cachedStation || row.left) : row.left;
         const thumb = row.isRadio ? getRadioThumb(displayTitle) : fetchTrackArt(row.handle);
         if (thumb) {
@@ -1694,6 +1709,35 @@ function on_mouse_rbtn_up(x, y) {
     menu.AppendMenuItem((!locked && rows.length > 1) ? 0 : 1, 5, L("pl_ctx_sort"));
     const isPodPl = is_podcast_playlist(plman.GetPlaylistName(p));
     const hoveredRowObj = (r >= 0 && r < rows.length) ? rows.at(r) : null;
+    const isHoveredRadio = Boolean(hoveredRowObj && hoveredRowObj.isRadio);
+    let rowSearchQuery = "";
+    let rowSearchQuerySep = "";
+    if (hoveredRowObj) {
+        if (isHoveredRadio) {
+            const stEntry = get_radio_station_entry(stationNameCache, hoveredRowObj.handle.Path);
+            rowSearchQuery = String(stEntry.name || hoveredRowObj.left || "").trim();
+            rowSearchQuerySep = rowSearchQuery;
+        } else {
+            rowSearchQuery = String(tfSearchLocal.EvalWithMetadb(hoveredRowObj.handle) || "").trim();
+            rowSearchQuerySep = String(tfSearchLocalSep.EvalWithMetadb(hoveredRowObj.handle) || "").trim();
+        }
+    }
+    if (rowSearchQuery !== "") {
+        menu.AppendMenuSeparator();
+        const searchSub = window.CreatePopupMenu();
+        if (!isHoveredRadio) {
+            searchSub.AppendMenuItem(0, 21, "Discogs");
+            searchSub.AppendMenuItem(0, 22, "MusicBrainz");
+            searchSub.AppendMenuItem(0, 23, "YouTube");
+            searchSub.AppendMenuItem(0, 24, "Yandex Music");
+        }
+        searchSub.AppendMenuItem(0, 25, "Google");
+        searchSub.AppendTo(menu, 0x0010, L("np_search_track"));
+    }
+    if (hoveredRowObj && hoveredRowObj.isRadio) {
+        menu.AppendMenuSeparator();
+        menu.AppendMenuItem(0, 9, L("pl_ctx_rename_station"));
+    }
     const canShowChapters = Boolean(isPodPl && hoveredRowObj && !hoveredRowObj.isRadio && hoveredRowObj.handle.Path.toLowerCase().endsWith(".mp3"));
     if (isPodPl && (sel.Count > 0 || canShowChapters)) {
         menu.AppendMenuSeparator();
@@ -1727,6 +1771,14 @@ function on_mouse_rbtn_up(x, y) {
     } else if (id === 5 && !locked) {
         plman.UndoBackup(p);
         plman.SortByFormat(p, SORT_PATTERN, false);
+    } else if (id >= 21 && id <= 25 && rowSearchQuery !== "") {
+        if (id === 25) {
+            open_track_search_url(5, rowSearchQuerySep, isHoveredRadio ? "radio" : "");
+        } else {
+            open_track_search_url(id - 20, rowSearchQuery);
+        }
+    } else if (id === 9 && r >= 0) {
+        rename_radio_station_row(r);
     } else if (id === 7) {
         reset_podcast_progress_for_selection(p);
     } else if (id === 8 && r >= 0 && r < rows.length) {
@@ -1884,9 +1936,16 @@ function on_drag_drop(action, x, y) {
     action.ToSelect = true;
     window.Repaint();
 }
+
+function on_char(code) {
+    if (handle_modal_char(code))
+        return true;
+}
+
 function on_key_down(vk) {
     if (handle_modal_key_down(vk))
         return true;
+
     if (vk === VK_SPACE) {
         return handle_common_keydown(vk);
     }
@@ -1900,6 +1959,10 @@ function on_key_down(vk) {
             rng.push(i);
         plman.SetPlaylistSelection(p, rng, true);
         window.Repaint();
+        return true;
+    }
+    if (vk === VK_F2 && focus >= 0 && focus < rows.length && rows.at(focus).isRadio) {
+        rename_radio_station_row(focus);
         return true;
     }
     if (vk === VK_DELETE) {

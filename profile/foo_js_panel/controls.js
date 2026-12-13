@@ -854,13 +854,17 @@ function on_notify_data(name, info) {
     }
 }
 
-function on_key_down(vk) {
-    if (isModalOpenInPlaylist && (vk === VK_UP || vk === VK_DOWN || vk === VK_RETURN || vk === VK_ESCAPE || vk === VK_SPACE)) {
-        window.NotifyOthers("modal_key_down", String(vk));
+function on_char(code) {
+    if (forward_modal_char(code, isModalOpenInPlaylist))
         return true;
-    }
+}
+
+function on_key_down(vk) {
+    if (forward_modal_keydown(vk, isModalOpenInPlaylist))
+        return true;
     return handle_common_keydown(vk);
 }
+
 
 function on_script_unload() {
     if (hoverAnimTimer) {

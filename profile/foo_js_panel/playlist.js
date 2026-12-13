@@ -2111,6 +2111,14 @@ function focus_playing_or_last_track(smooth) {
     } else {
         plman.ClearPlaylistSelection(p);
         anchor = -1;
+        if (smooth) {
+            if (scrollTimer) {
+                window.ClearInterval(scrollTimer);
+                scrollTimer = null;
+            }
+            scrollY = 0;
+            targetScrollY = 0;
+        }
         window.Repaint();
     }
 }

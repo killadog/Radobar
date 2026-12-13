@@ -1012,18 +1012,19 @@ function request_delete_playlist(idx) {
     }));
 }
 
-function on_paint(gr) {
-    const defaultName = get_unique_playlist_name(L("pm_new_default"), -1);
+function rename_playlist(idx) {
+    if (idx < 0 || idx >= plman.PlaylistCount || is_playlist_locked(idx))
+        return;
+    const oldName = plman.GetPlaylistName(idx);
     isModalOpenInPlaylist = true;
     window.NotifyOthers("open_input_dialog", JSON.stringify({
-        id: "pm_create_playlist",
-        title: L("pm_new_title"),
-        prompt: L("pm_new_prompt"),
-        value: defaultName,
-        meta: null
+        id: "pm_rename_playlist",
+        title: L("pm_rename_title"),
+        prompt: L("pm_rename_prompt"),
+        value: oldName,
+        meta: idx
     }));
 }
-
 
 function on_paint(gr) {
     const rowH = get_pm_row_h();

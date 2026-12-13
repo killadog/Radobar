@@ -1,0 +1,36 @@
+{
+  "https://icecast.anon.fm/radio": "Anon.FM",
+  "http://myradio24.org/5129_320": "bestdeepfm.ru",
+  "https://srv02.gpmradio.ru:8443/stream/air/aac/64/99": "Energy-MSK",
+  "http://dancehits80.denvs.ru:8080/index.m3u8": {
+    "name": "Dance Hits 80's",
+    "manual": true
+  },
+  "http://95.47.244.172:8000/live": "Liquid DnB Station",
+  "https://stream.mixadance.fm/mixadance": "Mixadance Fm",
+  "https://stream.mixadance.fm/relax#.m4a": "Mixadance Relax",
+  "http://icecast.vgtrk.cdnvideo.ru:8000/moscowfm128": "MOCKBA FM 92.0",
+  "https://montecarlo.hostingradio.ru/montecarlo96.aacp": "montecarlo96",
+  "http://nashe1.hostingradio.ru/nashe-128.mp3": {
+    "name": "Наше радио 101.8 FM",
+    "manual": true
+  },
+  "https://srv01.gpmradio.ru/stream/pro/aac/64/113": {
+    "name": "Радио 101",
+    "manual": true
+  },
+  "https://listen4.myradio24.com/dance80": "Евроданс",
+  "https://icecast-vgtrk.cdnvideo.ru/rrzonam_mp3_192kbps": "Radio Rossii Moskva",
+  "http://mds-station.com:8000/mds": "MDS Station",
+  "http://umnoe.amgradio.ru/Umnoe": "Umnoe",
+  "https://icecast-vgtrk.cdnvideo.ru/kulturafm_mp3_192kbps": {
+    "name": "Радио Культура",
+    "manual": true
+  },
+  "https://icecast-vgtrk.cdnvideo.ru/mayakfm_mp3_128kbps": "Radio Mayak FM",
+  "https://myradio24.org/55699": "Radio Fantastiki-128kb/s",
+  "https://hls-01-montecarlo.hostingradio.ru/montecarlo/playlist.m3u8": "playlist",
+  "http://finland.discovertrance.com:8113//": "Discover Trance Radio",
+  "https://sohoradiomusic.doughunt.co.uk:8010/320mp3": "Soho Radio London - Music",
+  "https://ice2.somafm.com/groovesalad-64-aac": "Groove Salad [SomaFM]"
+}

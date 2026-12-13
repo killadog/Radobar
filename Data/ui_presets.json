@@ -78,5 +78,56 @@
       "lang": "en",
       "visMode": "spectrum"
     }
+  },
+  {
+    "name": "Dark Gray / White / Blue",
+    "theme": {
+      "bg": 4280362023,
+      "accent": 4283445488,
+      "sliderFill": 4283445488,
+      "sliderBg": 4283388501,
+      "text": 4294243831,
+      "selText": 4294967295,
+      "effect": "star_dust.js",
+      "effectSeed": 681366,
+      "fontFamily": "Segoe UI",
+      "fontSize": 13,
+      "lang": "en",
+      "visMode": "spectrum"
+    }
+  },
+  {
+    "name": "Purple / White / Purple",
+    "theme": {
+      "bg": 4280096556,
+      "accent": 4290459371,
+      "sliderFill": 4290459371,
+      "sliderBg": 4283189337,
+      "text": 4294243831,
+      "selText": 4294967295,
+      "effect": "ambient_orbs.js",
+      "effectSeed": 703017,
+      "fontFamily": "Segoe UI",
+      "fontSize": 13,
+      "lang": "en",
+      "visMode": "spectrum"
+    }
+  },
+  {
+    "name": "Light Gray / Black / Orange",
+    "theme": {
+      "bg": 4292536539,
+      "accent": 4292635670,
+      "sliderFill": 4292635670,
+      "sliderBg": 4289641136,
+      "text": 4279506200,
+      "selText": 4294967295,
+      "effect": "none",
+      "effectSeed": 71584,
+      "fontFamily": "Segoe UI",
+      "fontSize": 13,
+      "lang": "en",
+      "visMode": "spectrum"
+    }
   }
 ]

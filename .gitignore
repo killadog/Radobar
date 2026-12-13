@@ -28,6 +28,7 @@
 !/Data/i18n.js
 !/Data/read_chapters.vbs
 !/Data/ui_presets.json
+!/Data/radio_names.json
 
 # 5. Открываем папку Data/Radio_Covers, но оставляем в ней только .gitkeep
 !/Data/Radio_Covers/
@@ -53,3 +54,9 @@
 !/profile/foo_js_panel/playlist.js
 !/profile/foo_js_panel/playlist_manager.js
 !/profile/foo_js_panel/visualizer.js
+
+# 9. Открываем папку playlists-v2.0 внутри profile, блокируем лишнее и разрешаем 2 файла
+!/profile/playlists-v2.0/
+/profile/playlists-v2.0/*
+!/profile/playlists-v2.0/index.txt
+!/profile/playlists-v2.0/playlist-E80120C6-484C-42C2-9D0C-528381377626.fplite

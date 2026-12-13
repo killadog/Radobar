@@ -404,12 +404,17 @@ try {
                     Copy-Item -Path $_.FullName -Destination $dstJsDir -Force
                 }
             }
-            foreach ($cfgFile in @('config.sqlite', 'metadb.sqlite', 'theme.fth')) {
+            foreach ($cfgFile in @('config.sqlite', 'theme.fth')) {
                 $srcCfg = Join-Path $srcProfile $cfgFile
                 $dstCfg = Join-Path $profileDir $cfgFile
                 if ((Test-Path $srcCfg) -and (-not (Test-Path $dstCfg))) {
                     Copy-Item -Path $srcCfg -Destination $dstCfg -Force
                 }
+            }
+            $srcPlaylists = Join-Path $srcProfile 'playlists-v2.0'
+            $dstPlaylists = Join-Path $profileDir 'playlists-v2.0'
+            if ((Test-Path $srcPlaylists) -and (-not (Test-Path $dstPlaylists))) {
+                Copy-Item -Path $srcPlaylists -Destination $dstPlaylists -Recurse -Force
             }
             Get-ChildItem -Path $radobarSrcDir -Filter '*.bat' -File | ForEach-Object {
                 Copy-Item -Path $_.FullName -Destination $targetDir -Force

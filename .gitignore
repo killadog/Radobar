@@ -1,7 +1,7 @@
 # 1. Игнорируем абсолютно всё в корне по умолчанию
 /*
 
-# 2. Разрешаем корневые папки и файлы
+# 2. Разрешаем нужные корневые папки и файлы
 !/img/
 !/img/**
 !/.gitattributes
@@ -11,11 +11,11 @@
 !/radobar_backup.bat
 !/radobar_install_update.bat
 
-# 3. Разрешаем папку Data, но блокируем всё её содержимое
+# 3. Открываем папку Data, но блокируем всё её содержимое
 !/Data/
 /Data/*
 
-# 4. Разрешаем нужные папки и файлы внутри Data
+# 4. Разрешаем нужные подпапки и файлы внутри Data
 !/Data/Effects/
 !/Data/Effects/**
 !/Data/img/
@@ -23,25 +23,30 @@
 !/Data/Langs/
 !/Data/Langs/**
 !/Data/common.js
+!/Data/pl_modals.js
 !/Data/effects_engine.js
 !/Data/i18n.js
 !/Data/read_chapters.vbs
-# !/Data/ui_presets.json
+!/Data/ui_presets.json
+!/Data/radio_names.json
 
-# 5. Внутри Data/Radio_Covers следим ТОЛЬКО за .gitkeep
+# 5. Открываем папку Data/Radio_Covers, но оставляем в ней только .gitkeep
 !/Data/Radio_Covers/
 /Data/Radio_Covers/*
-!/Data/Radio_Covers/.gitkeep
+# !/Data/Radio_Covers/.gitkeep
+!/Data/Radio_Covers/Liquid\ DnB\ Station.png
+!/Data/Radio_Covers/Mixadance\ Fm.jpg
+!/Data/Radio_Covers/Mixadance\ Relax.jpg
 
-# 6. Разрешаем папку profile, но блокируем всё её содержимое
+# 6. Открываем папку profile, но блокируем всё её содержимое
 !/profile/
 /profile/*
 
 # 7. Разрешаем только два нужных файла в корне profile
-# !/profile/config.sqlite
-# !/profile/theme.fth
+!/profile/config.sqlite
+!/profile/theme.fth
 
-# 8. Разрешаем папку foo_js_panel внутри profile, блокируем лишнее и открываем 5 файлов
+# 8. Открываем папку foo_js_panel внутри profile, блокируем лишнее и разрешаем 5 скриптов
 !/profile/foo_js_panel/
 /profile/foo_js_panel/*
 !/profile/foo_js_panel/controls.js
@@ -50,5 +55,8 @@
 !/profile/foo_js_panel/playlist_manager.js
 !/profile/foo_js_panel/visualizer.js
 
-#profile/config.sqlite
-profile/theme.fth
+# 9. Открываем папку playlists-v2.0 внутри profile, блокируем лишнее и разрешаем 2 файла
+!/profile/playlists-v2.0/
+/profile/playlists-v2.0/*
+!/profile/playlists-v2.0/index.txt
+!/profile/playlists-v2.0/playlist-E80120C6-484C-42C2-9D0C-528381377626.fplite

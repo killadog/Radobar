@@ -31,11 +31,13 @@
 * **Single-Component Architecture:** All logic and UI run purely on `foo_js_panel` without legacy 32-bit plugins or external utilities.
 * **Seamless Background & Effects:** A unified coordinate grid synchronizes static and animated background effects (`Data\Effects\*.js`) across all 5 panels with zero seams or borders.
 * **Live Audio Visualizer:** Real-time FFT spectrum analyzer and dB peak meter working on both local tracks and internet radio streams.
-* **Themes, Fonts & Cover Glow:** Built-in color scheme presets, a custom color picker, dynamic ambient glow around the album art matching its colors, and on-the-fly font switching.
-* **Per-Playlist Playback Memory:** Automatically remembers the last played track and playback timestamp for every playlist so you can resume right where you left off.
+* **Themes, Magic Roulette & Cover Glow:** Built-in color scheme presets, a **Magic** random theme & effect generator, a custom color picker, dynamic ambient glow around the album art matching its colors, and on-the-fly font switching.
+* **3-Mode Shuffle & Mega Shuffle:** Switch between Off, standard playlist Shuffle, and **Mega Shuffle** (randomly plays tracks across all music playlists while automatically excluding podcasts and internet radio).
+* **Per-Playlist Playback Memory:** Automatically remembers the last played track and playback timestamp for every playlist so you can resume right where you left off (pressing **Stop** resets the saved timestamp).
 * **Smart Podcast Mode:** Remembers playback position per episode, displays individual progress bars and a "Played" badge in the list, auto-stops after the current episode finishes, and parses **ID3v2 CHAP** chapters with interactive seeking.
-* **Internet Radio Support:** Tracks session and total listening time/traffic, caches station names (`Data\radio_names.json`), and loads custom station covers from `Data\Radio_Covers\`.
-* **Playlist Protection & Management:** Lock playlists against accidental changes (lock icon) and delete tracks directly from disk to the Recycle Bin via the context menu.
+* **Internet Radio & Online Track Search:** Tracks session and total listening time/traffic, lets you manually rename radio stations (`F2` or Right-click -> *Rename station...*, stored in `Data\radio_names.json`), loads custom station covers from `Data\Radio_Covers\`, and searches information about playing or selected tracks on **Discogs**, **MusicBrainz**, **YouTube**, **Yandex Music**, and **Google**.
+* **Playlist Protection & Management:** Lock playlists against accidental changes (lock icon), rename playlists (`F2`), and delete tracks directly from disk to the Recycle Bin via the context menu.
+* **Visual Hierarchy & Missing File Alerts:** Dimmed display of secondary tags (album and year) for easier scanning of artists and track titles, plus automatic highlighting (`×`) of missing local files with instant updates when window focus returns.
 * **Folder Auto-Sync & Portability:** Link playlists to local folders (`Data\Music\...`) with recursive subfolder scanning and automatic path repair when moving Radobar to another drive or PC.
 * **Multilingual Interface:** Instant switching between **English** and **Russian** (`Data\Langs\`), with easy support for adding custom language dictionaries.
 * **One-Click Backup:** Back up your entire configuration, databases, and playlists in one click (`radobar_backup.bat`).
@@ -62,7 +64,7 @@
 
 ### <a id="en-music"></a>📂 Why the `Data\Music` folder?
 The **`Data\Music`** folder (or a directory junction to your main music library) serves as a single entry point for full Radobar portability:
-* **Drive-Letter Independence:** If you move the player folder to a USB drive, another partition, or another PC (where your music folder has a different drive letter or path), the scripts automatically repair paths for all tracks in playlists linked to `Data\Music`.
+* **Drive-Letter Independence:** If you move the player folder to a USB drive, another partition, or another PC (where your music folder has a different drive letter or path), the scripts automatically repair paths specifically for tracks stored inside `Data\Music` (or linked via a directory junction).
 * **Convenience Without Duplicating Files:** You don't need to copy gigabytes of music into the player folder — simply create a directory junction via the installer (or manually using `mklink /J`), and the player will treat your library as a local folder while the backup script (`radobar_backup.bat`) automatically skips it when creating backups.
 
 ---
@@ -74,13 +76,15 @@ To display clean station logos both in the playlist and in the top panel:
 1. When a stream starts for the first time, the script captures the initial station name from the **`Track Title`** tag (before it changes to the currently playing song) and caches it.
 2. Place an image file (`.png`, `.jpg`, `.webp`, etc.) into **`Data\Radio_Covers\`** and name it **exactly as shown in `Track Title`** (for example, `Mixadance Fm.png`, replacing Windows-forbidden characters `\ / : * ? " < > |` with `_`).
 3. Radobar will automatically load that image for the station.
+4. When migrating to a clean installation or another PC, transfer `Data\Radio_Covers\` together with `Data\radio_names.json` (or use `radobar_backup.bat`, which preserves both) so station names and covers load immediately before pressing Play.
 
 ---
 
 ### <a id="en-hotkeys"></a>🛠 Hotkeys & Controls
 * **`Space`** — Play / Pause.
 * **`Enter`** — Jump to the currently playing track (or play the selected track).
-* **`F2` / `Delete`** — Rename / remove playlist (in Playlist Manager) or remove tracks (in Playlist).
+* **`F2` / `Delete`** — Rename / delete playlist with confirmation (in Playlist Manager), or rename radio station / remove tracks (in Playlist).
+* **Shuffle Button (3 states)** — Cycle between **Off** -> **Playlist Shuffle** -> **Mega Shuffle** (all music playlists, skipping podcasts and radio).
 * **Mouse Wheel over Seekbar** — Seek ±10 sec (`Shift` + Wheel — ±60 sec).
 * **Left-click on Visualizer** — Pause/resume animation; **Right-click** — Switch mode (*Spectrum*, *Peak Meter*, *Both*).
 * **Hover over Track Counter (in Playlist Manager)** — Display total duration of the entire playlist.
@@ -112,6 +116,8 @@ To display clean station logos both in the playlist and in the top panel:
 │   ├── common.js                # Shared constants, themes, presets & coordinate grid
 │   ├── effects_engine.js        # Modular background rendering engine
 │   ├── i18n.js                  # Localization engine
+│   ├── pl_modals.js             # Custom theme-adaptive modals (presets, Magic roulette,
+|   |                              chapters, fonts, effects, input/confirm dialogs)
 │   ├── read_chapters.vbs        # Fast ID3v2 CHAP podcast chapter parser
 │   ├── ui_presets.json          # Default theme presets template
 │   ├── Effects\                 # Static & animated background effects (*.js)
@@ -121,6 +127,7 @@ To display clean station logos both in the playlist and in the top panel:
 └── profile\
     ├── config.sqlite            # Base foobar2000 configuration
     ├── theme.fth                # Default UI panel layout
+    ├── playlists-v2.0\          # Starter playlists (included on clean install)
     └── foo_js_panel\            # Panel scripts (controls, now_playing, playlist,
                                    playlist_manager, visualizer)
 ```
@@ -164,11 +171,13 @@ To display clean station logos both in the playlist and in the top panel:
 * **Архитектура на одном компоненте:** Вся логика и интерфейс работают на `foo_js_panel` без устаревших 32-битных плагинов и внешних утилит.
 * **Бесшовный фон и эффекты:** Единая координатная сетка синхронизирует статичные и анимированные фоновые эффекты (`Data\Effects\*.js`) между всеми 5 панелями без стыков и рамок.
 * **Живой аудиовизуализатор:** Частотный FFT-анализатор спектра и пик-метр в дБ в реальном времени, работающий как на локальных треках, так и на потоковом интернет-радио.
-* **Темы, шрифты и подсветка обложек:** Встроенные пресеты цветовых схем, палитра настроек, динамическое свечение вокруг обложки в тон арта и смена шрифтов на лету.
-* **Память позиции в каждом плейлисте:** Для каждого плейлиста автоматически запоминается последний проигранный трек и позиция воспроизведения в нём, чтобы при возврате к плейлисту можно было продолжить с того же места.
+* **Темы, Magic-рулетка:** Встроенные пресеты цветовых схем, кнопка **Magic** для случайной генерации гармоничных цветов и эффектов, палитра настроек, динамическое свечение вокруг обложки в тон арта и смена шрифтов на лету.
+* **Трёхрежимный Shuffle:** Переключение между режимами «Выкл», обычным случайным порядком в текущем плейлисте и **Мегашаффлом** (случайный выбор треков по всем музыкальным плейлистам с автоматическим исключением подкастов и радио).
+* **Память позиции в каждом плейлисте:** Для каждого плейлиста автоматически запоминается последний проигранный трек и позиция воспроизведения в нём (кнопка **Stop** сбрасывает сохранённую позицию текущего трека).
 * **Умный режим подкастов:** Запоминание позиции воспроизведения каждого выпуска, индивидуальные прогресс-бары и отметка «Прослушано» в списке, автостоп после окончания выпуска, а также чтение глав **ID3v2 CHAP** с навигацией.
-* **Поддержка интернет-радио:** Подсчёт трафика и времени прослушивания за сеанс и за всё время, кэширование названий станций (`Data\radio_names.json`) и подхват пользовательских обложек из `Data\Radio_Covers\`.
-* **Защита и управление плейлистами:** Блокировка плейлистов от случайных изменений (иконка замка), удаление треков с диска в Корзину из контекстного меню.
+* **Интернет-радио и поиск треков в сети:** Подсчёт трафика и времени прослушивания, ручное переименование радиостанций (`F2` или ПКМ -> *Переименовать станцию...* с сохранением в `Data\radio_names.json`), подхват логотипов из `Data\Radio_Covers\` и быстрый поиск информации об играющих или выбранных треках на **Discogs**, **MusicBrainz**, **YouTube**, **Yandex Music** и **Google**.
+* **Защита и управление плейлистами:** Блокировка плейлистов от случайных изменений (иконка замка), переименование плейлистов (`F2`), удаление треков с диска в Корзину из контекстного меню.
+* **Визуальная иерархия и индикация пропавших файлов:** Приглушённое отображение второстепенных тегов (альбом и год) для быстрой читаемости исполнителя и названия трека, а также автоматическая пометка недоступных локальных файлов (`×`) с мгновенным обновлением при возврате фокуса в окно плеера.
 * **Автосинхронизация с папками и портативность:** Привязка плейлистов к папкам (`Data\Music\...`) с рекурсивным сканированием подпапок и автоматическим восстановлением путей при переносе Radobar на другой диск или ПК.
 * **Мультиязычный интерфейс:** Мгновенное переключение между **русским** и **английским** языками (`Data\Langs\`) с возможностью легко добавить свой словарь.
 * **Резервное копирование сборки:** в один клик (`radobar_backup.bat`).
@@ -195,7 +204,7 @@ To display clean station logos both in the playlist and in the top panel:
 
 ### <a id="ru-music"></a>📂 Зачем нужна папка `Data\Music`?
 Папка **`Data\Music`** (или символьная ссылка на вашу основную медиатеку) служит единой точкой входа для полной портативности Radobar:
-* **Независимость от буквы диска:** Если вы перенесёте папку с плеером на флешку, другой диск или другой компьютер (где у вашей папки с музыкой поменялась буква диска или путь), скрипты автоматически восстановят пути ко всем трекам в плейлистах, привязанным к `Data\Music`.
+* **Независимость от буквы диска:** Если вы перенесёте папку с плеером на флешку, другой диск или другой компьютер (где у вашей папки с музыкой поменялась буква диска или путь), скрипты автоматически восстановят пути именно для треков, находящихся внутри папки `Data\Music` (или подключённой через junction папки с музыкой).
 * **Удобство без дублирования файлов:** Вам не нужно копировать гигабайты музыки внутрь папки с плеером — достаточно создать символьную ссылку (`junction`) через установщик (или вручную командой `mklink /J`), и плеер будет работать с вашей библиотекой как со своей локальной папкой, а скрипт бэкапа (`radobar_backup.bat`) автоматически пропустит её при создании резервных копий.
 
 ---
@@ -207,13 +216,17 @@ To display clean station logos both in the playlist and in the top panel:
 1. При первом запуске потока скрипт фиксирует исходное название станции из тега **`Track Title`** (до того, как оно сменится названием текущей песни) и кэширует его.
 2. Положите файл изображения (`.png`, `.jpg`, `.webp` и др.) в папку **`Data\Radio_Covers\`** и назовите его **точно так же, как указано в `Track Title`** (например, `Mixadance Fm.png`, заменив запрещённые в Windows символы `\ / : * ? " < > |` на `_`).
 3. Radobar автоматически подхватит эту картинку для станции.
+4. При переносе на чистую установку или другой ПК переносите `Data\Radio_Covers\` вместе с `Data\radio_names.json` (или используйте `radobar_backup.bat`, который сохраняет оба) — тогда названия и логотипы станций отобразятся сразу, ещё до нажатия Play.
+
+
 
 ---
 
 ### <a id="ru-hotkeys"></a>🛠 Горячие клавиши и управление
 * **`Space`** — воспроизведение / пауза.
 * **`Enter`** — перейти к играющему треку (или запустить выделенный).
-* **`F2` / `Delete`** — переименование / удаление плейлиста (в менеджере) или удаление треков (в списке).
+* **`F2` / `Delete`** — переименование / удаление плейлиста с подтверждением (в менеджере), либо переименование радиостанции / удаление треков (в списке).
+* **Кнопка Shuffle (3 режима)** — переключение **Выкл** -> **Shuffle по плейлисту** -> **Мегашаффл** (по всем музыкальным плейлистам без радио и подкастов).
 * **Колесо прокрутки мыши над полосой прогресса** — перемотка на ±10 сек (`Shift` + колесо — ±60 сек).
 * **Клик по визуализатору** — пауза/возобновление анимации; **ПКМ** — выбор режима (*Спектр*, *Пик-метр*, *Оба*).
 * **Наведение на счётчик треков (в менеджере плейлистов)** — показать общую длительность всего плейлиста.
@@ -245,6 +258,8 @@ To display clean station logos both in the playlist and in the top panel:
 │   ├── common.js                # Общие константы, темы, пресеты и координатная сетка
 │   ├── effects_engine.js        # Модульный движок фоновых эффектов
 │   ├── i18n.js                  # Движок локализации
+│   ├── pl_modals.js             # Адаптивные модальные окна (пресеты, Magic-рулетка, главы,
+|   |                              шрифты, эффекты, диалоги ввода/подтверждения)
 │   ├── read_chapters.vbs        # Быстрый парсер глав подкастов ID3v2 CHAP
 │   ├── ui_presets.json          # Базовый шаблон пресетов оформления
 │   ├── Effects\                 # Статичные и анимированные фоновые эффекты (*.js)
@@ -254,6 +269,7 @@ To display clean station logos both in the playlist and in the top panel:
 └── profile\
     ├── config.sqlite            # Базовая конфигурация foobar2000
     ├── theme.fth                # Разметка панелей Default UI
+    ├── playlists-v2.0\          # Стартовые плейлисты (копируются при чистой установке)
     └── foo_js_panel\            # Скрипты 5 панелей (controls, now_playing, playlist,
                                    playlist_manager, visualizer)
 ```

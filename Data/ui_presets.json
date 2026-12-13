@@ -9,7 +9,7 @@
       "sliderBg": 4281809472,
       "text": 4294309365,
       "selText": 4278190080,
-      "effect": "carbon_mesh.js",
+      "effect": "soft_matrix.js",
       "fontFamily": "Segoe UI",
       "fontSize": 13
     }
@@ -24,7 +24,7 @@
       "sliderBg": 4280824898,
       "text": 4293457144,
       "selText": 4278190080,
-      "effect": "star_dust.js",
+      "effect": "live_fireflies.js",
       "fontFamily": "Segoe UI",
       "fontSize": 13
     }
@@ -39,7 +39,7 @@
       "sliderBg": 4281219123,
       "text": 4293981682,
       "selText": 4278190080,
-      "effect": "digital_rain.js",
+      "effect": "carbon_mesh.js",
       "fontFamily": "Segoe UI",
       "fontSize": 13
     }
@@ -54,7 +54,7 @@
       "sliderBg": 4282198320,
       "text": 4294503920,
       "selText": 4278190080,
-      "effect": "soft_matrix.js",
+      "effect": "water_horizon.js",
       "fontFamily": "Segoe UI",
       "fontSize": 13
     }

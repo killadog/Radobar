@@ -15,6 +15,7 @@
     "modal_presets_title": "Пресеты цветовых схем",
     "modal_presets_save": "+ Сохранить как новый",
     "modal_presets_overwrite": "Перезаписать",
+    "modal_presets_magic": "Magic",
     "modal_rename_preset_prompt": "Новое название пресета:",
     "modal_rename_preset_title": "Переименовать",
     "modal_chapters_title": "Главы выпуска ({0})",
@@ -36,6 +37,9 @@
     "pl_ctx_crop": "Оставить только выделенное",
     "pl_ctx_clear": "Очистить список",
     "pl_ctx_sort": "Сортировать",
+    "pl_ctx_rename_station": "Переименовать станцию...",
+    "pl_rename_station_prompt": "Введите название радиостанции:",
+    "pl_rename_station_title": "Переименование радиостанции",
     "pl_ctx_chapters": "Главы выпуска...",
     "pl_ctx_reset_pod": "Сбросить прогресс прослушивания",
     "del_confirm_one": "Отправить файл в Корзину Windows и удалить из плейлиста?\n\n{0}",
@@ -49,6 +53,8 @@
     "pm_empty": "Нет плейлистов (двойной клик для создания)",
     "pm_new_prompt": "Название нового плейлиста:",
     "pm_new_title": "Новый плейлист",
+    "pm_del_confirm_title": "Удаление плейлиста",
+    "pm_del_confirm_msg": "Удалить плейлист «{0}» (треков: {1})?",
     "pm_new_default": "Новый плейлист",
     "pm_rename_prompt": "Введите новое название плейлиста:",
     "pm_rename_title": "Переименовать плейлист",
@@ -70,6 +76,7 @@
     "np_chapters_diag": "Диагностика: {0}",
     "np_chapters_none": "Главы не найдены ({0})",
     "np_no_data": "нет данных",
+    "np_search_track": "Найти трек в сети",
     "np_refresh_art": "Обновить обложку и главы",
     "np_reset_session_traffic": "Сбросить трафик сеанса ({0})",
     "np_reset_total_traffic": "Сбросить общий трафик радио ({0})",
@@ -117,5 +124,7 @@
     "preset_vintage_bordeaux": "Винтажный бордо",
     "pm_sync_not_found": "Папка не найдена:\n{0}",
     "pm_sync_title": "Синхронизация плейлиста",
-    "vis_err_ver": "Требуется JS Panel 1.13+"
+    "vis_err_ver": "Требуется JS Panel 1.17+",
+    "btn_yes": "Да",
+    "btn_cancel": "Отмена"
 }

@@ -33,14 +33,14 @@ const PM_SETTINGS = {
     sbFadeSpeed: 0.14
 };
 
-
 let uiTheme = load_theme();
 if (typeof set_active_language === "function") {
-    set_active_language(uiTheme.lang || "ru");
+    set_active_language(uiTheme.lang || "en");
 }
+let isModalOpenInPlaylist = false;
 
 let font = gdi.Font(uiTheme.fontFamily || PM_SETTINGS.fontFamily, uiTheme.fontSize || PM_SETTINGS.fontSize, 0);
-let bold = gdi.Font(uiTheme.fontFamily || PM_SETTINGS.fontFamily, uiTheme.fontSize || PM_SETTINGS.fontSize, 1);
+let bold = gdi.Font(uiTheme.fontFamily || PM_SETTINGS.fontFamily, uiTheme.fontSize || PM_SETTINGS.fontSize, 0);
 let countFont = gdi.Font(uiTheme.fontFamily || PM_SETTINGS.fontFamily, Math.max(9, (uiTheme.fontSize || PM_SETTINGS.fontSize) - 1), 0);
 
 function get_pm_row_h() {
@@ -51,23 +51,8 @@ function get_pm_row_h() {
 function rebuild_pm_fonts() {
     const fam = uiTheme.fontFamily || PM_SETTINGS.fontFamily;
     const sz = uiTheme.fontSize || PM_SETTINGS.fontSize;
-    if (font) {
-        try {
-            font.Dispose();
-        } catch (e) { }
-    }
-    if (bold) {
-        try {
-            bold.Dispose();
-        } catch (e) { }
-    }
-    if (countFont) {
-        try {
-            countFont.Dispose();
-        } catch (e) { }
-    }
     font = gdi.Font(fam, sz, 0);
-    bold = gdi.Font(fam, sz, 1);
+    bold = gdi.Font(fam, sz, 0);
     countFont = gdi.Font(fam, Math.max(9, sz - 1), 0);
 }
 
@@ -79,6 +64,122 @@ let dragFrom = -1;
 let dropTo = -1;
 let downAt = null;
 let dragHoverRow = -1;
+
+let pmMarqueeRow = -1;
+let pmMarqueeOffset = 0;
+let pmMarqueeMaxOffset = 0;
+let pmMarqueeDir = 1;
+let pmMarqueePauseUntil = 0;
+let pmMarqueeLastTick = 0;
+let pmMarqueeTimer = null;
+let pmMarqueeBmp = null;
+let pmMarqueeBmpKey = "";
+
+function clear_pm_marquee_bmp() {
+    if (pmMarqueeBmp && typeof pmMarqueeBmp.Dispose === "function") {
+        try {
+            pmMarqueeBmp.Dispose();
+        } catch (e) { }
+    }
+    pmMarqueeBmp = null;
+    pmMarqueeBmpKey = "";
+}
+
+function get_pm_marquee_bmp(text, fontObj, textCol, fullW, rowH) {
+    const key = text + "|" + (textCol >>> 0) + "|" + fullW + "|" + rowH + "|" + (uiTheme.fontFamily || "") + "|" + (uiTheme.fontSize || 13);
+    if (pmMarqueeBmp && pmMarqueeBmpKey === key) {
+        return pmMarqueeBmp;
+    }
+    clear_pm_marquee_bmp();
+    const bmpW = Math.max(1, fullW + 12);
+    const bmpH = Math.max(1, rowH);
+    const bmp = gdi.CreateImage(bmpW, bmpH);
+    const cg = bmp.GetGraphics();
+    cg.GdiDrawText(text, fontObj, textCol, 0, 0, bmpW, bmpH, DT_VCENTER | DT_SINGLELINE);
+    bmp.ReleaseGraphics(cg);
+    pmMarqueeBmp = bmp;
+    pmMarqueeBmpKey = key;
+    return pmMarqueeBmp;
+}
+
+function stop_pm_marquee() {
+    if (pmMarqueeTimer) {
+        window.ClearInterval(pmMarqueeTimer);
+        pmMarqueeTimer = null;
+    }
+    clear_pm_marquee_bmp();
+    pmMarqueeRow = -1;
+    pmMarqueeOffset = 0;
+    pmMarqueeMaxOffset = 0;
+    pmMarqueeDir = 1;
+    pmMarqueePauseUntil = 0;
+}
+
+function repaint_pm_row(rowIdx) {
+    if (rowIdx < top)
+        return;
+    const rowH = get_pm_row_h();
+    const ry = (rowIdx - top) * rowH;
+    if (ry >= window.Height)
+        return;
+    if (typeof window.RepaintRect === "function") {
+        window.RepaintRect(0, ry, window.Width, rowH);
+    } else {
+        window.Repaint();
+    }
+}
+
+function update_pm_marquee_target(rowIdx) {
+    if (rowIdx === pmMarqueeRow)
+        return;
+    const prevRow = pmMarqueeRow;
+    stop_pm_marquee();
+    if (prevRow >= 0) {
+        repaint_pm_row(prevRow);
+    }
+    if (rowIdx < 0 || rowIdx >= items.length)
+        return;
+    pmMarqueeRow = rowIdx;
+    pmMarqueeOffset = 0;
+    pmMarqueeDir = 1;
+    pmMarqueeLastTick = Date.now();
+    pmMarqueePauseUntil = pmMarqueeLastTick + 550;
+    pmMarqueeTimer = window.SetInterval(() => {
+        const now = Date.now();
+        const dtSec = Math.max(0.005, Math.min(0.1, (now - pmMarqueeLastTick) / 1000));
+        pmMarqueeLastTick = now;
+        if (pmMarqueeRow < 0 || pmMarqueeRow !== hoverRow || dragFrom >= 0 || pmSbDrag) {
+            const oldRow = pmMarqueeRow;
+            stop_pm_marquee();
+            if (oldRow >= 0)
+                repaint_pm_row(oldRow);
+            return;
+        }
+        if (pmMarqueeMaxOffset <= 0)
+            return;
+        if (now < pmMarqueePauseUntil)
+            return;
+        const speedPx = 62 * dtSec;
+        if (pmMarqueeDir === 1) {
+            pmMarqueeOffset += speedPx;
+            if (pmMarqueeOffset >= pmMarqueeMaxOffset) {
+                pmMarqueeOffset = pmMarqueeMaxOffset;
+                pmMarqueeDir = -1;
+                pmMarqueePauseUntil = now + 850;
+            }
+        } else {
+            pmMarqueeOffset -= speedPx * 1.4;
+            if (pmMarqueeOffset <= 0) {
+                pmMarqueeOffset = 0;
+                pmMarqueeDir = 1;
+                pmMarqueePauseUntil = now + 750;
+            }
+        }
+        repaint_pm_row(pmMarqueeRow);
+    }, 20);
+}
+
+
 
 let pmSbDrag = false;
 let pmSbGrabOffset = 0;
@@ -320,11 +421,6 @@ function toggle_playlist_lock(idx) {
     } else {
         delete customLocks[name];
     }
-    try {
-        if (typeof plman.SetPlaylistLocked === "function") {
-            plman.SetPlaylistLocked(idx, nextState);
-        }
-    } catch (e) { }
     save_playlist_locks(customLocks);
     window.NotifyOthers("playlist_locks_changed", JSON.stringify(customLocks));
     refresh();
@@ -716,29 +812,33 @@ function prompt_link_folder(p, menuX, menuY) {
         }
     }
     if (!chosenRel) {
-        let input = null;
-        try {
-            input = utils.InputBox(
-                window.ID,
-                L("pm_folder_prompt"),
-                L("pm_folder_title", plName),
-                currentRel,
-                true);
-        } catch (e) {
-            return;
-        }
-        if (typeof input !== "string" || input.trim() === "")
-            return;
-        chosenRel = to_portable_rel_folder(input);
+        isModalOpenInPlaylist = true;
+        window.NotifyOthers("open_input_dialog", JSON.stringify({
+            id: "pm_link_folder",
+            title: L("pm_folder_title", plName),
+            prompt: L("pm_folder_prompt"),
+            value: currentRel,
+            meta: p
+        }));
+        return;
     }
-    links[plName] = chosenRel;
+    apply_linked_folder_to_playlist(p, chosenRel);
+}
+
+function apply_linked_folder_to_playlist(p, relFolder) {
+    if (p < 0 || p >= plman.PlaylistCount)
+        return;
+    const plName = plman.GetPlaylistName(p);
+    const links = load_folder_links();
+    links[plName] = relFolder;
     save_folder_links(links);
-    sync_playlist_with_folder(p, chosenRel);
+    sync_playlist_with_folder(p, relFolder);
     window.SetTimeout(() => {
         refresh();
         window.NotifyOthers("playlist_synced", "");
     }, 150);
 }
+
 function unlink_playlist_folder(p) {
     if (p < 0 || p >= plman.PlaylistCount)
         return;
@@ -784,6 +884,7 @@ function clean_playlist_items(p) {
     return false;
 }
 function refresh() {
+    clear_pm_marquee_bmp();
     items = [];
     const links = load_folder_links();
     const lastTracksData = load_last_tracks_data();
@@ -809,47 +910,122 @@ function row_at(y) {
     const r = top + Math.floor(y / get_pm_row_h());
     return r >= 0 && r < items.length ? r : -1;
 }
-function rename_playlist(idx) {
+function is_playlist_name_taken(candidate, excludeIdx) {
+    const low = String(candidate || "").trim().toLowerCase();
+    if (!low)
+        return false;
+    for (let i = 0; i < plman.PlaylistCount; i++) {
+        if (i === excludeIdx)
+            continue;
+        if (String(plman.GetPlaylistName(i) || "").trim().toLowerCase() === low) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function get_unique_playlist_name(baseName, excludeIdx) {
+    const clean = String(baseName || "").trim() || L("pm_new_default");
+    if (!is_playlist_name_taken(clean, excludeIdx)) {
+        return clean;
+    }
+    let counter = 2;
+    while (true) {
+        const candidate = clean + " (" + counter + ")";
+        if (!is_playlist_name_taken(candidate, excludeIdx)) {
+            return candidate;
+        }
+        counter++;
+    }
+}
+
+function execute_rename_playlist(idx, newNameRaw) {
     if (idx < 0 || idx >= plman.PlaylistCount)
         return;
     const oldName = plman.GetPlaylistName(idx);
-    try {
-        const newName = utils.InputBox(window.ID, L("pm_rename_prompt"), L("pm_rename_title"), oldName, true);
-        if (typeof newName === 'string' && newName.trim() !== '') {
-            const trimmed = newName.trim();
-            plman.RenamePlaylist(idx, trimmed);
-            const links = load_folder_links();
-            if (links[oldName] && oldName !== trimmed) {
-                links[trimmed] = links[oldName];
-                delete links[oldName];
-                save_folder_links(links);
-            }
-            if (customLocks[oldName] && oldName !== trimmed) {
-                customLocks[trimmed] = true;
-                delete customLocks[oldName];
-                save_playlist_locks(customLocks);
-                window.NotifyOthers("playlist_locks_changed", JSON.stringify(customLocks));
-            }
-            const ltData = load_last_tracks_data();
-            if (ltData[oldName] && oldName !== trimmed) {
-                ltData[trimmed] = ltData[oldName];
-                delete ltData[oldName];
-                save_last_tracks_data(ltData);
-                window.NotifyOthers("podcast_mode_changed", trimmed);
-            }
-        }
-    } catch (e) { }
+    const clean = String(newNameRaw || "").trim();
+    if (clean === "")
+        return;
+    const uniqueName = get_unique_playlist_name(clean, idx);
+    if (uniqueName === oldName)
+        return;
+    plman.RenamePlaylist(idx, uniqueName);
+    const links = load_folder_links();
+    if (links[oldName]) {
+        links[uniqueName] = links[oldName];
+        delete links[oldName];
+        save_folder_links(links);
+    }
+    if (customLocks[oldName]) {
+        customLocks[uniqueName] = true;
+        delete customLocks[oldName];
+        save_playlist_locks(customLocks);
+        window.NotifyOthers("playlist_locks_changed", JSON.stringify(customLocks));
+    }
+    const ltData = load_last_tracks_data();
+    if (ltData[oldName]) {
+        ltData[uniqueName] = ltData[oldName];
+        delete ltData[oldName];
+        save_last_tracks_data(ltData);
+        window.NotifyOthers("podcast_mode_changed", uniqueName);
+    }
 }
+
 function create_new_playlist() {
-    const idx = plman.PlaylistCount;
-    try {
-        const name = utils.InputBox(window.ID, L("pm_new_prompt"), L("pm_new_title"), L("pm_new_default"), true);
-        if (typeof name === 'string' && name.trim() !== '') {
-            plman.CreatePlaylist(idx, name.trim());
-            plman.ActivePlaylist = idx;
-        }
-    } catch (e) { }
+    const defaultName = get_unique_playlist_name(L("pm_new_default"), -1);
+    isModalOpenInPlaylist = true;
+    window.NotifyOthers("open_input_dialog", JSON.stringify({
+        id: "pm_create_playlist",
+        title: L("pm_new_title"),
+        prompt: L("pm_new_prompt"),
+        value: defaultName,
+        meta: null
+    }));
 }
+
+let pendingDeletePlaylistIdx = -1;
+
+function execute_delete_playlist(idx) {
+    if (idx < 0 || idx >= plman.PlaylistCount || is_playlist_locked(idx))
+        return;
+    const delName = plman.GetPlaylistName(idx);
+    unlink_playlist_folder(idx);
+    plman.RemovePlaylist(idx);
+    const ltData = load_last_tracks_data();
+    if (ltData[delName]) {
+        delete ltData[delName];
+        save_last_tracks_data(ltData);
+    }
+}
+
+function request_delete_playlist(idx) {
+    if (idx < 0 || idx >= plman.PlaylistCount || is_playlist_locked(idx))
+        return;
+    const delName = plman.GetPlaylistName(idx);
+    const cnt = get_playlist_stats(idx).count;
+    pendingDeletePlaylistIdx = idx;
+    isModalOpenInPlaylist = true;
+    window.NotifyOthers("open_confirm_dialog", JSON.stringify({
+        id: "pm_delete_playlist",
+        title: L("pm_del_confirm_title"),
+        message: L("pm_del_confirm_msg", delName, cnt)
+    }));
+}
+
+function rename_playlist(idx) {
+    if (idx < 0 || idx >= plman.PlaylistCount || is_playlist_locked(idx))
+        return;
+    const oldName = plman.GetPlaylistName(idx);
+    isModalOpenInPlaylist = true;
+    window.NotifyOthers("open_input_dialog", JSON.stringify({
+        id: "pm_rename_playlist",
+        title: L("pm_rename_title"),
+        prompt: L("pm_rename_prompt"),
+        value: oldName,
+        meta: idx
+    }));
+}
+
 function on_paint(gr) {
     const rowH = get_pm_row_h();
     const w = window.Width,
@@ -891,7 +1067,7 @@ function on_paint(gr) {
         } else if ((isActive || isHover) && PM_SETTINGS.hoverBrightness > 0) {
             gr.FillSolidRect(0, y, w, rowH, hoverBgCol);
         }
-        const f = (isPlaying || isActive) ? bold : font;
+        const f = font;
         const textCol = (isPlaying || isDragTarget) ? uiTheme.selText : baseTextCol;
         const curSubCol = (isPlaying || isDragTarget) ? uiTheme.selText : subTextCol;
         let leftPad = PM_SETTINGS.leftPadding;
@@ -940,7 +1116,23 @@ function on_paint(gr) {
             }
         }
         const nameW = Math.max(20, rightLimit - leftPad - 4);
-        gr.GdiDrawText(item.name, f, textCol, leftPad, y, nameW, rowH, DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        const fullTextW = Math.ceil(gr.CalcTextWidth(item.name, f));
+        if ((isHover || isPlaying) && i === pmMarqueeRow && fullTextW > nameW) {
+            pmMarqueeMaxOffset = fullTextW - nameW + 6;
+            const shiftX = Math.max(0, Math.round(pmMarqueeOffset));
+            const bmp = get_pm_marquee_bmp(item.name, f, textCol, fullTextW, rowH);
+            const drawW = Math.min(nameW, bmp.Width - shiftX);
+            if (drawW > 0) {
+                gr.DrawImage(bmp, leftPad, y, drawW, rowH, shiftX, 0, drawW, rowH);
+            }
+        } else {
+            if (i === pmMarqueeRow && fullTextW <= nameW) {
+                pmMarqueeMaxOffset = 0;
+                pmMarqueeOffset = 0;
+                clear_pm_marquee_bmp();
+            }
+            gr.GdiDrawText(item.name, f, textCol, leftPad, y, nameW, rowH, DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        }
     }
     if (dropTo >= 0) {
         const dy = Math.min(h - 2, Math.max(0, (dropTo - top) * rowH - 1));
@@ -1026,6 +1218,7 @@ function on_mouse_move(x, y, mask) {
         pmSbHover = overSb;
         hoverRow = newHover;
         hoverCountRow = newCountHover;
+        update_pm_marquee_target(newHover);
         needRepaint = true;
     }
     if (downAt && (mask & 1)) {
@@ -1046,7 +1239,9 @@ function on_mouse_move(x, y, mask) {
         window.Repaint();
     }
 }
+
 function on_mouse_leave() {
+    stop_pm_marquee();
     if (hoverRow !== -1 || hoverCountRow !== -1 || pmSbHover) {
         hoverRow = -1;
         hoverCountRow = -1;
@@ -1054,6 +1249,7 @@ function on_mouse_leave() {
         window.Repaint();
     }
 }
+
 function on_mouse_lbtn_dblclk(x, y) {
     const sb = get_pm_scrollbar_rect();
     if (sb && x >= sb.x - 4)
@@ -1115,16 +1311,10 @@ function on_mouse_rbtn_up(x, y) {
     } else if (idx === 2 && r >= 0 && !is_playlist_locked(r)) {
         rename_playlist(r);
     } else if (idx === 3 && r >= 0) {
-        plman.DuplicatePlaylist(r, plman.GetPlaylistName(r) + L("pm_copy_suffix"));
+        const dupName = get_unique_playlist_name(plman.GetPlaylistName(r) + L("pm_copy_suffix"), -1);
+        plman.DuplicatePlaylist(r, dupName);
     } else if (idx === 4 && r >= 0 && !is_playlist_locked(r)) {
-        const delName = plman.GetPlaylistName(r);
-        unlink_playlist_folder(r);
-        plman.RemovePlaylist(r);
-        const ltData = load_last_tracks_data();
-        if (ltData[delName]) {
-            delete ltData[delName];
-            save_last_tracks_data(ltData);
-        }
+        request_delete_playlist(r);
     } else if (idx === 6 && r >= 0 && !is_playlist_locked(r)) {
         const links = load_folder_links();
         const plName = plman.GetPlaylistName(r);
@@ -1152,15 +1342,19 @@ function on_mouse_wheel(step) {
     wake_pm_scrollbar();
     window.Repaint();
 }
-function on_key_down(vk) {
-    if (vk === VK_SPACE) {
-        if (fb.IsPlaying)
-            fb.PlayOrPause();
-        else
-            fb.Play();
-        window.Repaint();
+
+function on_char(code) {
+    if (forward_modal_char(code, isModalOpenInPlaylist))
         return true;
+}
+
+function on_key_down(vk) {
+    if (forward_modal_keydown(vk, isModalOpenInPlaylist))
+        return true;
+    if (vk === VK_SPACE) {
+        return handle_common_keydown(vk);
     }
+
     const active = plman.ActivePlaylist;
     if (vk === VK_RETURN) {
         const playing = plman.GetPlayingItemLocation();
@@ -1186,14 +1380,7 @@ function on_key_down(vk) {
     if (vk === VK_DELETE && active >= 0) {
         if (is_playlist_locked(active))
             return true;
-        const delName = plman.GetPlaylistName(active);
-        unlink_playlist_folder(active);
-        plman.RemovePlaylist(active);
-        const ltData = load_last_tracks_data();
-        if (ltData[delName]) {
-            delete ltData[delName];
-            save_last_tracks_data(ltData);
-        }
+        request_delete_playlist(active);
         return true;
     }
     if (vk === VK_F2 && active >= 0) {
@@ -1337,16 +1524,46 @@ function on_notify_data(name, info) {
             }
             rebuild_pm_fonts();
             dispose_status_icons();
+            clear_pm_marquee_bmp();
             clamp_top();
             reset_matte_cache();
-            if (typeof bgCache !== "undefined")
-                bgCache = null;
             window.Repaint();
         } catch (e) { }
+    } else if (name === "modal_closed") {
+        isModalOpenInPlaylist = false;
+    } else if (name === "modal_opened" || name === "open_theme_presets" || name === "open_font_settings" || name === "open_effect_settings" || name === "open_input_dialog" || name === "open_confirm_dialog") {
+        isModalOpenInPlaylist = true;
+    } else if (name === "confirm_dialog_result") {
+        if (info === "pm_delete_playlist" && pendingDeletePlaylistIdx >= 0) {
+            const targetIdx = pendingDeletePlaylistIdx;
+            pendingDeletePlaylistIdx = -1;
+            execute_delete_playlist(targetIdx);
+        }
     } else if (name === "podcast_progress_updated") {
         refresh();
+    } else if (name === "input_dialog_result") {
+        try {
+            const res = JSON.parse(info);
+            if (res && res.id === "pm_rename_playlist") {
+                execute_rename_playlist(Number(res.meta), res.value);
+            } else if (res && res.id === "pm_create_playlist") {
+                const clean = String(res.value || "").trim();
+                if (clean !== "") {
+                    const idx = plman.PlaylistCount;
+                    const uniqueName = get_unique_playlist_name(clean, -1);
+                    plman.CreatePlaylist(idx, uniqueName);
+                    plman.ActivePlaylist = idx;
+                }
+            } else if (res && res.id === "pm_link_folder") {
+                const clean = String(res.value || "").trim();
+                if (clean !== "") {
+                    apply_linked_folder_to_playlist(Number(res.meta), to_portable_rel_folder(clean));
+                }
+            }
+        } catch (e) { }
     }
 }
+
 refresh();
 if (PM_SETTINGS.autoSyncFolders) {
     window.SetTimeout(() => {
@@ -1364,4 +1581,5 @@ function on_script_unload() {
     }
     dispose_status_icons();
     reset_matte_cache(true);
+    stop_pm_marquee();
 }

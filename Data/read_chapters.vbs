@@ -2,9 +2,23 @@ On Error Resume Next
 Dim fso, mp3Path, outPath
 Set fso = CreateObject("Scripting.FileSystemObject")
 
-If WScript.Arguments.Count < 2 Then WScript.Quit
-mp3Path = Trim(WScript.Arguments(0))
-outPath = Trim(WScript.Arguments(1))
+If WScript.Arguments.Count < 1 Then WScript.Quit
+Dim jobPath: jobPath = Trim(WScript.Arguments(0))
+If jobPath = "" Or Not fso.FileExists(jobPath) Then WScript.Quit
+
+Dim jStm: Set jStm = CreateObject("ADODB.Stream")
+jStm.Type = 2: jStm.Charset = "utf-8": jStm.Open
+jStm.LoadFromFile jobPath
+Dim jobLines: jobLines = Split(Replace(jStm.ReadText(-1), vbCr, ""), vbLf)
+jStm.Close
+fso.DeleteFile jobPath, True
+
+If UBound(jobLines) < 1 Then WScript.Quit
+mp3Path = Trim(jobLines(0))
+If Len(mp3Path) > 0 Then
+  If AscW(Left(mp3Path, 1)) = 65279 Then mp3Path = Mid(mp3Path, 2)
+End If
+outPath = Trim(jobLines(1))
 If mp3Path = "" Or outPath = "" Then WScript.Quit
 
 If Not fso.FileExists(mp3Path) Then WriteUtf8 outPath, "NO_FILE": WScript.Quit
@@ -29,7 +43,7 @@ End If
 Dim ver: ver = AscB(MidB(hdr, 4, 1))
 Dim sz: sz = ((AscB(MidB(hdr, 7, 1)) And 127) * 2097152) + ((AscB(MidB(hdr, 8, 1)) And 127) * 16384) + ((AscB(MidB(hdr, 9, 1)) And 127) * 128) + (AscB(MidB(hdr, 10, 1)) And 127)
 
-' Читаем весь ID3v2-блок (до 2 МБ), чтобы не обрезать CHAP после обложки APIC
+' Читаем весь ID3v2-блок (до 10 МБ), чтобы не обрезать CHAP после обложки APIC
 Dim readLen: readLen = sz
 If readLen > 10485760 Then readLen = 10485760
 If readLen < 16 Then stm.Close: sp.Close: WriteUtf8 outPath, "NONE": WScript.Quit

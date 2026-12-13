@@ -83,8 +83,43 @@ const TRAFFIC_FILE = ROOT_DIR + "Data" + BS + "radio_traffic.json";
 const LAST_TRACKS_FILE = ROOT_DIR + "Data" + BS + "playlist_last_tracks.json";
 const LOCKS_FILE = ROOT_DIR + "Data" + BS + "playlist_locks.json";
 const FOLDER_LINKS_FILE = ROOT_DIR + "Data" + BS + "playlist_folders.json";
+const RADIO_NAMES_FILE = ROOT_DIR + "Data" + BS + "radio_names.json";
 const EFFECTS_DIR = ROOT_DIR + "Data" + BS + "Effects" + BS;
 const RADIO_DIR = ROOT_DIR + "Data" + BS + "Radio_Covers" + BS;
+
+function load_radio_names_map() {
+    try {
+        if (utils.IsFile(RADIO_NAMES_FILE)) {
+            const obj = JSON.parse(utils.ReadTextFile(RADIO_NAMES_FILE));
+            if (obj && typeof obj === "object")
+                return obj;
+        }
+    } catch (e) { }
+    return {};
+}
+
+function save_radio_names_map(map) {
+    try {
+        utils.WriteTextFile(RADIO_NAMES_FILE, JSON.stringify(map, null, 2));
+    } catch (e) { }
+}
+
+function get_radio_station_entry(map, url) {
+    if (!map || !url || !Object.prototype.hasOwnProperty.call(map, url)) {
+        return { name: "", manual: false };
+    }
+    const raw = Object.getOwnPropertyDescriptor(map, url).value;
+    if (typeof raw === "string") {
+        return { name: raw.trim(), manual: true };
+    }
+    if (raw && typeof raw === "object") {
+        return {
+            name: String(raw.name || "").trim(),
+            manual: Boolean(raw.manual)
+        };
+    }
+    return { name: "", manual: false };
+}
 
 const SYS_TEMP_DIR = (function () {
     try {
@@ -149,7 +184,7 @@ const DEFAULT_THEME = {
     sliderBg: 0xFF373A40,
     text: 0xFFF5F5F5,
     selText: 0xFF000000,
-    effect: "carbon_mesh.js",
+    effect: "soft_matrix.js",
     effectSeed: 90210,
     fontFamily: "Segoe UI",
     fontSize: 13,
@@ -425,7 +460,134 @@ window.SetTimeout(function () {
         window.Repaint();
 }, 600);
 
+function handle_common_keydown(vk) {
+    if (vk === VK_SPACE) {
+        if (fb.IsPlaying)
+            fb.PlayOrPause();
+        else
+            fb.Play();
+        if (typeof window !== "undefined")
+            window.Repaint();
+        return true;
+    }
+    if (vk === VK_RETURN) {
+        const playing = plman.GetPlayingItemLocation();
+        if (fb.IsPlaying && playing.IsValid && plman.ActivePlaylist !== playing.PlaylistIndex) {
+            plman.ActivePlaylist = playing.PlaylistIndex;
+        }
+        if (typeof window !== "undefined")
+            window.NotifyOthers("scroll_to_playing", "");
+        return true;
+    }
+    return false;
+}
+
+function forward_modal_char(code, isModalOpen) {
+    if (!isModalOpen)
+        return false;
+    if (typeof window !== "undefined") {
+        window.NotifyOthers("modal_char", String(code));
+    }
+    return true;
+}
+
+function forward_modal_keydown(vk, isModalOpen) {
+    if (!isModalOpen)
+        return false;
+    if (typeof window !== "undefined") {
+        window.NotifyOthers("modal_key_down", String(vk));
+    }
+    return true;
+}
+
+function build_google_music_query(rawQuery, extraMode) {
+    const src = String(rawQuery || "").trim();
+    if (!src)
+        return "";
+    const qt = String.fromCharCode(34);
+    if (extraMode === "radio") {
+        return qt + src.split(qt).join("") + qt + " radio";
+    }
+    let parts = [];
+    if (src.indexOf("\u00B7") >= 0) {
+        parts = src.split("\u00B7");
+    } else if (src.indexOf(" - ") >= 0) {
+        parts = src.split(" - ");
+    } else if (src.indexOf(" \u2013 ") >= 0) {
+        parts = src.split(" \u2013 ");
+    } else if (src.indexOf(" \u2014 ") >= 0) {
+        parts = src.split(" \u2014 ");
+    }
+    const cleanParts = [];
+    for (let i = 0; i < parts.length; i++) {
+        const p = String(parts[i] || "").split(qt).join("").replace(/\s+/g, " ").trim();
+        if (p)
+            cleanParts.push(qt + p + qt);
+    }
+    if (cleanParts.length >= 2) {
+        return cleanParts.join(" ") + " song OR track";
+    }
+    const single = src.split("\u00B7").join(" ").split(qt).join("").replace(/\s+/g, " ").trim();
+    return qt + single + qt + " song OR track";
+}
+
+function open_track_search_url(siteId, rawQuery, extraMode) {
+    const clean = String(rawQuery || "").split("\u00B7").join(" ").replace(/\s+/g, " ").trim();
+    if (!clean)
+        return;
+    const q = encodeURIComponent(clean);
+    const sl = String.fromCharCode(47);
+    const dot = String.fromCharCode(46);
+    const proto = "https:" + sl + sl;
+    let targetUrl = "";
+    if (siteId === 5) {
+        const gq = encodeURIComponent(build_google_music_query(rawQuery, extraMode));
+        targetUrl = proto + "www" + dot + "google" + dot + "com" + sl + "search?q=" + gq;
+    } else if (siteId === 1) {
+        targetUrl = proto + "www" + dot + "discogs" + dot + "com" + sl + "search" + sl + "?q=" + q + "&type=all";
+    } else if (siteId === 2) {
+        targetUrl = proto + "musicbrainz" + dot + "org" + sl + "search?query=" + q + "&type=recording";
+    } else if (siteId === 3) {
+        targetUrl = proto + "www" + dot + "youtube" + dot + "com" + sl + "results?search_query=" + q;
+    } else if (siteId === 4) {
+        targetUrl = proto + "music" + dot + "yandex" + dot + "ru" + sl + "search?text=" + q;
+    }
+    if (targetUrl !== "") {
+        try {
+            const wsh = new ActiveXObject("WScript.Shell");
+            wsh.Run(targetUrl);
+        } catch (e) { }
+    }
+}
+
+function is_music_playlist_for_megashuffle(p) {
+    if (p < 0 || p >= plman.PlaylistCount)
+        return false;
+    const list = plman.GetPlaylistItems(p);
+    const total = list.Count;
+    if (total === 0)
+        return false;
+    const plName = plman.GetPlaylistName(p);
+    try {
+        if (utils.IsFile(LAST_TRACKS_FILE)) {
+            const data = JSON.parse(utils.ReadTextFile(LAST_TRACKS_FILE));
+            if (data && typeof data === "object" && data[plName] && data[plName].podcast === true) {
+                return false;
+            }
+        }
+    } catch (e) { }
+    const sample = Math.min(total, 30);
+    let radioCnt = 0;
+    for (let i = 0; i < sample; i++) {
+        if (is_http_url(list[i].Path)) {
+            radioCnt++;
+        }
+    }
+    return radioCnt <= sample / 2;
+}
+
 // --- ПОДКЛЮЧЕНИЕ ДВИЖКА ФОНОВЫХ ЭФФЕКТОВ ---
+
 (function () {
     const effectsEnginePath = ROOT_DIR + "Data" + BS + "effects_engine.js";
     if (utils.IsFile(effectsEnginePath)) {

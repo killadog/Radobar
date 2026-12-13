@@ -560,6 +560,32 @@ function open_track_search_url(siteId, rawQuery, extraMode) {
     }
 }
 
+function is_music_playlist_for_megashuffle(p) {
+    if (p < 0 || p >= plman.PlaylistCount)
+        return false;
+    const list = plman.GetPlaylistItems(p);
+    const total = list.Count;
+    if (total === 0)
+        return false;
+    const plName = plman.GetPlaylistName(p);
+    try {
+        if (utils.IsFile(LAST_TRACKS_FILE)) {
+            const data = JSON.parse(utils.ReadTextFile(LAST_TRACKS_FILE));
+            if (data && typeof data === "object" && data[plName] && data[plName].podcast === true) {
+                return false;
+            }
+        }
+    } catch (e) { }
+    const sample = Math.min(total, 30);
+    let radioCnt = 0;
+    for (let i = 0; i < sample; i++) {
+        if (is_http_url(list[i].Path)) {
+            radioCnt++;
+        }
+    }
+    return radioCnt <= sample / 2;
+}
+
 // --- ПОДКЛЮЧЕНИЕ ДВИЖКА ФОНОВЫХ ЭФФЕКТОВ ---
 
 (function () {

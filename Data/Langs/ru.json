@@ -15,6 +15,7 @@
     "modal_presets_title": "Пресеты цветовых схем",
     "modal_presets_save": "+ Сохранить как новый",
     "modal_presets_overwrite": "Перезаписать",
+    "modal_presets_magic": "Magic",
     "modal_rename_preset_prompt": "Новое название пресета:",
     "modal_rename_preset_title": "Переименовать",
     "modal_chapters_title": "Главы выпуска ({0})",

@@ -533,6 +533,7 @@ function save_playlist_last_tracks(map) {
 let playlistLastTracks = load_playlist_last_tracks();
 let lastTimeSaveSec = -1;
 let ignoreNextStopSave = false;
+let megaShuffleMode = Boolean(window.GetProperty("MegaShuffle", false));
 function get_pl_json_entry(plName) {
     if (!plName || !Object.prototype.hasOwnProperty.call(playlistLastTracks, plName))
         return null;
@@ -600,6 +601,8 @@ function get_rel_music_key(key) {
     return normalize_track_key(key);
 }
 function remember_track(plIndex, itemIndex, customTimeSec, customDurationSec, isCompleted) {
+    if (megaShuffleMode && customTimeSec === undefined)
+        return;
     if (plIndex < 0 || itemIndex < 0)
         return;
     const list = plman.GetPlaylistItems(plIndex);
@@ -2334,8 +2337,12 @@ function on_notify_data(name, info) {
         playlistLastTracks = load_playlist_last_tracks();
         sync_stop_after_current_for_playing();
         window.Repaint();
+    } else if (name === "mega_shuffle_changed") {
+        megaShuffleMode = (info === "1");
+        window.SetProperty("MegaShuffle", megaShuffleMode);
     } else if (name === "manual_track_switch") {
         mark_manual_track_switch();
+
     } else if (name === "reset_current_track_pos") {
         const p = playlist();
         const plName = p >= 0 ? plman.GetPlaylistName(p) : "";

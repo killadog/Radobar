@@ -501,7 +501,100 @@ let presetHoverIdx = -1;
 let presetDeleteHoverIdx = -1;
 let presetSaveHover = false;
 let presetOverwriteHover = false;
+let presetMagicHover = false;
 let presetCloseHover = false;
+
+function hsl_to_argb_int(h, s, l) {
+    h = ((h % 360) + 360) % 360;
+    s = Math.max(0, Math.min(1, s));
+    l = Math.max(0, Math.min(1, l));
+    const c = (1 - Math.abs(2 * l - 1)) * s;
+    const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+    const m = l - c / 2;
+    let r1 = 0, g1 = 0, b1 = 0;
+    if (h < 60) {
+        r1 = c; g1 = x; b1 = 0;
+    } else if (h < 120) {
+        r1 = x; g1 = c; b1 = 0;
+    } else if (h < 180) {
+        r1 = 0; g1 = c; b1 = x;
+    } else if (h < 240) {
+        r1 = 0; g1 = x; b1 = c;
+    } else if (h < 300) {
+        r1 = x; g1 = 0; b1 = c;
+    } else {
+        r1 = c; g1 = 0; b1 = x;
+    }
+    const r = Math.round((r1 + m) * 255);
+    const g = Math.round((g1 + m) * 255);
+    const b = Math.round((b1 + m) * 255);
+    return ((0xFF << 24) | (r << 16) | (g << 8) | b) >>> 0;
+}
+
+function mix_rgb_colors(c1, c2, t) {
+    const r1 = (c1 >> 16) & 0xFF, g1 = (c1 >> 8) & 0xFF, b1 = c1 & 0xFF;
+    const r2 = (c2 >> 16) & 0xFF, g2 = (c2 >> 8) & 0xFF, b2 = c2 & 0xFF;
+    const r = Math.round(r1 + (r2 - r1) * t);
+    const g = Math.round(g1 + (g2 - g1) * t);
+    const b = Math.round(b1 + (b2 - b1) * t);
+    return ((0xFF << 24) | (r << 16) | (g << 8) | b) >>> 0;
+}
+
+function get_contrast_text_for_bg(col) {
+    const r = (col >> 16) & 0xFF;
+    const g = (col >> 8) & 0xFF;
+    const b = col & 0xFF;
+    const luma = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    return luma > 0.54 ? 0xFF000000 : 0xFFFFFFFF;
+}
+
+function apply_magic_random_theme() {
+    const isLight = Math.random() < 0.22;
+    const baseHue = Math.floor(Math.random() * 360);
+    const bgSat = isLight ? (0.08 + Math.random() * 0.22) : (0.06 + Math.random() * 0.30);
+    const bgLight = isLight ? (0.87 + Math.random() * 0.08) : (0.06 + Math.random() * 0.09);
+    const bgCol = hsl_to_argb_int(baseHue, bgSat, bgLight);
+    const textCol = isLight ? 0xFF141518 : 0xFFF4F5F7;
+
+    const shiftOptions = new Array(35, 95, 145, 180, 215, 265, 315);
+
+    const hueShift = shiftOptions.at(Math.floor(Math.random() * shiftOptions.length));
+    const accentHue = (baseHue + hueShift + Math.floor(Math.random() * 24) - 12 + 360) % 360;
+    const accentSat = 0.68 + Math.random() * 0.28;
+    const accentLight = isLight ? (0.42 + Math.random() * 0.14) : (0.48 + Math.random() * 0.16);
+    const accentCol = hsl_to_argb_int(accentHue, accentSat, accentLight);
+    const selTextCol = get_contrast_text_for_bg(accentCol);
+    const sliderBgCol = mix_rgb_colors(bgCol, textCol, 0.22);
+
+    let chosenEffect = "none";
+    if (typeof scan_available_effects === "function") {
+        const effs = scan_available_effects();
+        if (effs && effs.length > 0) {
+            chosenEffect = effs.at(Math.floor(Math.random() * effs.length)).id;
+        }
+    }
+    const newSeed = Math.floor(Math.random() * 1000000);
+
+    uiTheme.bg = bgCol;
+    uiTheme.text = textCol;
+    uiTheme.accent = accentCol;
+    uiTheme.sliderFill = accentCol;
+    uiTheme.sliderBg = sliderBgCol;
+    uiTheme.selText = selTextCol;
+    uiTheme.effect = chosenEffect;
+    uiTheme.effectSeed = newSeed;
+
+    presetSelectedIdx = -1;
+    lastAppliedPresetIdx = -1;
+    if (typeof invalidate_effect_cache === "function") {
+        invalidate_effect_cache(chosenEffect);
+    }
+    rebuild_pl_fonts();
+    clear_img_cache();
+    clamp_scroll();
+    save_and_broadcast_theme();
+}
+
 let presetScroll = 0;
 let presetSbDrag = false;
 let presetSbGrabOffset = 0;
@@ -638,10 +731,12 @@ function get_preset_modal_layout(w, h) {
         maxThumbY = sbH - thumbH;
         thumbY = sbY + Math.round((presetScroll / maxScroll) * maxThumbY);
     }
-    const btnGap = 8;
+    const btnGap = 6;
     const totalBtnW = mw - 24;
-    const saveBtnW = Math.floor((totalBtnW - btnGap) * 0.56);
-    const owBtnW = totalBtnW - btnGap - saveBtnW;
+    const magicBtnW = Math.max(66, Math.floor((totalBtnW - btnGap * 2) * 0.22));
+    const remBtnW = totalBtnW - btnGap * 2 - magicBtnW;
+    const saveBtnW = Math.floor(remBtnW * 0.56);
+    const owBtnW = remBtnW - saveBtnW;
     const btnY = my + mh - footerH + 4;
     const btnH = footerH - 10;
     return {
@@ -683,6 +778,12 @@ function get_preset_modal_layout(w, h) {
             x: mx + 12 + saveBtnW + btnGap,
             y: btnY,
             w: owBtnW,
+            h: btnH
+        },
+        magicRect: {
+            x: mx + 12 + saveBtnW + btnGap + owBtnW + btnGap,
+            y: btnY,
+            w: magicBtnW,
             h: btnH
         }
     };
@@ -779,7 +880,12 @@ function draw_preset_modal(gr, w, h) {
     const owTxt = canOverwrite ? (presetOverwriteHover ? uiTheme.selText : uiTheme.text) : (((90 << 24) | txtRgb) >>> 0);
     draw_smooth_pill(gr, m.overwriteRect.x, m.overwriteRect.y, m.overwriteRect.w, m.overwriteRect.h, 5, owBg);
     gr.GdiDrawText(L("modal_presets_overwrite"), fontPresetBold, owTxt, m.overwriteRect.x + 4, m.overwriteRect.y, m.overwriteRect.w - 8, m.overwriteRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    const magBg = presetMagicHover ? uiTheme.accent : subtleFill;
+    const magTxt = presetMagicHover ? uiTheme.selText : uiTheme.text;
+    draw_smooth_pill(gr, m.magicRect.x, m.magicRect.y, m.magicRect.w, m.magicRect.h, 5, magBg, uiTheme.accent, 1.0);
+    gr.GdiDrawText(L("modal_presets_magic"), fontPresetBold, magTxt, m.magicRect.x + 4, m.magicRect.y, m.magicRect.w - 8, m.magicRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 }
+
 /* ============================================================================
 3. МОДАЛЬНОЕ ОКНО ГЛАВ ПОДКАСТА
 ============================================================================ */
@@ -1529,6 +1635,11 @@ function handle_modal_lbtn_down(x, y) {
             overwrite_selected_preset();
             return true;
         }
+        if (x >= m.magicRect.x && x <= m.magicRect.x + m.magicRect.w &&
+            y >= m.magicRect.y && y <= m.magicRect.y + m.magicRect.h) {
+            apply_magic_random_theme();
+            return true;
+        }
         if (m.hasSb && x >= m.sbRect.x - 4 && x <= m.sbRect.x + m.sbRect.w + 4 &&
             y >= m.sbRect.y && y <= m.sbRect.y + m.sbRect.h) {
             presetSbDrag = true;
@@ -1728,12 +1839,15 @@ function handle_modal_lbtn_up() {
     }
     return false;
 }
+
 function handle_modal_lbtn_dblclk(x, y) {
     if (inputModalOpen) {
         const m = get_input_modal_layout(window.Width, window.Height);
         if (x >= m.boxRect.x && x <= m.boxRect.x + m.boxRect.w &&
             y >= m.boxRect.y && y <= m.boxRect.y + m.boxRect.h) {
-            inputDialogSelAll = true;
+            inputSelStart = 0;
+            inputSelEnd = inputDialogText.length;
+            inputDialogCursor = inputDialogText.length;
             window.Repaint();
         }
         return true;
@@ -1752,20 +1866,7 @@ function handle_modal_lbtn_dblclk(x, y) {
     }
     return is_any_modal_open();
 }
-function handle_modal_lbtn_dblclk(x, y) {
-    if (inputModalOpen) {
-        const m = get_input_modal_layout(window.Width, window.Height);
-        if (x >= m.boxRect.x && x <= m.boxRect.x + m.boxRect.w &&
-            y >= m.boxRect.y && y <= m.boxRect.y + m.boxRect.h) {
-            inputSelStart = 0;
-            inputSelEnd = inputDialogText.length;
-            inputDialogCursor = inputDialogText.length;
-            window.Repaint();
-        }
-        return true;
-    }
-    return is_any_modal_open();
-}
+
 
 function handle_modal_rbtn_up(x, y) {
     if (presetModalOpen) {
@@ -1853,6 +1954,8 @@ function handle_modal_move(x, y, mask) {
             y >= m.saveRect.y && y <= m.saveRect.y + m.saveRect.h);
         presetOverwriteHover = (x >= m.overwriteRect.x && x <= m.overwriteRect.x + m.overwriteRect.w &&
             y >= m.overwriteRect.y && y <= m.overwriteRect.y + m.overwriteRect.h);
+        presetMagicHover = (x >= m.magicRect.x && x <= m.magicRect.x + m.magicRect.w &&
+            y >= m.magicRect.y && y <= m.magicRect.y + m.magicRect.h);
         presetHoverIdx = -1;
         presetDeleteHoverIdx = -1;
         if (!presetSbHover && y >= m.listY && y < m.listY + m.visibleRows * m.rowH && x >= m.x + 10 && x < m.contentRight) {

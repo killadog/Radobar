@@ -15,6 +15,7 @@
     "modal_presets_title": "Color Scheme Presets",
     "modal_presets_save": "+ Save as new",
     "modal_presets_overwrite": "Overwrite",
+    "modal_presets_magic": "Magic",
     "modal_rename_preset_prompt": "New preset name:",
     "modal_rename_preset_title": "Rename",
     "modal_chapters_title": "Episode Chapters ({0})",

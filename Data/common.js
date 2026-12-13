@@ -110,7 +110,7 @@ function get_radio_station_entry(map, url) {
     }
     const raw = Object.getOwnPropertyDescriptor(map, url).value;
     if (typeof raw === "string") {
-        return { name: raw.trim(), manual: false };
+        return { name: raw.trim(), manual: true };
     }
     if (raw && typeof raw === "object") {
         return {

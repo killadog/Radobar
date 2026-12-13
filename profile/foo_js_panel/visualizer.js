@@ -449,7 +449,20 @@ function build_live_frame() {
         bands: bandsNormBuf
     };
 }
+
 let lastIdleBgRepaint = 0;
+
+function is_vis_timer_needed() {
+    const audioPlaying = fb.IsPlaying && !fb.IsPaused;
+    const visActive = audioPlaying && !visPaused;
+    if (visActive)
+        return true;
+    const effInst = (typeof get_cached_effect_inst === "function" && uiTheme)
+        ? get_cached_effect_inst(uiTheme.effect, false)
+        : null;
+    return Boolean(effInst && effInst.isAnimated);
+}
+
 function update_animation() {
     const audioPlaying = fb.IsPlaying && !fb.IsPaused;
     const visActive = audioPlaying && !visPaused;
@@ -478,9 +491,13 @@ function update_animation() {
                 lastIdleBgRepaint = now;
                 window.Repaint();
             }
+        } else if (visTimer) {
+            window.ClearInterval(visTimer);
+            visTimer = null;
         }
         return;
     }
+
     const boost = VIS_SETTINGS.gainBoost || 1.0;
     if (!frame) {
         decay_bars();
@@ -646,6 +663,7 @@ function on_mouse_lbtn_down(x, y) {
         visPauseHover = false;
         visPausePressed = false;
         visPauseHoverT = 0.0;
+        start_vis_timer();
     }
     window.Repaint();
 }
@@ -668,10 +686,12 @@ function on_mouse_lbtn_up(x, y) {
             visPaused = false;
             visPauseHover = false;
             visPauseHoverT = 0.0;
+            start_vis_timer();
         }
         window.Repaint();
     }
 }
+
 function on_mouse_leave() {
     if (visPauseHover) {
         visPauseHover = false;
@@ -724,6 +744,9 @@ function on_notify_data(name, info) {
             clear_vis_bar_cache();
             clear_vis_pause_cache();
             reset_matte_cache();
+            if (is_vis_timer_needed()) {
+                start_vis_timer();
+            }
             window.Repaint();
         } catch (e) { }
     }
@@ -733,8 +756,12 @@ function on_playback_new_track() {
     start_vis_timer();
 }
 function on_playback_pause(state) {
+    if (!state) {
+        start_vis_timer();
+    }
     window.Repaint();
 }
+
 function on_playback_stop(reason) {
     window.Repaint();
 }
@@ -762,7 +789,9 @@ function on_key_down(vk) {
 }
 
 
-start_vis_timer();
+if (is_vis_timer_needed()) {
+    start_vis_timer();
+}
 function on_script_unload() {
     if (visTimer) {
         window.ClearInterval(visTimer);

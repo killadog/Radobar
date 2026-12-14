@@ -10,7 +10,7 @@
 ![](https://img.shields.io/badge/JS%20Panel-1.17%2B-blue)
 ![](https://img.shields.io/badge/Windows-10%20%7C%2011-blue)
 
-[Key Features](#en-features) · [Quick Start](#en-quickstart) · [Data\Music](#en-music) · [Radio Covers](#en-radio) · [Hotkeys & Controls](#en-hotkeys) · [Custom Effects & Languages](#en-custom) · [Repository Structure](#en-structure) · [Credits & License](#en-credits)
+[Key Features](#en-features) · [Quick Start](#en-quickstart) · [Data\Music](#en-music) · [Radio Covers](#en-radio) · [Hotkeys & Controls](#en-hotkeys) · [Custom Effects & Languages](#en-custom) · [F.A.Q.](#en-faq) · [Repository Structure](#en-structure) · [Credits & License](#en-credits)
 
 <img src="img/Radobar_Preview.webp" alt="Radobar preview" width="800" />
 
@@ -108,10 +108,24 @@ To display clean station logos both in the playlist and in the top panel:
 
 ---
 
+### <a id="en-faq"></a>❓ F.A.Q.
+* **The visualizer does not react to audio or shows a version error:**
+  Make sure `foo_js_panel` **v1.17.0 or newer (x64)** is installed — older releases lack the `AudioWizard` interface required for real-time FFT capture. Run `radobar_install_update.bat` to update the component automatically.
+* **Podcast chapters (`ID3v2 CHAP`) are not showing up:**
+  Chapter parsing relies on the built-in Windows Script Host (`wscript.exe`) to read tags without downloading entire multi-hundred-megabyte files into memory. Ensure WSH is not disabled by system policies and that **Podcast mode** is enabled for the playlist (*Right-click playlist -> Podcast*).
+* **Windows SmartScreen warns when launching `.bat` files:**
+  This is standard Windows behavior for unsigned batch scripts downloaded from the internet. Click **More info → Run anyway** (the entire installer source code is plain text inside `radobar_install_update.bat`).
+* **How do I update Radobar without losing my themes, radio names, or podcast progress?**
+  Run `radobar_install_update.bat` inside your Radobar folder. It updates core files and scripts while preserving all user data (`ui_theme.json`, `ui_presets.json`, `radio_names.json`, `playlist_last_tracks.json`, `playlist_locks.json`, `playlist_folders.json`).
+* **How do I move the build to another drive or PC?**
+  Copy the entire Radobar folder (or restore a `.zip` archive created with `radobar_backup.bat`). Tracks located inside `Data\Music\` (or its junction) will automatically repair their paths on startup even if the drive letter changes.
+
+---
+
 ### <a id="en-structure"></a>📁 Repository Structure
 ```text
 ├── radobar_install_update.bat   # Automated portable installer & updater
-├── radobar_backup.bat           # Creates timestamped backups in \Backup
+├── radobar_backup.bat           # Creates timestamped .zip backups in \Backup
 ├── Data\
 │   ├── common.js                # Shared constants, themes, presets & coordinate grid
 │   ├── effects_engine.js        # Modular background rendering engine
@@ -154,7 +168,7 @@ To display clean station logos both in the playlist and in the top panel:
 ![](https://img.shields.io/badge/JS%20Panel-1.17%2B-blue)
 ![](https://img.shields.io/badge/Windows-10%20%7C%2011-blue)
 
-[Возможности](#ru-features) · [Быстрый старт](#ru-quickstart) · [Папка Data\Music](#ru-music) · [Обложки радио](#ru-radio) · [Управление](#ru-hotkeys) · [Свои эффекты и языки](#ru-custom) · [Структура](#ru-structure) · [Благодарности и лицензия](#ru-credits)
+[Возможности](#ru-features) · [Быстрый старт](#ru-quickstart) · [Папка Data\Music](#ru-music) · [Обложки радио](#ru-radio) · [Управление](#ru-hotkeys) · [Свои эффекты и языки](#ru-custom) · [F.A.Q.](#ru-faq) · [Структура](#ru-structure) · [Благодарности и лицензия](#ru-credits)
 
 
 </div>
@@ -250,10 +264,24 @@ To display clean station logos both in the playlist and in the top panel:
 
 ---
 
+### <a id="ru-faq"></a>❓ F.A.Q.
+* **Визуализатор не реагирует на звук или пишет ошибку версии:**
+  Убедитесь, что установлен компонент `foo_js_panel` версии **1.17.0 или выше (x64)** — в более старых версиях отсутствует интерфейс `AudioWizard` для захвата аудиопотока. Запустите `radobar_install_update.bat`, чтобы автоматически обновить компонент.
+* **Не отображаются главы (`ID3v2 CHAP`) в MP3-подкастах:**
+  Для быстрого чтения глав без выкачивания файла целиком в память используется встроенный в Windows сервер сценариев (`wscript.exe`). Убедитесь, что Windows Script Host не отключён политиками безопасности, а для плейлиста включён режим **«Подкаст»** (*ПКМ по плейлисту -> Подкаст*).
+* **Windows SmartScreen предупреждает при запуске `.bat`-файла:**
+  Это стандартная реакция Windows на скачанные из интернета пакетные файлы без цифровой подписи. Нажмите **Подробнее → Выполнить в любом случае** (весь код открыт внутри `radobar_install_update.bat` и читается любым текстовым редактором).
+* **Как обновить сборку, не потеряв свои темы, названия радиостанций и прогресс подкастов?**
+  Запустите `radobar_install_update.bat` в папке со сборкой — скрипт обновит ядро и скрипты до актуального релиза, но сохранит все пользовательские файлы (`ui_theme.json`, `ui_presets.json`, `radio_names.json`, `playlist_last_tracks.json`, `playlist_locks.json`, `playlist_folders.json`).
+* **Как перенести сборку на другой диск или ПК?**
+  Скопируйте папку **Radobar** целиком (или распакуйте `.zip`-архив, созданный через `radobar_backup.bat`). Если музыка хранится в `Data\Music\` (или подключена через junction), пути к трекам восстановятся автоматически при запуске, даже если изменилась буква диска.
+
+---
+
 ### <a id="ru-structure"></a>📁 Структура репозитория
 ```text
 ├── radobar_install_update.bat   # Автоматический портативный установщик и апдейтер
-├── radobar_backup.bat           # Создание резервных копий с датой и временем в \Backup
+├── radobar_backup.bat           # Создание резервных .zip-копий с датой и временем в \Backup
 ├── Data\
 │   ├── common.js                # Общие константы, темы, пресеты и координатная сетка
 │   ├── effects_engine.js        # Модульный движок фоновых эффектов

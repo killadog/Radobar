@@ -19,8 +19,8 @@ const PL_SETTINGS = {
     hoverBrightness: 0.5,
 
     maxLocalWidth: 800,
-    gradientCenterCol: 0xFFEBEBEF,
-    gradientEdgeDepth: 0.58,
+    gradientCenterCol: 0xFFEBEBEF, // Цвет центра виньетки списка треков (0xAARRGGBB); края плавно уходят в цвет фона темы
+    gradientEdgeDepth: 0.58,       // Глубина затемнения краёв виньетки (доля от ширины/высоты панели: 0.1 – 1.0)
 
     scrollSpeed: 2.5,
     scrollSmooth: 0.20,
@@ -241,25 +241,7 @@ function clear_bg_cache() {
     bgH = 0;
 }
 
-function load_playlist_locks() {
-    try {
-        if (utils.IsFile(LOCKS_FILE)) {
-            const obj = JSON.parse(utils.ReadTextFile(LOCKS_FILE));
-            if (obj && typeof obj === "object")
-                return obj;
-        }
-    } catch (e) { }
-    return {};
-}
 let customLocks = load_playlist_locks();
-function is_playlist_locked(p) {
-    if (p < 0 || p >= plman.PlaylistCount)
-        return false;
-    if (plman.IsPlaylistLocked(p))
-        return true;
-    const plName = plman.GetPlaylistName(p);
-    return Boolean(Object.prototype.hasOwnProperty.call(customLocks, plName) && Object.getOwnPropertyDescriptor(customLocks, plName).value);
-}
 
 var _lb = String.fromCharCode(91);
 var _rb = String.fromCharCode(93);

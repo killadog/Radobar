@@ -383,34 +383,8 @@ function toggle_podcast_playlist(idx) {
     refresh();
 }
 
-// --- БЛОКИРОВКА ПЛЕЙЛИСТОВ (ПОРТАТИВНО) ---
-function load_playlist_locks() {
-    try {
-        if (utils.IsFile(LOCKS_FILE)) {
-            const obj = JSON.parse(utils.ReadTextFile(LOCKS_FILE));
-            if (obj && typeof obj === "object")
-                return obj;
-        }
-    } catch (e) { }
-    return {};
-}
-
-function save_playlist_locks(locks) {
-    try {
-        utils.WriteTextFile(LOCKS_FILE, JSON.stringify(locks, null, 2));
-    } catch (e) { }
-}
-
 let customLocks = load_playlist_locks();
 
-function is_playlist_locked(idx) {
-    if (idx < 0 || idx >= plman.PlaylistCount)
-        return false;
-    if (plman.IsPlaylistLocked(idx))
-        return true;
-    const name = plman.GetPlaylistName(idx);
-    return Boolean(customLocks[name]);
-}
 function toggle_playlist_lock(idx) {
     if (idx < 0 || idx >= plman.PlaylistCount)
         return;

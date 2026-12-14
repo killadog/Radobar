@@ -464,6 +464,9 @@ function is_vis_timer_needed() {
 }
 
 function update_animation() {
+    if (typeof window !== "undefined" && !window.IsVisible) {
+        return;
+    }
     const audioPlaying = fb.IsPlaying && !fb.IsPaused;
     const visActive = audioPlaying && !visPaused;
     const effInst = (typeof get_cached_effect_inst === "function" && uiTheme)
@@ -789,9 +792,17 @@ function on_key_down(vk) {
 }
 
 
+function on_focus(is_focused) {
+    if (is_focused && is_vis_timer_needed()) {
+        start_vis_timer();
+        window.Repaint();
+    }
+}
+
 if (is_vis_timer_needed()) {
     start_vis_timer();
 }
+
 function on_script_unload() {
     if (visTimer) {
         window.ClearInterval(visTimer);

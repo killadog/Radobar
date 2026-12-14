@@ -45,10 +45,8 @@
 ---
 
 ### <a id="en-quickstart"></a>🚀 Quick Start (Single-File Installation & Update)
-1. Download **`radobar_install_update.bat`** from the latest release (or from this repository) and place it into any empty folder.
+1. Download **`radobar_install_update.bat`** from the [latest release](https://github.com/killadog/Radobar/releases/latest) (or from this repository) and place it into any empty folder.
 2. Run **`radobar_install_update.bat`**.
-   > *Note on Windows SmartScreen / Antivirus:* Because `.bat` files downloaded from the internet are unsigned, Windows SmartScreen may display a warning (*"Windows protected your PC"*). Click **More info → Run anyway**.
-
    * **Execution Mode:** At startup, choose between full automatic mode (`Y`, default — just press **Enter**) or interactive mode (`n`) to confirm or skip each outdated component individually before downloading. You can also run `radobar_install_update.bat /auto` to skip the prompt completely.
    
 3. The script will automatically:
@@ -112,7 +110,7 @@ To display clean station logos both in the playlist and in the top panel:
 * **The visualizer does not react to audio or shows a version error:**
   Make sure `foo_js_panel` **v1.17.0 or newer (x64)** is installed — older releases lack the `AudioWizard` interface required for real-time FFT capture. Run `radobar_install_update.bat` to update the component automatically.
 * **Podcast chapters (`ID3v2 CHAP`) are not showing up:**
-  Chapter parsing relies on the built-in Windows Script Host (`wscript.exe`) to read tags without downloading entire multi-hundred-megabyte files into memory. Ensure WSH is not disabled by system policies and that **Podcast mode** is enabled for the playlist (*Right-click playlist -> Podcast*).
+  Chapter parsing relies on the built-in Windows Script Host (`wscript.exe`) to read tags without downloading entire multi-hundred-megabyte files into memory. Ensure WSH is not disabled by system policies and that **Podcast mode** is enabled for the playlist (*Right-click playlist -> Podcast mode*).
 * **Windows SmartScreen warns when launching `.bat` files:**
   This is standard Windows behavior for unsigned batch scripts downloaded from the internet. Click **More info → Run anyway** (the entire installer source code is plain text inside `radobar_install_update.bat`).
 * **How do I update Radobar without losing my themes, radio names, or podcast progress?**
@@ -199,10 +197,8 @@ To display clean station logos both in the playlist and in the top panel:
 ---
 
 ### <a id="ru-quickstart"></a>🚀 Быстрый старт (установка и обновление одним файлом)
-1. Скачайте **`radobar_install_update.bat`** из последнего релиза (или из этого репозитория) и поместите его в любую пустую папку.
-2. Запустите **`radobar_install_update.bat`**.
-   > *Примечание про Windows SmartScreen / антивирусы:* Поскольку скачанные из интернета `.bat`-файлы не имеют цифровой подписи, фильтр Windows SmartScreen может показать предупреждение (*«Система Windows защитила ваш компьютер»*). Нажмите **Подробнее → Выполнить в любом случае**.
-   
+1. Скачайте **`radobar_install_update.bat`** из [последнего релиза](https://github.com/killadog/Radobar/releases/latest) (или из этого репозитория) и поместите его в любую пустую папку.
+2. Запустите **`radobar_install_update.bat`**. 
    * **Выбор режима работы:** При запуске выберите полный автомат (`Y`, по умолчанию — просто нажмите **Enter**) или интерактивный режим (`n`), чтобы вручную подтверждать или пропускать скачивание каждого устаревшего компонента. Для запуска без вопроса используйте ключ `radobar_install_update.bat /auto`.
 
 3. Скрипт автоматически:

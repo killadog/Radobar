@@ -2592,5 +2592,10 @@ function dispose_modals_resources() {
     }
     prevFontNormal = null;
     prevFontActive = null;
+    for (const k in fontPreviewItemCache) {
+        if (Object.prototype.hasOwnProperty.call(fontPreviewItemCache, k)) {
+            Reflect.deleteProperty(fontPreviewItemCache, k);
+        }
+    }
     clear_effect_preview_bmp();
 }

@@ -242,6 +242,9 @@ function clear_bg_cache() {
 }
 
 let customLocks = load_playlist_locks();
+function is_pl_locked(idx) {
+    return is_playlist_locked(idx, customLocks);
+}
 
 var _lb = String.fromCharCode(91);
 var _rb = String.fromCharCode(93);
@@ -903,7 +906,7 @@ function has_selected_local_files(p) {
     return false;
 }
 function execute_delete_tracks_to_recycle_bin(p, selectedIndices, localFiles) {
-    if (p < 0 || p >= plman.PlaylistCount || is_playlist_locked(p))
+    if (p < 0 || p >= plman.PlaylistCount || is_pl_locked(p))
         return;
     const activePlayIdx = get_active_playing_index(p);
     if (fb.IsPlaying && activePlayIdx >= 0 && selectedIndices.indexOf(activePlayIdx) >= 0) {
@@ -968,7 +971,7 @@ function execute_delete_tracks_to_recycle_bin(p, selectedIndices, localFiles) {
     }, 200);
 }
 function request_remove_selected_tracks(p) {
-    if (p < 0 || p >= plman.PlaylistCount || is_playlist_locked(p))
+    if (p < 0 || p >= plman.PlaylistCount || is_pl_locked(p))
         return;
     const sel = plman.GetPlaylistSelectedItems(p);
     if (sel.Count === 0)
@@ -993,14 +996,51 @@ function request_remove_selected_tracks(p) {
         title: L("pl_rem_confirm_title"),
         message: confirmMsg
     }, function () {
-        if (p < 0 || p >= plman.PlaylistCount || is_playlist_locked(p))
+        if (p < 0 || p >= plman.PlaylistCount || is_pl_locked(p))
             return;
         plman.UndoBackup(p);
         plman.RemovePlaylistSelection(p, false);
     });
 }
+function get_missing_row_indices() {
+    const indices = new Array();
+    for (let i = 0; i < rows.length; i++) {
+        if (rows.at(i).isMissing) {
+            indices.push(i);
+        }
+    }
+    return indices;
+}
+function request_remove_missing_tracks(p) {
+    if (p < 0 || p >= plman.PlaylistCount || is_pl_locked(p))
+        return;
+    const missingIndices = get_missing_row_indices();
+    if (missingIndices.length === 0)
+        return;
+    open_confirm_dialog({
+        title: L("pl_rem_missing_title"),
+        message: L("pl_rem_missing_msg", missingIndices.length)
+    }, function () {
+        if (p < 0 || p >= plman.PlaylistCount || is_pl_locked(p))
+            return;
+        const curMissing = get_missing_row_indices();
+        if (curMissing.length === 0)
+            return;
+        const plName = plman.GetPlaylistName(p);
+        for (let i = 0; i < curMissing.length; i++) {
+            const idx = curMissing.at(i);
+            if (idx >= 0 && idx < rows.length) {
+                remove_track_from_json(plName, rows.at(idx).key);
+            }
+        }
+        plman.UndoBackup(p);
+        plman.ClearPlaylistSelection(p);
+        plman.SetPlaylistSelection(p, curMissing, true);
+        plman.RemovePlaylistSelection(p, false);
+    });
+}
 function delete_selected_tracks_to_recycle_bin(p) {
-    if (p < 0 || p >= plman.PlaylistCount || is_playlist_locked(p))
+    if (p < 0 || p >= plman.PlaylistCount || is_pl_locked(p))
         return;
     const list = plman.GetPlaylistItems(p);
     const selectedIndices = new Array();
@@ -1057,7 +1097,7 @@ function repair_all_playlists_paths() {
     let totalFixed = 0;
     const plCount = plman.PlaylistCount;
     for (let p = 0; p < plCount; p++) {
-        if (is_playlist_locked(p))
+        if (is_pl_locked(p))
             continue;
         const items = plman.GetPlaylistItems(p);
         if (items.Count === 0)
@@ -1804,13 +1844,17 @@ function on_mouse_rbtn_up(x, y) {
         anchor = r;
         window.Repaint();
     }
-    const locked = is_playlist_locked(p);
+    const locked = is_pl_locked(p);
     const sel = plman.GetPlaylistSelectedItems(p);
     const menu = window.CreatePopupMenu();
     const ctx = fb.CreateContextMenuManager();
     menu.AppendMenuItem(sel.Count > 0 ? 0 : 1, 1, L("pl_ctx_play"));
     menu.AppendMenuSeparator();
+    const missingCount = get_missing_row_indices().length;
     menu.AppendMenuItem((!locked && sel.Count > 0) ? 0 : 1, 2, L("pl_ctx_remove"));
+    if (!locked && missingCount > 0) {
+        menu.AppendMenuItem(0, 10, L("pl_ctx_remove_missing", missingCount));
+    }
     menu.AppendMenuItem((!locked && has_selected_local_files(p)) ? 0 : 1, 6, L("pl_ctx_delete_disk"));
     menu.AppendMenuItem((!locked && sel.Count > 0) ? 0 : 1, 3, L("pl_ctx_crop"));
     menu.AppendMenuItem((!locked && rows.length > 0) ? 0 : 1, 4, L("pl_ctx_clear"));
@@ -1867,6 +1911,8 @@ function on_mouse_rbtn_up(x, y) {
         plman.ExecutePlaylistDefaultAction(p, r);
     } else if (id === 2 && !locked) {
         request_remove_selected_tracks(p);
+    } else if (id === 10 && !locked) {
+        request_remove_missing_tracks(p);
     } else if (id === 6 && !locked) {
         delete_selected_tracks_to_recycle_bin(p);
     } else if (id === 3 && !locked) {
@@ -1944,7 +1990,7 @@ function on_mouse_move(x, y, mask) {
     if (!downAt || !(mask & 1) || Math.abs(x - downAt.x) + Math.abs(y - downAt.y) < 6)
         return;
     downAt = null;
-    if (is_playlist_locked(playlist()))
+    if (is_pl_locked(playlist()))
         return;
     internalDrag = false;
     const items = plman.GetPlaylistSelectedItems(playlist());
@@ -1972,7 +2018,7 @@ function on_mouse_leave() {
 }
 function on_drag_enter(action, x, y) {
     const p = playlist();
-    if (is_any_modal_open() || (p >= 0 && is_playlist_locked(p))) {
+    if (is_any_modal_open() || (p >= 0 && is_pl_locked(p))) {
         action.Effect = 0;
         return;
     }
@@ -1980,7 +2026,7 @@ function on_drag_enter(action, x, y) {
 }
 function on_drag_over(action, x, y) {
     const p = playlist();
-    if (is_any_modal_open() || (p >= 0 && is_playlist_locked(p))) {
+    if (is_any_modal_open() || (p >= 0 && is_pl_locked(p))) {
         action.Effect = 0;
         dropRow = -1;
         stop_drag_autoscroll();
@@ -1999,7 +2045,7 @@ function on_drag_leave() {
 function on_drag_drop(action, x, y) {
     stop_drag_autoscroll();
     let targetPl = playlist();
-    if (is_any_modal_open() || (targetPl >= 0 && is_playlist_locked(targetPl))) {
+    if (is_any_modal_open() || (targetPl >= 0 && is_pl_locked(targetPl))) {
         dropRow = -1;
         action.Effect = 0;
         window.Repaint();
@@ -2073,7 +2119,7 @@ function on_key_down(vk) {
         return true;
     }
     if (vk === VK_DELETE) {
-        if (is_playlist_locked(p))
+        if (is_pl_locked(p))
             return true;
         request_remove_selected_tracks(p);
         return true;

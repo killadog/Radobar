@@ -476,7 +476,8 @@ function schedule_refresh_chapters(forceRefresh) {
                     } catch (e) { }
                     try {
                         const fso2 = new ActiveXObject("Scripting.FileSystemObject");
-                        fso2.DeleteFile(outFile, true);
+                        if (fso2.FileExists(outFile)) fso2.DeleteFile(outFile, true);
+                        if (fso2.FileExists(jobFile)) fso2.DeleteFile(jobFile, true);
                     } catch (e) { }
                     const trimmed = String(outText || "").trim();
                     let errStr = "";

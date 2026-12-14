@@ -26,11 +26,24 @@ exit /b 0
 ###POWERSHELL_START###
 $ErrorActionPreference = 'Stop'
 
+$sw = [System.Diagnostics.Stopwatch]::new()
+$script:totalBytes = 0L
+
+function Read-HostTimed([string]$prompt) {
+    $wasRunning = $sw.IsRunning
+    if ($wasRunning) { $sw.Stop() }
+    try {
+        return (Read-Host $prompt)
+    } finally {
+        if ($wasRunning) { $sw.Start() }
+    }
+}
+
 $autoMode = $true
 if ($env:AUTO_ARG -match '^(/|-)?auto$') {
     $autoMode = $true
 } else {
-    $ansAuto = Read-Host 'Run in full automatic mode without prompts? (Y/n, default Y)'
+    $ansAuto = Read-HostTimed 'Run in full automatic mode without prompts? (Y/n, default Y)'
     if ($ansAuto.Trim() -match '^(n|no|н|нет)$') {
         $autoMode = $false
         Write-Host 'Interactive mode enabled: you will be prompted before each download.' -ForegroundColor Yellow
@@ -38,25 +51,7 @@ if ($env:AUTO_ARG -match '^(/|-)?auto$') {
     Write-Host ''
 }
 
-$sw = [System.Diagnostics.Stopwatch]::StartNew()
-$script:totalBytes = 0L
-
-function Download-File {
-    param(
-        [string]$Uri,
-        [string]$OutFile,
-        [hashtable]$ReqHeaders,
-        [object]$WebSession = $null
-    )
-    if ($WebSession) {
-        Invoke-WebRequest -Uri $Uri -OutFile $OutFile -Headers $ReqHeaders -WebSession $WebSession -UseBasicParsing
-    } else {
-        Invoke-WebRequest -Uri $Uri -OutFile $OutFile -Headers $ReqHeaders -UseBasicParsing
-    }
-    if (Test-Path $OutFile) {
-        $script:totalBytes += (Get-Item $OutFile).Length
-    }
-}
+$sw.Start()
 
 function Format-Bytes([long]$bytes) {
     if ($bytes -le 0) { return '0 MB' }
@@ -66,9 +61,84 @@ function Format-Bytes([long]$bytes) {
     return ([string]::Format([System.Globalization.CultureInfo]::InvariantCulture, '{0:0.0} MB', ($bytes / 1MB)))
 }
 
+function Download-File {
+    param(
+        [string]$Uri,
+        [string]$OutFile,
+        [hashtable]$ReqHeaders,
+        [object]$WebSession = $null
+    )
+    $req = [System.Net.HttpWebRequest]::Create($Uri)
+    $req.AllowAutoRedirect = $true
+    $req.Timeout = 30000
+    $req.ReadWriteTimeout = 30000
+    if ($WebSession -and $WebSession.Cookies) {
+        $req.CookieContainer = $WebSession.Cookies
+    }
+    if ($ReqHeaders) {
+        foreach ($k in $ReqHeaders.Keys) {
+            $kl = $k.ToLowerInvariant()
+            if ($kl -eq 'user-agent') { $req.UserAgent = $ReqHeaders[$k] }
+            elseif ($kl -eq 'referer') { $req.Referer = $ReqHeaders[$k] }
+            elseif ($kl -eq 'accept') { $req.Accept = $ReqHeaders[$k] }
+            else { $req.Headers.Add($k, $ReqHeaders[$k]) }
+        }
+    }
+
+    $resp = $null
+    $inStream = $null
+    $outStream = $null
+    $chFill = [char]9608
+    $chEmpty = [char]9617
+    $barLen = 20
+
+    try {
+        $resp = $req.GetResponse()
+        $totalLen = $resp.ContentLength
+        $inStream = $resp.GetResponseStream()
+        $outStream = [System.IO.File]::Create($OutFile)
+
+        $buf = New-Object byte[] 65536
+        $downloaded = 0L
+        $lastTick = [Environment]::TickCount - 200
+        $lastLine = ''
+
+        while (($read = $inStream.Read($buf, 0, $buf.Length)) -gt 0) {
+            $outStream.Write($buf, 0, $read)
+            $downloaded += $read
+            $now = [Environment]::TickCount
+            if (($now - $lastTick) -ge 80 -or ($totalLen -gt 0 -and $downloaded -ge $totalLen)) {
+                $lastTick = $now
+                if ($totalLen -gt 0) {
+                    $ratio = [Math]::Min(1.0, [Math]::Max(0.0, ($downloaded / [double]$totalLen)))
+                    $pct = [int][Math]::Floor($ratio * 100.0)
+                    $filled = [int][Math]::Round($ratio * $barLen)
+                    $bar = ([string]::new($chFill, $filled)) + ([string]::new($chEmpty, ($barLen - $filled)))
+                    $line = ('      Downloading ' + [char]91 + $bar + [char]93 + ' ' + $pct + '% (' + (Format-Bytes $downloaded) + ' / ' + (Format-Bytes $totalLen) + ')').PadRight(68)
+                } else {
+                    $line = ('      Downloading ' + (Format-Bytes $downloaded) + '...').PadRight(68)
+                }
+                if ($line -ne $lastLine) {
+                    $lastLine = $line
+                    Write-Host ("`r" + $line) -NoNewline -ForegroundColor DarkCyan
+                }
+            }
+        }
+        Write-Host ("`r" + (' ' * 70) + "`r") -NoNewline
+    } finally {
+        if ($outStream) { $outStream.Dispose() }
+        if ($inStream) { $inStream.Dispose() }
+        if ($resp) { $resp.Close() }
+    }
+
+    if (Test-Path $OutFile) {
+        $script:totalBytes += (Get-Item $OutFile).Length
+    }
+}
+
 function Confirm-Step([string]$promptText) {
     if ($autoMode) { return $true }
-    $ans = Read-Host ('      ' + $promptText + ' (Y/n, default Y)')
+    $ans = Read-HostTimed ('      ' + $promptText + ' (Y/n, default Y)')
     return ($ans.Trim() -notmatch '^(n|no|н|нет)$')
 }
 

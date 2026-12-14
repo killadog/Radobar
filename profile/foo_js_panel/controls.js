@@ -445,9 +445,62 @@ function getSmoothGear(btnSize, strokeCol) {
     }
     return gearCache[key];
 }
+
+const repeatIconCache = {};
+function getSmoothRepeatIcon(btnSize, strokeCol, isOne) {
+    const key = btnSize + "_" + (strokeCol >>> 0) + "_" + (isOne ? "1" : "0");
+    if (!repeatIconCache[key]) {
+        const scale = 4;
+        const big = btnSize * scale;
+        const bmp = gdi.CreateImage(big, big);
+        const g = bmp.GetGraphics();
+        g.SetSmoothingMode(4);
+        const shift = -2;
+        const cx = big * 0.5 + shift;
+        const cy = big * 0.5 + shift;
+        const lw = Math.round(1.0 * scale);
+
+        const rx = 5.4 * scale;
+        const ry = isOne ? (4.6 * scale) : (3.8 * scale);
+        const left = cx - rx;
+        const right = cx + rx;
+        const top = cy - ry;
+        const bot = cy + ry;
+        const arrW = 2.4 * scale;
+        const arrH = 1.9 * scale;
+
+        g.DrawLine(left, top, right - arrW * 0.6, top, lw, strokeCol);
+        g.DrawLine(left, top, left, cy - 0.8 * scale, lw, strokeCol);
+        g.FillPolygon(strokeCol, 0, [
+            right + 0.8 * scale, top,
+            right - arrW, top - arrH,
+            right - arrW, top + arrH
+        ]);
+
+        g.DrawLine(right, bot, left + arrW * 0.6, bot, lw, strokeCol);
+        g.DrawLine(right, bot, right, cy + 0.8 * scale, lw, strokeCol);
+        g.FillPolygon(strokeCol, 0, [
+            left - 0.8 * scale, bot,
+            left + arrW, bot - arrH,
+            left + arrW, bot + arrH
+        ]);
+
+        if (isOne) {
+            const oneFont = gdi.Font("Segoe UI", Math.round(6.8 * scale), 1);
+            g.GdiDrawText("1", oneFont, strokeCol, Math.round(cx - 5 * scale), Math.round(cy - 5 * scale), Math.round(10 * scale), Math.round(10 * scale), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        }
+
+        bmp.ReleaseGraphics(g);
+        repeatIconCache[key] = bmp;
+    }
+    return repeatIconCache[key];
+}
+
 function resolveBtnColor(val) {
+
     return val === "accent" ? uiTheme.accent : val;
 }
+
 function drawAnimatedButtonCircle(gr, x, y, size, isActive, hoverT) {
     const colIdleBg = resolveBtnColor(CTRL_SETTINGS.btnIdleBg);
     const colIdleBorder = resolveBtnColor(CTRL_SETTINGS.btnIdleBorder);
@@ -687,11 +740,10 @@ function build_layout() {
     const isRepeatOne = (ord === 2);
     const isShuffle = (ord === 3 || ord === 4 || ord === 5 || ord === 6);
     const isAnyShuffle = isShuffle || megaShuffleActive;
-    const repImg = isRepeatOne ? "repeat_track.png" : (isRepeatAll ? "repeat_all.png" : "repeat.png");
     const shufImg = isAnyShuffle ? "shuffle.png" : "shuffle_off.png";
     const subDefs = [{
         id: "repeat",
-        img: repImg,
+        img: "",
         active: isRepeatAll || isRepeatOne,
         action: () => {
             if (megaShuffleActive) {
@@ -845,6 +897,20 @@ function on_paint(gr) {
                 gr.DrawImage(hoverGear, bx, by, bw, bh, 0, 0, hoverGear.Width, hoverGear.Height, 0, hoverAlpha);
             } else {
                 gr.DrawImage(baseGear, bx, by, bw, bh, 0, 0, baseGear.Width, baseGear.Height, 0, 255);
+            }
+        } else if (b.id === "repeat") {
+            const isRepOne = (plman.PlaybackOrder === 2);
+            const baseRep = getSmoothRepeatIcon(bw, CTRL_SETTINGS.gearIdleColor, isRepOne);
+            if (t > 0.01) {
+                const hoverAlpha = Math.round(255 * Math.min(1, t));
+                const baseAlpha = 255 - hoverAlpha;
+                if (baseAlpha > 0) {
+                    gr.DrawImage(baseRep, bx, by, bw, bh, 0, 0, baseRep.Width, baseRep.Height, 0, baseAlpha);
+                }
+                const hoverRep = getSmoothRepeatIcon(bw, CTRL_SETTINGS.gearHoverColor, isRepOne);
+                gr.DrawImage(hoverRep, bx, by, bw, bh, 0, 0, hoverRep.Width, hoverRep.Height, 0, hoverAlpha);
+            } else {
+                gr.DrawImage(baseRep, bx, by, bw, bh, 0, 0, baseRep.Width, baseRep.Height, 0, 255);
             }
         } else {
             draw_button_icon_with_hover(gr, b.img, bx, by, bw, bh, t, pScale);
@@ -1057,6 +1123,13 @@ function on_script_unload() {
         if (gearCache[k]) {
             try {
                 gearCache[k].Dispose();
+            } catch (e) { }
+        }
+    }
+    for (const k in repeatIconCache) {
+        if (repeatIconCache[k]) {
+            try {
+                repeatIconCache[k].Dispose();
             } catch (e) { }
         }
     }

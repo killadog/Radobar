@@ -7,7 +7,7 @@ if "%TARGET_DIR:~-1%"=="\" set "TARGET_DIR=%TARGET_DIR:~0,-1%"
 set "SELF_PATH=%~f0"
 
 echo ========================================================
-echo  Radobar - Portable Build Backup
+echo  Radobar - Portable Build Backup (.zip)
 echo  Working folder: %TARGET_DIR%
 echo ========================================================
 echo.
@@ -51,12 +51,15 @@ if ($running.Count -gt 0) {
     }
 }
 
-Write-Host '[2/6] Creating backup folder...'
+Write-Host '[2/6] Preparing backup staging folder...'
 $stamp = Get-Date -Format 'yyyyMMdd_HHmm'
 $backupRoot = Join-Path $targetDir 'Backup'
-$backupDir = Join-Path $backupRoot ('radobar_backup_' + $stamp)
+$baseName = 'radobar_backup_' + $stamp
+$backupDir = Join-Path $backupRoot $baseName
+$zipPath = Join-Path $backupRoot ($baseName + '.zip')
+if (Test-Path $backupDir) { Remove-Item -Path $backupDir -Recurse -Force -ErrorAction SilentlyContinue }
+if (Test-Path $zipPath) { Remove-Item -Path $zipPath -Force -ErrorAction SilentlyContinue }
 New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
-Write-Host ('      Folder: ' + $backupDir)
 
 Write-Host '[3/6] Copying Data folder (excluding Data\Music)...'
 $srcData = Join-Path $targetDir 'Data'
@@ -97,7 +100,7 @@ foreach ($sub in @('playlists-v2.0', 'user-components-x64')) {
     }
 }
 
-Write-Host '[6/6] Copying configuration files and root .bat scripts...'
+Write-Host '[6/6] Copying config files and compressing to .zip...'
 foreach ($fileName in @('config.sqlite', 'metadb.sqlite', 'radio.sqlite', 'theme.fth')) {
     $srcFile = Join-Path $srcProfile $fileName
     if (Test-Path $srcFile) {
@@ -116,6 +119,11 @@ if (Test-Path $portMarker) {
     Copy-Item -Path $portMarker -Destination $backupDir -Force
 }
 
-Write-Host ''
-Write-Host ('[DONE] Backup created: ' + $backupDir) -ForegroundColor Green
+Compress-Archive -Path (Join-Path $backupDir '*') -DestinationPath $zipPath -CompressionLevel Optimal -Force
+Remove-Item -Path $backupDir -Recurse -Force -ErrorAction SilentlyContinue
 
+$zipSizeMb = [string]::Format([System.Globalization.CultureInfo]::InvariantCulture, '{0:0.0} MB', ((Get-Item $zipPath).Length / 1MB))
+Write-Host ''
+Write-Host ('[DONE] Backup created: ' + $zipPath + ' (' + $zipSizeMb + ')') -ForegroundColor Green
+
+pause

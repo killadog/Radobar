@@ -83,6 +83,34 @@ const TRAFFIC_FILE = ROOT_DIR + "Data" + BS + "radio_traffic.json";
 const LAST_TRACKS_FILE = ROOT_DIR + "Data" + BS + "playlist_last_tracks.json";
 const LOCKS_FILE = ROOT_DIR + "Data" + BS + "playlist_locks.json";
 const FOLDER_LINKS_FILE = ROOT_DIR + "Data" + BS + "playlist_folders.json";
+
+function load_playlist_locks() {
+    try {
+        if (utils.IsFile(LOCKS_FILE)) {
+            const obj = JSON.parse(utils.ReadTextFile(LOCKS_FILE));
+            if (obj && typeof obj === "object")
+                return obj;
+        }
+    } catch (e) { }
+    return {};
+}
+
+function save_playlist_locks(locks) {
+    try {
+        utils.WriteTextFile(LOCKS_FILE, JSON.stringify(locks, null, 2));
+    } catch (e) { }
+}
+
+function is_playlist_locked(idx, locksMap) {
+    if (idx < 0 || idx >= plman.PlaylistCount)
+        return false;
+    if (plman.IsPlaylistLocked(idx))
+        return true;
+    const plName = plman.GetPlaylistName(idx);
+    const map = locksMap || load_playlist_locks();
+    return Boolean(Object.prototype.hasOwnProperty.call(map, plName) && Object.getOwnPropertyDescriptor(map, plName).value);
+}
+
 const RADIO_NAMES_FILE = ROOT_DIR + "Data" + BS + "radio_names.json";
 const EFFECTS_DIR = ROOT_DIR + "Data" + BS + "Effects" + BS;
 const RADIO_DIR = ROOT_DIR + "Data" + BS + "Radio_Covers" + BS;

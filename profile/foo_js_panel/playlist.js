@@ -967,6 +967,38 @@ function execute_delete_tracks_to_recycle_bin(p, selectedIndices, localFiles) {
         }, 1400);
     }, 200);
 }
+function request_remove_selected_tracks(p) {
+    if (p < 0 || p >= plman.PlaylistCount || is_playlist_locked(p))
+        return;
+    const sel = plman.GetPlaylistSelectedItems(p);
+    if (sel.Count === 0)
+        return;
+    let confirmMsg = "";
+    if (sel.Count === 1) {
+        let trackTitle = "";
+        for (let i = 0; i < rows.length; i++) {
+            if (plman.IsPlaylistItemSelected(p, i)) {
+                trackTitle = String(rows.at(i).left || "");
+                break;
+            }
+        }
+        if (!trackTitle) {
+            trackTitle = tfLeftLocal.EvalWithMetadb(sel.Item(0));
+        }
+        confirmMsg = L("pl_rem_confirm_one", trackTitle);
+    } else {
+        confirmMsg = L("pl_rem_confirm_many", sel.Count);
+    }
+    open_confirm_dialog({
+        title: L("pl_rem_confirm_title"),
+        message: confirmMsg
+    }, function () {
+        if (p < 0 || p >= plman.PlaylistCount || is_playlist_locked(p))
+            return;
+        plman.UndoBackup(p);
+        plman.RemovePlaylistSelection(p, false);
+    });
+}
 function delete_selected_tracks_to_recycle_bin(p) {
     if (p < 0 || p >= plman.PlaylistCount || is_playlist_locked(p))
         return;
@@ -1834,8 +1866,7 @@ function on_mouse_rbtn_up(x, y) {
         mark_manual_track_switch();
         plman.ExecutePlaylistDefaultAction(p, r);
     } else if (id === 2 && !locked) {
-        plman.UndoBackup(p);
-        plman.RemovePlaylistSelection(p, false);
+        request_remove_selected_tracks(p);
     } else if (id === 6 && !locked) {
         delete_selected_tracks_to_recycle_bin(p);
     } else if (id === 3 && !locked) {
@@ -2044,8 +2075,7 @@ function on_key_down(vk) {
     if (vk === VK_DELETE) {
         if (is_playlist_locked(p))
             return true;
-        plman.UndoBackup(p);
-        plman.RemovePlaylistSelection(p, false);
+        request_remove_selected_tracks(p);
         return true;
     }
     if (vk === VK_RETURN) {

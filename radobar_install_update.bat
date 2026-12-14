@@ -39,6 +39,23 @@ function Read-HostTimed([string]$prompt) {
     }
 }
 
+$targetDir = $env:TARGET_DIR
+$isExistingInstall = (Test-Path (Join-Path $targetDir 'foobar2000.exe')) -or (Test-Path (Join-Path $targetDir 'Data\common.js')) -or (Test-Path (Join-Path $targetDir 'Data\radobar_version.txt')) -or (Test-Path (Join-Path $targetDir 'portable_mode_enabled'))
+if (-not $isExistingInstall) {
+    $selfName = [System.IO.Path]::GetFileName($env:SELF_PATH)
+    $foreignItems = @(Get-ChildItem -Path $targetDir -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne $selfName })
+    if ($foreignItems.Count -gt 0) {
+        Write-Host ('ALARM! Current folder (' + $targetDir + ') is not empty! (' + $foreignItems.Count + ' item(s) found)') -ForegroundColor Red
+        Write-Host 'Installing Radobar into a non-empty folder (e.g. Downloads or Desktop) may mix files.' -ForegroundColor Yellow
+        $ansDirty = Read-HostTimed 'Continue anyway? (y/N, default N)'
+        if ($ansDirty.Trim() -notmatch '^(y|yes|д|да)$') {
+            Write-Host 'Installation aborted by user.' -ForegroundColor Yellow
+            exit 0
+        }
+        Write-Host ''
+    }
+}
+
 $autoMode = $true
 if ($env:AUTO_ARG -match '^(/|-)?auto$') {
     $autoMode = $true

@@ -899,11 +899,8 @@ function on_paint(gr) {
                 gr.DrawImage(baseGear, bx, by, bw, bh, 0, 0, baseGear.Width, baseGear.Height, 0, 255);
             }
         } else if (b.id === "repeat") {
-            const ordNow = plman.PlaybackOrder;
-            const isRepActive = (ordNow === 1 || ordNow === 2);
-            const isRepOne = (ordNow === 2);
-            const idleRepCol = isRepActive ? uiTheme.accent : 0xFFA4A8B0;
-            const baseRep = getSmoothRepeatIcon(bw, idleRepCol, isRepOne);
+            const isRepOne = (plman.PlaybackOrder === 2);
+            const baseRep = getSmoothRepeatIcon(bw, CTRL_SETTINGS.gearIdleColor, isRepOne);
             if (t > 0.01) {
                 const hoverAlpha = Math.round(255 * Math.min(1, t));
                 const baseAlpha = 255 - hoverAlpha;

@@ -10,6 +10,46 @@ function tpIsLightBg(bgCol) {
     return (0.299 * r + 0.587 * g + 0.114 * b) > 135;
 }
 
+function tpChainSegments(segs) {
+    const total = segs.length >> 2;
+    if (total === 0) return [];
+    const used = new Uint8Array(total);
+    const chains = [];
+    const eps = 0.05;
+
+    for (let i = 0; i < total; i++) {
+        if (used[i]) continue;
+        used[i] = 1;
+        const base = i * 4;
+        const pts = [segs[base], segs[base + 1], segs[base + 2], segs[base + 3]];
+
+        let extended = true;
+        while (extended) {
+            extended = false;
+            const tailX = pts[pts.length - 2];
+            const tailY = pts[pts.length - 1];
+            for (let j = 0; j < total; j++) {
+                if (used[j]) continue;
+                const b = j * 4;
+                if (Math.abs(segs[b] - tailX) < eps && Math.abs(segs[b + 1] - tailY) < eps) {
+                    used[j] = 1;
+                    pts.push(segs[b + 2], segs[b + 3]);
+                    extended = true;
+                    break;
+                }
+                if (Math.abs(segs[b + 2] - tailX) < eps && Math.abs(segs[b + 3] - tailY) < eps) {
+                    used[j] = 1;
+                    pts.push(segs[b], segs[b + 1]);
+                    extended = true;
+                    break;
+                }
+            }
+        }
+        chains.push(pts);
+    }
+    return chains;
+}
+
 function tpBuildGeometry(seed) {
     const ts = tpTileSize;
     const step = 6;
@@ -31,26 +71,30 @@ function tpBuildGeometry(seed) {
 
     for (let j = 0; j <= rows; j++) {
         const v = (((j % rows) / rows) * twoPi) * dirY + shiftV;
+        const rowOff = j * (cols + 1);
         for (let i = 0; i <= cols; i++) {
             const u = (((i % cols) / cols) * twoPi) * dirX + shiftU;
             const h1 = Math.sin(u + 0.45 * Math.sin(v));
             const h2 = Math.cos(v + 0.50 * Math.cos(u * 2.0));
             const h3 = 0.45 * Math.sin(u * 2.0 - v + 0.35 * Math.sin(u + v));
             const h4 = 0.22 * Math.cos(u * 3.0 + v * 2.0);
-            grid[j * (cols + 1) + i] = (h1 + h2 + h3 + h4) * 0.32;
+            grid[rowOff + i] = (h1 + h2 + h3 + h4) * 0.32;
         }
     }
 
     const peaks = [];
-    for (let j = 2; j < rows - 1; j++) {
-        for (let i = 2; i < cols - 1; i++) {
-            const c = grid[j * (cols + 1) + i];
-            if (c > 0.46 &&
-                c >= grid[(j - 1) * (cols + 1) + i] &&
-                c >= grid[(j + 1) * (cols + 1) + i] &&
-                c >= grid[j * (cols + 1) + (i - 1)] &&
-                c >= grid[j * (cols + 1) + (i + 1)]) {
-                peaks.push(i * step, j * step);
+    for (let j = 0; j < rows; j++) {
+        const jm = ((j - 1 + rows) % rows) * (cols + 1);
+        const jc = j * (cols + 1);
+        const jp = ((j + 1) % rows) * (cols + 1);
+        for (let i = 0; i < cols; i++) {
+            const c = grid[jc + i];
+            if (c > 0.46) {
+                const im = (i - 1 + cols) % cols;
+                const ip = (i + 1) % cols;
+                if (c >= grid[jm + i] && c >= grid[jp + i] && c >= grid[jc + im] && c >= grid[jc + ip]) {
+                    peaks.push(i * step, j * step);
+                }
             }
         }
     }
@@ -116,20 +160,24 @@ function tpBuildGeometry(seed) {
         }
     }
 
-    return { normal: normalSegs, accent: accentSegs, peaks: peaks };
+    return {
+        normalChains: tpChainSegments(normalSegs),
+        accentChains: tpChainSegments(accentSegs),
+        peaks: peaks
+    };
 }
 
 function tpGetTile(bgCol, accentCol, seed) {
     const lightMode = tpIsLightBg(bgCol);
     const acRgb = accentCol & 0x00FFFFFF;
     const s = seed || 0;
-    const cacheName = "topo-lines-v5-" + (lightMode ? "L-" : "D-") + acRgb + "-s" + s;
+    const cacheName = "topo-lines-v6-" + (lightMode ? "L-" : "D-") + acRgb + "-s" + s;
 
     return get_or_create_effect_tile(cacheName, tpTileSize, tpTileSize, function (g) {
         g.SetSmoothingMode(4);
         const geom = tpBuildGeometry(s);
 
-        // 1. Мягкая подсветка возвышенностей под пиками (очень быстро и без лесенок)
+        // 1. Мягкая подсветка возвышенностей под пиками (бесшовно по всем краям тайла)
         for (let p = 0; p < geom.peaks.length; p += 2) {
             const px = geom.peaks[p];
             const py = geom.peaks[p + 1];
@@ -149,46 +197,48 @@ function tpGetTile(bgCol, accentCol, seed) {
             }
         }
 
-        // 2. Тонкая тактическая сетка
+        // 2. Тонкая чёткая тактическая сетка
         const gridStep = 72;
         const gridCol = lightMode ? ((8 << 24) | 0x000000) >>> 0 : ((8 << 24) | 0xFFFFFF) >>> 0;
         for (let pos = 0; pos < tpTileSize; pos += gridStep) {
-            g.DrawLine(pos, 0, pos, tpTileSize, 1.0, gridCol);
-            g.DrawLine(0, pos, tpTileSize, pos, 1.0, gridCol);
+            g.FillSolidRect(pos, 0, 1, tpTileSize, gridCol);
+            g.FillSolidRect(0, pos, tpTileSize, 1, gridCol);
         }
 
-        // 3. Плавные изолинии
+        // 3. Непрерывные плавные изолинии без стыковых точек
         const baseLineCol = lightMode ? ((16 << 24) | 0x000000) >>> 0 : ((18 << 24) | 0xFFFFFF) >>> 0;
         const accentLineCol = ((lightMode ? 42 : 48) << 24 | acRgb) >>> 0;
 
-        const nSegs = geom.normal;
-        for (let i = 0; i < nSegs.length; i += 4) {
-            g.DrawLine(nSegs[i], nSegs[i + 1], nSegs[i + 2], nSegs[i + 3], 0.9, baseLineCol);
+        for (let i = 0; i < geom.normalChains.length; i++) {
+            const pts = geom.normalChains[i];
+            for (let k = 0; k < pts.length - 2; k += 2) {
+                g.DrawLine(pts[k], pts[k + 1], pts[k + 2], pts[k + 3], 0.9, baseLineCol);
+            }
+        }
+        for (let i = 0; i < geom.accentChains.length; i++) {
+            const pts = geom.accentChains[i];
+            for (let k = 0; k < pts.length - 2; k += 2) {
+                g.DrawLine(pts[k], pts[k + 1], pts[k + 2], pts[k + 3], 1.25, accentLineCol);
+            }
         }
 
-        const aSegs = geom.accent;
-        for (let i = 0; i < aSegs.length; i += 4) {
-            g.DrawLine(aSegs[i], aSegs[i + 1], aSegs[i + 2], aSegs[i + 3], 1.25, accentLineCol);
-        }
-
-        // 4. Отметки пиков
+        // 4. Бесшовные отметки пиков
         const peakCol = ((lightMode ? 65 : 75) << 24 | acRgb) >>> 0;
         for (let p = 0; p < geom.peaks.length; p += 2) {
             const px = geom.peaks[p];
             const py = geom.peaks[p + 1];
-            g.DrawEllipse(px - 3, py - 3, 6, 6, 1.0, peakCol);
-            g.FillSolidRect(px - 1, py - 1, 2, 2, peakCol);
+            for (let ox = -tpTileSize; ox <= tpTileSize; ox += tpTileSize) {
+                for (let oy = -tpTileSize; oy <= tpTileSize; oy += tpTileSize) {
+                    const x = px + ox;
+                    const y = py + oy;
+                    if (x >= -6 && x <= tpTileSize + 6 && y >= -6 && y <= tpTileSize + 6) {
+                        g.DrawEllipse(x - 3, y - 3, 6, 6, 1.0, peakCol);
+                        g.FillSolidRect(x - 1, y - 1, 2, 2, peakCol);
+                    }
+                }
+            }
         }
     });
-}
-
-function draw_matte_bg(gr, w, h, theme) {
-    if (w <= 0 || h <= 0) return;
-    const bgCol = (theme && theme.bg !== undefined) ? (theme.bg >>> 0) : 0xFF111113;
-    const accentCol = (theme && theme.accent !== undefined) ? (theme.accent >>> 0) : 0xFFFF8C00;
-    const seed = (theme && theme.effectSeed) || 0;
-    gr.FillSolidRect(0, 0, w, h, bgCol);
-    draw_tiled_effect(gr, w, h, tpGetTile(bgCol, accentCol, seed));
 }
 
 function draw_matte_overlay(gr, w, h, theme) {
@@ -197,6 +247,13 @@ function draw_matte_overlay(gr, w, h, theme) {
     const accentCol = (theme && theme.accent !== undefined) ? (theme.accent >>> 0) : 0xFFFF8C00;
     const seed = (theme && theme.effectSeed) || 0;
     draw_tiled_effect(gr, w, h, tpGetTile(bgCol, accentCol, seed));
+}
+
+function draw_matte_bg(gr, w, h, theme) {
+    if (w <= 0 || h <= 0) return;
+    const bgCol = (theme && theme.bg !== undefined) ? (theme.bg >>> 0) : 0xFF111113;
+    gr.FillSolidRect(0, 0, w, h, bgCol);
+    draw_matte_overlay(gr, w, h, theme);
 }
 
 function reset_matte_cache() {}

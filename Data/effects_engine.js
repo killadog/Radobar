@@ -239,22 +239,6 @@ function draw_matte_bg(gr, w, h, theme) {
     }
     const inst = get_cached_effect_inst(eff, false);
     if (inst && inst.drawBg) {
-        if (inst.isAnimated) {
-            const bucket = bgMasterBucket || ((Date.now() / 80) | 0);
-            const pos = (typeof get_panel_global_pos === "function") ? get_panel_global_pos() : { x: 0, y: 0 };
-            const fKey = "bg-" + eff + "-" + w + "x" + h + "-" + pos.x + "," + pos.y + "-" + bucket + "-" + ((theme && theme.bg) >>> 0) + "-" + ((theme && theme.accent) >>> 0);
-            if (!animFrameBmp || animFrameKey !== fKey) {
-                clear_anim_frame_bmp();
-                const bmp = gdi.CreateImage(w, h);
-                const bgGr = bmp.GetGraphics();
-                inst.drawBg(bgGr, w, h, theme);
-                bmp.ReleaseGraphics(bgGr);
-                animFrameBmp = bmp;
-                animFrameKey = fKey;
-            }
-            gr.DrawImage(animFrameBmp, 0, 0, w, h, 0, 0, w, h);
-            return;
-        }
         inst.drawBg(gr, w, h, theme);
     } else {
         gr.FillSolidRect(0, 0, w, h, theme ? theme.bg : 0xFF111113);
@@ -270,22 +254,6 @@ function draw_matte_overlay(gr, w, h, theme) {
     }
     const inst = get_cached_effect_inst(eff, false);
     if (inst && inst.drawOverlay) {
-        if (inst.isAnimated) {
-            const bucket = bgMasterBucket || ((Date.now() / 80) | 0);
-            const pos = (typeof get_panel_global_pos === "function") ? get_panel_global_pos() : { x: 0, y: 0 };
-            const fKey = "ov-" + eff + "-" + w + "x" + h + "-" + pos.x + "," + pos.y + "-" + bucket + "-" + ((theme && theme.bg) >>> 0) + "-" + ((theme && theme.accent) >>> 0);
-            if (!animFrameBmp || animFrameKey !== fKey) {
-                clear_anim_frame_bmp();
-                const bmp = gdi.CreateImage(w, h);
-                const ovGr = bmp.GetGraphics();
-                inst.drawOverlay(ovGr, w, h, theme);
-                bmp.ReleaseGraphics(ovGr);
-                animFrameBmp = bmp;
-                animFrameKey = fKey;
-            }
-            gr.DrawImage(animFrameBmp, 0, 0, w, h, 0, 0, w, h);
-            return;
-        }
         inst.drawOverlay(gr, w, h, theme);
     }
 }

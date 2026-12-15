@@ -3,6 +3,11 @@
 // @animated: true
 
 const lcCellSize = 460;
+const lcNodeCount = 11;
+const lcCurX = new Float32Array(lcNodeCount);
+const lcCurY = new Float32Array(lcNodeCount);
+const lcEdges = new Float64Array(lcNodeCount * lcNodeCount * 6);
+
 let lcNodesCache = null;
 let lcLastSeed = -1;
 
@@ -41,10 +46,9 @@ function lcGetNodes(seed) {
         return st / 4294967296;
     }
 
-    const nodes = [];
-    const count = 11;
-    for (let i = 0; i < count; i++) {
-        nodes.push({
+    const nodes = new Array(lcNodeCount);
+    for (let i = 0; i < lcNodeCount; i++) {
+        nodes[i] = {
             bx: rnd() * lcCellSize,
             by: rnd() * lcCellSize,
             ax: 28 + rnd() * 44,
@@ -55,7 +59,7 @@ function lcGetNodes(seed) {
             py: rnd() * Math.PI * 2,
             accent: rnd() < 0.48,
             big: rnd() < 0.4
-        });
+        };
     }
     lcNodesCache = nodes;
     return nodes;
@@ -73,32 +77,29 @@ function lcRender(gr, w, h, theme) {
     const t = Date.now() * 0.001;
     const ts = lcCellSize;
     const halfTs = ts * 0.5;
-    const count = nodes.length;
 
-    const curX = new Float32Array(count);
-    const curY = new Float32Array(count);
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < lcNodeCount; i++) {
         const n = nodes[i];
         let x = (n.bx + Math.sin(t * n.fx + n.px) * n.ax) % ts;
         let y = (n.by + Math.cos(t * n.fy + n.py) * n.ay) % ts;
         if (x < 0) x += ts;
         if (y < 0) y += ts;
-        curX[i] = x;
-        curY[i] = y;
+        lcCurX[i] = x;
+        lcCurY[i] = y;
     }
 
     const maxDist = 155;
     const maxDistSq = maxDist * maxDist;
     const invMaxDistSq = 1.0 / maxDistSq;
-    const edges = [];
+    let edgePtr = 0;
 
-    for (let i = 0; i < count; i++) {
-        const x1 = curX[i];
-        const y1 = curY[i];
+    for (let i = 0; i < lcNodeCount; i++) {
+        const x1 = lcCurX[i];
+        const y1 = lcCurY[i];
         const ac1 = nodes[i].accent;
-        for (let j = i + 1; j < count; j++) {
-            let dx = curX[j] - x1;
-            let dy = curY[j] - y1;
+        for (let j = i + 1; j < lcNodeCount; j++) {
+            let dx = lcCurX[j] - x1;
+            let dy = lcCurY[j] - y1;
             if (dx > halfTs) dx -= ts;
             else if (dx < -halfTs) dx += ts;
             if (dy > halfTs) dy -= ts;
@@ -107,12 +108,19 @@ function lcRender(gr, w, h, theme) {
             const d2 = dx * dx + dy * dy;
             if (d2 > 9 && d2 < maxDistSq) {
                 const k = 1.0 - d2 * invMaxDistSq;
-                const bothAc = ac1 && nodes[j].accent;
-                const oneAc = ac1 || nodes[j].accent;
+                const ac2 = nodes[j].accent;
+                const bothAc = ac1 && ac2;
+                const oneAc = ac1 || ac2;
                 const alpha = Math.max(5, ((bothAc ? 110 : (oneAc ? 68 : 50)) * k) | 0);
                 const lineRgb = (bothAc || (oneAc && k > 0.35)) ? acRgb : baseRgb;
-                const lineCol = ((alpha << 24) | lineRgb) >>> 0;
-                edges.push(x1, y1, x1 + dx, y1 + dy, bothAc ? 1.4 : 1.0, lineCol);
+
+                lcEdges[edgePtr] = x1;
+                lcEdges[edgePtr + 1] = y1;
+                lcEdges[edgePtr + 2] = x1 + dx;
+                lcEdges[edgePtr + 3] = y1 + dy;
+                lcEdges[edgePtr + 4] = bothAc ? 1.4 : 1.0;
+                lcEdges[edgePtr + 5] = ((alpha << 24) | lineRgb) >>> 0;
+                edgePtr += 6;
             }
         }
     }
@@ -122,27 +130,31 @@ function lcRender(gr, w, h, theme) {
     const endCol = Math.floor((pos.x + w) / ts) + 1;
     const startRow = Math.floor(pos.y / ts) - 1;
     const endRow = Math.floor((pos.y + h) / ts) + 1;
+    const margin = maxDist + 14;
 
     for (let row = startRow; row <= endRow; row++) {
         const baseY = row * ts - pos.y;
+        if (baseY > h + margin || baseY + ts < -margin) continue;
+
         for (let col = startCol; col <= endCol; col++) {
             const baseX = col * ts - pos.x;
+            if (baseX > w + margin || baseX + ts < -margin) continue;
 
-            for (let e = 0; e < edges.length; e += 6) {
-                const x1 = baseX + edges[e];
-                const y1 = baseY + edges[e + 1];
-                const x2 = baseX + edges[e + 2];
-                const y2 = baseY + edges[e + 3];
+            for (let e = 0; e < edgePtr; e += 6) {
+                const x1 = baseX + lcEdges[e];
+                const y1 = baseY + lcEdges[e + 1];
+                const x2 = baseX + lcEdges[e + 2];
+                const y2 = baseY + lcEdges[e + 3];
                 if ((x1 < -4 && x2 < -4) || (x1 > w + 4 && x2 > w + 4) ||
                     (y1 < -4 && y2 < -4) || (y1 > h + 4 && y2 > h + 4)) {
                     continue;
                 }
-                gr.DrawLine(x1, y1, x2, y2, edges[e + 4], edges[e + 5]);
+                gr.DrawLine(x1, y1, x2, y2, lcEdges[e + 4], lcEdges[e + 5]);
             }
 
-            for (let i = 0; i < count; i++) {
-                const x = baseX + curX[i];
-                const y = baseY + curY[i];
+            for (let i = 0; i < lcNodeCount; i++) {
+                const x = baseX + lcCurX[i];
+                const y = baseY + lcCurY[i];
                 if (x < -12 || x > w + 12 || y < -12 || y > h + 12) continue;
                 const n = nodes[i];
                 const spSize = n.big ? 14 : 10;
@@ -168,5 +180,5 @@ function draw_matte_overlay(gr, w, h, theme) {
 
 function reset_matte_cache() {
     lcNodesCache = null;
+    lcLastSeed = -1;
 }
-

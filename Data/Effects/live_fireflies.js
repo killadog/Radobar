@@ -3,9 +3,9 @@
 // @animated: true
 
 const ffCellSize = 300;
+const ffCount = 18;
 let ffListCache = null;
 let ffLastSeed = -1;
-const ffSpriteCache = {};
 
 function ffIsLightBg(bgCol) {
     const r = (bgCol >> 16) & 0xFF;
@@ -14,41 +14,27 @@ function ffIsLightBg(bgCol) {
     return (0.299 * r + 0.587 * g + 0.114 * b) > 135;
 }
 
-function ffDrawSpriteToGraphics(g, size, rgbCol, isAccent) {
-    g.SetSmoothingMode(4);
-    const cx = size * 0.5;
-    const cy = size * 0.5;
-    const maxR = size * 0.46;
-
-    const steps = 6;
-    for (let i = steps; i >= 1; i--) {
-        const t = i / steps;
-        const r = maxR * t;
-        const alpha = Math.max(2, Math.round((isAccent ? 38 : 30) * Math.pow(1.0 - t * 0.85, 1.6)));
-        const col = ((alpha << 24) | (rgbCol & 0x00FFFFFF)) >>> 0;
-        g.FillEllipse(cx - r, cy - r, r * 2, r * 2, col);
-    }
-
-    const coreR = Math.max(1.2, size * 0.11);
-    const coreCol = ((220 << 24) | (rgbCol & 0x00FFFFFF)) >>> 0;
-    g.FillEllipse(cx - coreR, cy - coreR, coreR * 2, coreR * 2, coreCol);
-}
-
 function ffGetSprite(size, rgbCol, isAccent) {
     const key = "live_fireflies_" + size + "_" + (rgbCol >>> 0) + "_" + (isAccent ? 1 : 0);
-    if (typeof get_or_create_effect_tile === "function") {
-        return get_or_create_effect_tile(key, size, size, (g) => {
-            ffDrawSpriteToGraphics(g, size, rgbCol, isAccent);
-        });
-    }
-    if (!ffSpriteCache[key]) {
-        const bmp = gdi.CreateImage(size, size);
-        const g = bmp.GetGraphics();
-        ffDrawSpriteToGraphics(g, size, rgbCol, isAccent);
-        bmp.ReleaseGraphics(g);
-        ffSpriteCache[key] = bmp;
-    }
-    return ffSpriteCache[key];
+    return get_or_create_effect_tile(key, size, size, function (g) {
+        g.SetSmoothingMode(4);
+        const cx = size * 0.5;
+        const cy = size * 0.5;
+        const maxR = size * 0.46;
+
+        const steps = 6;
+        for (let i = steps; i >= 1; i--) {
+            const t = i / steps;
+            const r = maxR * t;
+            const alpha = Math.max(2, Math.round((isAccent ? 38 : 30) * Math.pow(1.0 - t * 0.85, 1.6)));
+            const col = ((alpha << 24) | (rgbCol & 0x00FFFFFF)) >>> 0;
+            g.FillEllipse(cx - r, cy - r, r * 2, r * 2, col);
+        }
+
+        const coreR = Math.max(1.2, size * 0.11);
+        const coreCol = ((220 << 24) | (rgbCol & 0x00FFFFFF)) >>> 0;
+        g.FillEllipse(cx - coreR, cy - coreR, coreR * 2, coreR * 2, coreCol);
+    });
 }
 
 function ffGetFlies(seed) {
@@ -63,11 +49,10 @@ function ffGetFlies(seed) {
         return st / 4294967296;
     }
 
-    const flies = [];
-    const count = 18;
-    for (let i = 0; i < count; i++) {
+    const flies = new Array(ffCount);
+    for (let i = 0; i < ffCount; i++) {
         const isBig = rnd() < 0.35;
-        flies.push({
+        flies[i] = {
             bx: rnd() * ffCellSize,
             by: rnd() * ffCellSize,
             vx: (rnd() - 0.5) * 14,
@@ -79,7 +64,7 @@ function ffGetFlies(seed) {
             pulsePhase: rnd() * Math.PI * 2,
             accent: rnd() < 0.65,
             size: isBig ? 26 : 18
-        });
+        };
     }
     ffListCache = flies;
     return flies;
@@ -103,30 +88,31 @@ function ffRender(gr, w, h, theme) {
     const startRow = Math.floor(pos.y / ts) - 1;
     const endRow = Math.floor((pos.y + h) / ts) + 1;
 
-    for (let i = 0; i < flies.length; i++) {
+    for (let i = 0; i < ffCount; i++) {
         const f = flies[i];
+
+        const pulse = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(t * f.pulseFreq + f.pulsePhase));
+        const alpha = (255 * pulse) | 0;
+        if (alpha <= 8) continue;
 
         let fx = (f.bx + f.vx * t + Math.sin(t * f.swayFreq + f.swayPhase) * f.swayAmp) % ts;
         let fy = (f.by + f.vy * t + Math.cos(t * f.swayFreq * 0.7 + f.swayPhase) * (f.swayAmp * 0.5)) % ts;
         if (fx < 0) fx += ts;
         if (fy < 0) fy += ts;
 
-        const pulse = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(t * f.pulseFreq + f.pulsePhase));
-        const alpha = Math.round(255 * pulse);
-        if (alpha <= 8) continue;
-
-        const sprite = ffGetSprite(f.size, f.accent ? acRgb : warmRgb, f.accent);
-        const half = f.size >> 1;
+        const sz = f.size;
+        const half = sz >> 1;
+        const sprite = ffGetSprite(sz, f.accent ? acRgb : warmRgb, f.accent);
 
         for (let row = startRow; row <= endRow; row++) {
-            const drawY = Math.round(row * ts - pos.y + fy - half);
-            if (drawY + f.size < 0 || drawY > h) continue;
+            const drawY = (row * ts - pos.y + fy - half) | 0;
+            if (drawY + sz < 0 || drawY > h) continue;
 
             for (let col = startCol; col <= endCol; col++) {
-                const drawX = Math.round(col * ts - pos.x + fx - half);
-                if (drawX + f.size < 0 || drawX > w) continue;
+                const drawX = (col * ts - pos.x + fx - half) | 0;
+                if (drawX + sz < 0 || drawX > w) continue;
 
-                gr.DrawImage(sprite, drawX, drawY, f.size, f.size, 0, 0, f.size, f.size, 0, alpha);
+                gr.DrawImage(sprite, drawX, drawY, sz, sz, 0, 0, sz, sz, 0, alpha);
             }
         }
     }
@@ -146,10 +132,5 @@ function draw_matte_overlay(gr, w, h, theme) {
 
 function reset_matte_cache() {
     ffListCache = null;
-    for (const k in ffSpriteCache) {
-        if (ffSpriteCache[k] && typeof ffSpriteCache[k].Dispose === "function") {
-            try { ffSpriteCache[k].Dispose(); } catch (e) {}
-        }
-        delete ffSpriteCache[k];
-    }
+    ffLastSeed = -1;
 }

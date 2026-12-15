@@ -16,6 +16,8 @@ const dbgLogs = [];
 const dbgTimers = {};
 let dbgHudBmp = null;
 let dbgHudDirty = true;
+let dbgFontTitle = null;
+let dbgFontMono = null;
 
 function dbg_pad2(n) {
     return n < 10 ? ("0" + n) : String(n);
@@ -240,8 +242,14 @@ function rebuild_dbg_hud_bmp(hudW, hudH) {
     }
     const bmp = gdi.CreateImage(hudW, hudH);
     const g = bmp.GetGraphics();
-    const fTitle = gdi.Font("Consolas", 13, 1);
-    const fMono = gdi.Font("Consolas", 12, 0);
+    if (!dbgFontTitle) {
+        dbgFontTitle = gdi.Font("Consolas", 13, 1);
+    }
+    if (!dbgFontMono) {
+        dbgFontMono = gdi.Font("Consolas", 12, 0);
+    }
+    const fTitle = dbgFontTitle;
+    const fMono = dbgFontMono;
 
     g.FillSolidRect(0, 0, hudW, hudH, 0xF00D1015);
     g.DrawRect(0, 0, hudW - 1, hudH - 1, 1, 0xCC00E5FF);

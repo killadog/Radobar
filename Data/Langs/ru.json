@@ -133,5 +133,19 @@
     "vis_err_ver": "Требуется JS Panel 1.17+",
     "btn_yes": "Да",
     "btn_cancel": "Отмена",
-    "pl_search_placeholder": "Поиск по плейлисту..."
+    "pl_search_placeholder": "Поиск по плейлисту...",
+    "eq_title_on": "Эквалайзер (Вкл)",
+    "eq_title_off": "Эквалайзер (Выкл)",
+    "eq_ctx_presets_modal": "Пресеты эквалайзера...",
+    "eq_ctx_enable": "Включить эквалайзер",
+    "eq_ctx_reset": "Сбросить в 0 дБ",
+    "eq_ctx_back_vis": "Вернуться к визуализатору",
+    "eq_ctx_open_eq": "Настройка эквалайзера...",
+    "eq_save_title": "Сохранение пресета эквалайзера",
+    "eq_save_prompt": "Введите название пресета:",
+    "modal_eq_presets_title": "Пресеты эквалайзера",
+    "modal_eq_reset": "В 0 дБ",
+    "modal_eq_empty": "В папке Data\\EQ-Presets нет пресетов (.feq)",
+    "eq_del_confirm_title": "Удаление пресета эквалайзера",
+    "eq_del_confirm_msg": "Удалить пресет «{0}»?"
 }

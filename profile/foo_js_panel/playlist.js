@@ -1932,9 +1932,11 @@ function on_mouse_lbtn_up(x, y) {
     const isCtrl = utils.IsKeyPressed(VK_CONTROL);
     const p = playlist();
     if (downAt && r >= 0 && !isCtrl && !isShift) {
+        const targetRow = rows.at(r);
+        const realIdx = (targetRow && targetRow.realIdx !== undefined) ? targetRow.realIdx : r;
         plman.ClearPlaylistSelection(p);
-        plman.SetPlaylistSelectionSingle(p, r, true);
-        anchor = r;
+        plman.SetPlaylistSelectionSingle(p, realIdx, true);
+        anchor = realIdx;
         if (downAt.wasActive && downAt.row === r && !internalDrag && fb.IsPlaying) {
             fb.PlayOrPause();
         }
@@ -1975,11 +1977,13 @@ function on_mouse_rbtn_up(x, y) {
     if (p < 0)
         return true;
     const r = row_at(y);
-    if (r >= 0 && !plman.IsPlaylistItemSelected(p, r)) {
+    const rTarget = (r >= 0 && r < rows.length) ? rows.at(r) : null;
+    const realR = (rTarget && rTarget.realIdx !== undefined) ? rTarget.realIdx : r;
+    if (r >= 0 && !plman.IsPlaylistItemSelected(p, realR)) {
         plman.ClearPlaylistSelection(p);
-        plman.SetPlaylistSelectionSingle(p, r, true);
-        plman.SetPlaylistFocusItem(p, r);
-        anchor = r;
+        plman.SetPlaylistSelectionSingle(p, realR, true);
+        plman.SetPlaylistFocusItem(p, realR);
+        anchor = realR;
         window.Repaint();
     }
     const locked = is_pl_locked(p);
@@ -2044,9 +2048,9 @@ function on_mouse_rbtn_up(x, y) {
         ctx.BuildMenu(menu, 100);
     }
     const id = menu.TrackPopupMenu(x, y);
-    if (id === 1 && r >= 0) {
+    if (id === 1 && realR >= 0) {
         mark_manual_track_switch();
-        plman.ExecutePlaylistDefaultAction(p, r);
+        plman.ExecutePlaylistDefaultAction(p, realR);
     } else if (id === 2 && !locked) {
         request_remove_selected_tracks(p);
     } else if (id === 10 && !locked) {

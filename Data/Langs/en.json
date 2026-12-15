@@ -133,5 +133,19 @@
     "vis_err_ver": "JS Panel 1.17+ required",
     "btn_yes": "Yes",
     "btn_cancel": "Cancel",
-    "pl_search_placeholder": "Search playlist..."
+    "pl_search_placeholder": "Search playlist...",
+    "eq_title_on": "Equalizer (On)",
+    "eq_title_off": "Equalizer (Off)",
+    "eq_ctx_presets_modal": "Equalizer presets...",
+    "eq_ctx_enable": "Enable equalizer",
+    "eq_ctx_reset": "Reset to 0 dB",
+    "eq_ctx_back_vis": "Back to visualizer",
+    "eq_ctx_open_eq": "Eq. settings...",
+    "eq_save_title": "Save Equalizer Preset",
+    "eq_save_prompt": "Enter preset name:",
+    "modal_eq_presets_title": "Equalizer Presets",
+    "modal_eq_reset": "0 dB",
+    "modal_eq_empty": "No .feq presets found in Data\\EQ-Presets",
+    "eq_del_confirm_title": "Delete Equalizer Preset",
+    "eq_del_confirm_msg": "Delete preset \"{0}\"?"
 }

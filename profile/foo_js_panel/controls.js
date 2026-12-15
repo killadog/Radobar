@@ -75,6 +75,7 @@ function save_and_broadcast_theme() {
 }
 
 let isModalOpenInPlaylist = false;
+let eqPanelActive = false;
 let megaShuffleActive = Boolean(window.GetProperty("MegaShuffle", false));
 let megaShuffleBusy = false;
 let megaLastKey = "";
@@ -99,6 +100,7 @@ function set_mega_shuffle(state) {
         } catch (e) { }
     }
     window.NotifyOthers("mega_shuffle_changed", megaShuffleActive ? "1" : "0");
+    build_layout();
     window.Repaint();
 }
 
@@ -790,8 +792,14 @@ function build_layout() {
     }, {
         id: "eq",
         img: "equalizer.png",
-        active: false,
-        action: () => fb.RunMainMenuCommand("View/DSP/Equalizer")
+        active: eqPanelActive,
+        action: () => {
+            if (utils.IsKeyPressed(VK_SHIFT)) {
+                fb.RunMainMenuCommand("View/DSP/Equalizer");
+            } else {
+                window.NotifyOthers("toggle_vis_eq_mode", "");
+            }
+        }
     }, {
         id: "palette",
         img: "",
@@ -853,7 +861,9 @@ function draw_button_icon_with_hover(gr, imgName, x, y, w, h, hoverT, pressScale
 }
 function on_paint(gr) {
     if (typeof dbg_paint_start === "function") dbg_paint_start();
-    build_layout();
+    if (buttons.length === 0) {
+        build_layout();
+    }
     const w = window.Width,
         h = window.Height;
     draw_matte_bg(gr, w, h, uiTheme);
@@ -1065,9 +1075,11 @@ function on_playback_pause() {
     window.Repaint();
 }
 function on_playback_order_changed() {
+    build_layout();
     window.Repaint();
 }
 function on_main_menu(index) {
+    build_layout();
     window.Repaint();
 }
 function on_drag_enter(action) {
@@ -1078,6 +1090,7 @@ function on_drag_over(action) {
 }
 function on_size() {
     get_panel_global_pos();
+    build_layout();
 }
 function on_notify_data(name, info) {
     if (handle_panel_geom_notify(name, info))
@@ -1099,14 +1112,19 @@ function on_notify_data(name, info) {
         } catch (e) { }
     } else if (name === "modal_closed") {
         isModalOpenInPlaylist = false;
-    } else if (name === "modal_opened" || name === "open_podcast_chapters") {
+    } else if (name === "modal_opened" || name === "open_podcast_chapters" || name === "open_eq_presets") {
         isModalOpenInPlaylist = true;
     } else if (name === "manual_track_switch") {
         lastManualSwitchMs = Date.now();
+    } else if (name === "eq_mode_changed") {
+        eqPanelActive = (info === "1");
+        build_layout();
+        window.Repaint();
     } else if (name === "confirm_dialog_result" && info === "ctrl_reset_theme") {
         execute_reset_theme();
     }
 }
+
 function on_char(code) {
     if (forward_modal_char(code, isModalOpenInPlaylist))
         return true;

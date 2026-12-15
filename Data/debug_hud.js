@@ -1,0 +1,304 @@
+// Модуль отладочного HUD-терминала и профайлера для Radobar
+// Расположение: \Data\debug_hud.js
+
+const DBG_MAX_LOGS = 9;
+let dbgHudEnabled = false;
+let dbgPaintT0 = 0;
+
+let dbgFrameCount = 0;
+let dbgPaintSumMs = 0;
+let dbgPaintMaxMs = 0;
+let dbgLastReportMs = 0;
+let dbgNotifyCounter = 0;
+
+const dbgPanelStats = {};
+const dbgLogs = [];
+const dbgTimers = {};
+let dbgHudBmp = null;
+let dbgHudDirty = true;
+
+function dbg_pad2(n) {
+    return n < 10 ? ("0" + n) : String(n);
+}
+
+function dbg_pad3(n) {
+    if (n < 10) return "00" + n;
+    if (n < 100) return "0" + n;
+    return String(n);
+}
+
+function dbg_now_str() {
+    const d = new Date();
+    return dbg_pad2(d.getHours()) + ":" + dbg_pad2(d.getMinutes()) + ":" + dbg_pad2(d.getSeconds()) + "." + dbg_pad3(d.getMilliseconds());
+}
+
+function dbg_push_log_line(role, text) {
+    const line = "[" + dbg_now_str() + "] [" + role + "] " + String(text || "");
+    dbgLogs.push(line);
+    if (dbgLogs.length > DBG_MAX_LOGS) {
+        dbgLogs.shift();
+    }
+    dbgHudDirty = true;
+}
+
+function dbg_log(msg) {
+    if (!dbgHudEnabled)
+        return;
+    const role = get_panel_role_internal();
+    if (role === "pl") {
+        dbg_push_log_line(role, msg);
+        if (typeof window !== "undefined")
+            window.Repaint();
+    } else if (typeof window !== "undefined") {
+        try {
+            window.NotifyOthers("dbg_log_msg", JSON.stringify({ role: role, msg: String(msg || "") }));
+        } catch (e) { }
+    }
+}
+
+function dbg_time(tag) {
+    if (!dbgHudEnabled)
+        return;
+    dbgTimers[String(tag)] = Date.now();
+}
+
+function dbg_timeEnd(tag) {
+    if (!dbgHudEnabled)
+        return;
+    const k = String(tag);
+    if (dbgTimers[k] !== undefined) {
+        const dt = Date.now() - dbgTimers[k];
+        delete dbgTimers[k];
+        dbg_log(k + ": " + dt + " ms");
+    }
+}
+
+function dbg_count_notify() {
+    if (dbgHudEnabled) {
+        dbgNotifyCounter++;
+    }
+}
+
+function dbg_paint_start() {
+    if (!dbgHudEnabled)
+        return;
+    dbgPaintT0 = Date.now();
+}
+
+function dbg_paint_end() {
+    if (!dbgHudEnabled || dbgPaintT0 === 0)
+        return;
+    const dt = Date.now() - dbgPaintT0;
+    dbgPaintT0 = 0;
+    dbgFrameCount++;
+    dbgPaintSumMs += dt;
+    if (dt > dbgPaintMaxMs) {
+        dbgPaintMaxMs = dt;
+    }
+    const now = Date.now();
+    if (dbgLastReportMs === 0) {
+        dbgLastReportMs = now;
+        return;
+    }
+    const span = now - dbgLastReportMs;
+    if (span >= 500) {
+        const fps = Math.round((dbgFrameCount * 1000) / span);
+        const avgMs = dbgFrameCount > 0 ? (dbgPaintSumMs / dbgFrameCount).toFixed(1) : "0.0";
+        const nps = Math.round((dbgNotifyCounter * 1000) / span);
+        const role = get_panel_role_internal();
+        const statObj = {
+            role: role,
+            fps: fps,
+            avg: avgMs,
+            max: dbgPaintMaxMs,
+            nps: nps,
+            ts: now
+        };
+        dbgFrameCount = 0;
+        dbgPaintSumMs = 0;
+        dbgPaintMaxMs = 0;
+        dbgNotifyCounter = 0;
+        dbgLastReportMs = now;
+
+        if (role === "pl") {
+            dbgPanelStats[role] = statObj;
+            dbgHudDirty = true;
+        } else if (typeof window !== "undefined") {
+            try {
+                window.NotifyOthers("dbg_panel_stat", JSON.stringify(statObj));
+            } catch (e) { }
+        }
+    }
+}
+
+function set_debug_hud_enabled(state, broadcast) {
+    const next = Boolean(state);
+    if (dbgHudEnabled === next)
+        return;
+    dbgHudEnabled = next;
+    dbgFrameCount = 0;
+    dbgPaintSumMs = 0;
+    dbgPaintMaxMs = 0;
+    dbgNotifyCounter = 0;
+    dbgLastReportMs = Date.now();
+    dbgHudDirty = true;
+    if (next) {
+        dbg_push_log_line(get_panel_role_internal(), "Debug HUD ON (Ctrl + ~)");
+    } else if (dbgHudBmp && typeof dbgHudBmp.Dispose === "function") {
+        try {
+            dbgHudBmp.Dispose();
+        } catch (e) { }
+        dbgHudBmp = null;
+    }
+    if (broadcast && typeof window !== "undefined") {
+        try {
+            window.NotifyOthers("dbg_hud_toggle", next ? "1" : "0");
+        } catch (e) { }
+    }
+    if (typeof window !== "undefined") {
+        window.Repaint();
+    }
+}
+
+function handle_debug_hud_keydown(vk) {
+    if (vk === VK_OEM_3 && utils.IsKeyPressed(VK_CONTROL)) {
+        set_debug_hud_enabled(!dbgHudEnabled, true);
+        return true;
+    }
+    return false;
+}
+
+function handle_debug_hud_notify(name, info) {
+    if (name === "dbg_hud_toggle") {
+        set_debug_hud_enabled(info === "1", false);
+        return true;
+    }
+    if (name === "dbg_panel_stat") {
+        if (dbgHudEnabled && get_panel_role_internal() === "pl") {
+            try {
+                const st = JSON.parse(info);
+                if (st && st.role) {
+                    dbgPanelStats[st.role] = st;
+                    dbgHudDirty = true;
+                }
+            } catch (e) { }
+        }
+        return true;
+    }
+    if (name === "dbg_log_msg") {
+        if (dbgHudEnabled && get_panel_role_internal() === "pl") {
+            try {
+                const item = JSON.parse(info);
+                if (item) {
+                    dbg_push_log_line(item.role || "?", item.msg || "");
+                }
+            } catch (e) { }
+        }
+        return true;
+    }
+    return false;
+}
+
+function get_dbg_hud_rect(w, h) {
+    const hudW = Math.min(470, Math.max(280, w - 24));
+    const hudH = 264;
+    const hudX = Math.max(8, w - hudW - 14);
+    const hudY = 8;
+    return {
+        x: hudX,
+        y: hudY,
+        w: hudW,
+        h: hudH,
+        clrRect: {
+            x: hudX + hudW - 50,
+            y: hudY + 5,
+            w: 42,
+            h: 18
+        }
+    };
+}
+
+function handle_debug_hud_click(x, y) {
+    if (!dbgHudEnabled || get_panel_role_internal() !== "pl")
+        return false;
+    const r = get_dbg_hud_rect(window.Width, window.Height);
+    if (x >= r.clrRect.x && x <= r.clrRect.x + r.clrRect.w &&
+        y >= r.clrRect.y && y <= r.clrRect.y + r.clrRect.h) {
+        dbgLogs.length = 0;
+        dbg_push_log_line("pl", "Log cleared");
+        window.Repaint();
+        return true;
+    }
+    return false;
+}
+
+function rebuild_dbg_hud_bmp(hudW, hudH) {
+    if (dbgHudBmp && typeof dbgHudBmp.Dispose === "function") {
+        try {
+            dbgHudBmp.Dispose();
+        } catch (e) { }
+    }
+    const bmp = gdi.CreateImage(hudW, hudH);
+    const g = bmp.GetGraphics();
+    const fTitle = gdi.Font("Consolas", 13, 1);
+    const fMono = gdi.Font("Consolas", 12, 0);
+
+    g.FillSolidRect(0, 0, hudW, hudH, 0xF00D1015);
+    g.DrawRect(0, 0, hudW - 1, hudH - 1, 1, 0xCC00E5FF);
+
+    g.GdiDrawText("RADOBAR PROFILER (Ctrl + ~)", fTitle, 0xFF00E5FF, 10, 5, hudW - 68, 18, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    g.FillSolidRect(hudW - 50, 5, 42, 18, 0x44FFFFFF);
+    g.GdiDrawText("CLR", fMono, 0xFFFFFFFF, hudW - 50, 5, 42, 18, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    g.FillSolidRect(8, 27, hudW - 16, 1, 0x4400E5FF);
+
+    const roles = ["vis", "pl", "np", "pm", "ctrl"];
+    const labels = ["VIS ", "PL  ", "NP  ", "PM  ", "CTRL"];
+    let curY = 32;
+    const now = Date.now();
+
+    for (let i = 0; i < roles.length; i++) {
+        const rk = roles[i];
+        const st = dbgPanelStats[rk];
+        let lineTxt = labels[i] + " : idle";
+        let col = 0xFF9AA4B2;
+        if (st && (now - st.ts) < 2000) {
+            const avgNum = parseFloat(st.avg) || 0;
+            lineTxt = labels[i] + " : " + st.fps + " fps | avg " + st.avg + " ms | max " + st.max + " ms | msg/s " + st.nps;
+            if (avgNum >= 22 || st.max >= 50) {
+                col = 0xFFFF5555;
+            } else if (avgNum >= 12 || st.max >= 25) {
+                col = 0xFFFFB86C;
+            } else {
+                col = 0xFF50FA7B;
+            }
+        }
+        g.GdiDrawText(lineTxt, fMono, col, 10, curY, hudW - 20, 17, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        curY += 17;
+    }
+
+    curY += 4;
+    g.FillSolidRect(8, curY, hudW - 16, 1, 0x44FFFFFF);
+    curY += 6;
+
+    for (let j = 0; j < dbgLogs.length; j++) {
+        g.GdiDrawText(dbgLogs[j], fMono, 0xFFE2E8F0, 10, curY, hudW - 20, 16, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        curY += 16;
+    }
+
+    bmp.ReleaseGraphics(g);
+    dbgHudBmp = bmp;
+    dbgHudDirty = false;
+}
+
+
+function draw_debug_hud(gr, w, h) {
+    if (!dbgHudEnabled || w <= 0 || h <= 0)
+        return;
+    const r = get_dbg_hud_rect(w, h);
+    if (!dbgHudBmp || dbgHudBmp.Width !== r.w || dbgHudBmp.Height !== r.h || dbgHudDirty) {
+        rebuild_dbg_hud_bmp(r.w, r.h);
+    }
+    if (dbgHudBmp) {
+        gr.DrawImage(dbgHudBmp, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);
+    }
+}

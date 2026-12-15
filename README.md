@@ -80,6 +80,8 @@ To display clean station logos both in the playlist and in the top panel:
 
 ### <a id="en-hotkeys"></a>🛠 Hotkeys & Controls
 * **`Space`** — Play / Pause.
+* **`Ctrl + F`** — Open instant playlist search/filter bar (`Up`/`Down` to navigate, `Enter` to play, `Esc` to close).
+* **`Ctrl + ~`** — Toggle built-in real-time performance profiler HUD (FPS, frame render time, and debug logs).
 * **`Enter`** — Jump to the currently playing track (or play the selected track).
 * **`F2` / `Delete`** — Rename / delete playlist with confirmation (in Playlist Manager), or rename radio station / remove tracks (in Playlist).
 * **Shuffle Button (3 states)** — Cycle between **Off** -> **Playlist Shuffle** -> **Mega Shuffle** (all music playlists, skipping podcasts and radio).
@@ -126,6 +128,7 @@ To display clean station logos both in the playlist and in the top panel:
 ├── radobar_backup.bat           # Creates timestamped .zip backups in \Backup
 ├── Data\
 │   ├── common.js                # Shared constants, themes, presets & coordinate grid
+│   ├── debug_hud.js             # Built-in FPS/frame-time profiler & log overlay (Ctrl + ~)
 │   ├── effects_engine.js        # Modular background rendering engine
 │   ├── i18n.js                  # Localization engine
 │   ├── pl_modals.js             # Custom theme-adaptive modals (presets, Magic roulette,
@@ -234,6 +237,8 @@ To display clean station logos both in the playlist and in the top panel:
 
 ### <a id="ru-hotkeys"></a>🛠 Горячие клавиши и управление
 * **`Space`** — воспроизведение / пауза.
+* **`Ctrl + F`** — быстрый поиск и фильтрация треков в активном плейлисте (`Вверх`/`Вниз` — навигация, `Enter` — запуск, `Esc` — закрыть).
+* **`Ctrl + ~`** — включить/выключить встроенный HUD-профайлер производительности (FPS, время отрисовки кадра и логи).
 * **`Enter`** — перейти к играющему треку (или запустить выделенный).
 * **`F2` / `Delete`** — переименование / удаление плейлиста с подтверждением (в менеджере), либо переименование радиостанции / удаление треков (в списке).
 * **Кнопка Shuffle (3 режима)** — переключение **Выкл** -> **Shuffle по плейлисту** -> **Мегашаффл** (по всем музыкальным плейлистам без радио и подкастов).
@@ -280,6 +285,7 @@ To display clean station logos both in the playlist and in the top panel:
 ├── radobar_backup.bat           # Создание резервных .zip-копий с датой и временем в \Backup
 ├── Data\
 │   ├── common.js                # Общие константы, темы, пресеты и координатная сетка
+│   ├── debug_hud.js             # Встроенный HUD-профайлер FPS/мс и логов (Ctrl + ~)
 │   ├── effects_engine.js        # Модульный движок фоновых эффектов
 │   ├── i18n.js                  # Движок локализации
 │   ├── pl_modals.js             # Адаптивные модальные окна (пресеты, Magic-рулетка, главы,

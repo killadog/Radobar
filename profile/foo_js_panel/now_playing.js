@@ -454,10 +454,10 @@ function schedule_refresh_chapters(forceRefresh) {
             }
             return;
         }
-        const reqId = Date.now() + "" + Math.floor(Math.random() * 100000);
+        const reqId = Date.now() + "_" + Math.floor(Math.random() * 100000);
         const tempBase = SYS_TEMP_DIR || (ROOT_DIR + "Data" + BS);
-        const outFile = tempBase + "fb2k_chap" + reqId + ".txt";
-        const jobFile = tempBase + "fb2k_job" + reqId + ".txt";
+        const outFile = tempBase + "radobar_chap_" + reqId + ".txt";
+        const jobFile = tempBase + "radobar_job_" + reqId + ".txt";
         try {
             utils.WriteTextFile(jobFile, filePath + "\r\n" + outFile);
             const wsh = new ActiveXObject("WScript.Shell");
@@ -801,27 +801,22 @@ function find_radio_cover(handle) {
         return lockedRadioArt;
     }
     const cachedName = get_cached_station_name_by_url(url);
-    let title = cachedName || ((url === lockedStationUrl && lockedStationName)
+    const title = cachedName || ((url === lockedStationUrl && lockedStationName)
         ? lockedStationName
         : tfRadioTop.EvalWithMetadb(handle));
-    title = title.split(BS).join('').split('/').join('').replace(/[:*?"<>|]/g, '_').trim();
-    if (!title)
+    const coverPath = find_radio_cover_file(title);
+    if (!coverPath)
         return null;
-    for (let i = 0; i < IMG_EXTS.length; i++) {
-        const ext = at(IMG_EXTS, i);
-        const p = RADIO_DIR + title + '.' + ext;
-        if (utils.IsFile(p)) {
-            const img = gdi.Image(p);
-            if (img) {
-                clear_locked_radio_art();
-                lockedStationUrl = url;
-                lockedRadioArt = img;
-                return img;
-            }
-        }
+    const img = gdi.Image(coverPath);
+    if (img) {
+        clear_locked_radio_art();
+        lockedStationUrl = url;
+        lockedRadioArt = img;
+        return img;
     }
     return null;
 }
+
 function start_radio_cover_timer() {
     if (retryTimer)
         return;
@@ -942,10 +937,13 @@ function dim_np_color(col, factor) {
     return ((0xFF << 24) | (r << 16) | (g << 8) | b) >>> 0;
 }
 function on_paint(gr) {
+    if (typeof dbg_paint_start === "function") dbg_paint_start();
     const w = window.Width,
         h = window.Height;
-    if (w <= 0 || h <= 0)
+    if (w <= 0 || h <= 0) {
+        if (typeof dbg_paint_end === "function") dbg_paint_end();
         return;
+    }
     draw_matte_bg(gr, w, h, uiTheme);
     const centerFlags = DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS;
     if (fb.IsPlaying) {
@@ -1156,6 +1154,7 @@ function on_paint(gr) {
     if (hover && NP_SETTINGS.hoverBorderAlpha > 0) {
         gr.DrawRect(1, 1, w - 3, h - 3, 1, RGBA(255, 255, 255, NP_SETTINGS.hoverBorderAlpha));
     }
+    if (typeof dbg_paint_end === "function") dbg_paint_end();
 }
 function seek_by_x(x) {
     if (!fb.IsPlaying || fb.PlaybackLength <= 0 || bar_rect.w <= 0)
@@ -1468,36 +1467,26 @@ function on_notify_data(name, info) {
     }
 }
 function cleanup_stale_chapter_temp_files() {
-    const dirs = [SYS_TEMP_DIR, ROOT_DIR + "Data" + BS];
-    const seen = {};
-    const now = Date.now();
-    for (let d = 0; d < dirs.length; d++) {
-        const dir = dirs[d];
-        if (!dir)
-            continue;
-        const lowDir = dir.toLowerCase();
-        if (seen[lowDir])
-            continue;
-        seen[lowDir] = true;
-        try {
-            const files = utils.Glob(dir + "fb2k_*.txt");
-            if (Array.isArray(files)) {
-                const fso = new ActiveXObject("Scripting.FileSystemObject");
-                for (let i = 0; i < files.length; i++) {
-                    const f = String(files[i] || "");
-                    if (!f || !fso.FileExists(f))
-                        continue;
-                    try {
-                        const fileObj = fso.GetFile(f);
-                        const ageMs = now - new Date(fileObj.DateLastModified).getTime();
-                        if (ageMs > 15000) {
-                            fso.DeleteFile(f, true);
-                        }
-                    } catch (e) { }
-                }
+    try {
+        const fso = new ActiveXObject("Scripting.FileSystemObject");
+        const folder = fso.GetFolder(SYS_TEMP_DIR);
+        const fc = new Enumerator(folder.Files);
+        const nowMs = Date.now();
+        for (; !fc.atEnd(); fc.moveNext()) {
+            const f = fc.item();
+            if (!f)
+                continue;
+            const name = String(f.Name || "").toLowerCase();
+            if ((name.indexOf("radobar_chap_") === 0 || name.indexOf("radobar_job_") === 0) && name.endsWith(".txt")) {
+                try {
+                    const ageMs = nowMs - new Date(f.DateLastModified).getTime();
+                    if (ageMs > 15000) {
+                        f.Delete(true);
+                    }
+                } catch (e) { }
             }
-        } catch (e) { }
-    }
+        }
+    } catch (e) { }
 }
 cleanup_stale_chapter_temp_files();
 if (fb.IsPlaying) {

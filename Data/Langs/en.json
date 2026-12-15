@@ -132,5 +132,6 @@
     "pm_sync_title": "Playlist Sync",
     "vis_err_ver": "JS Panel 1.17+ required",
     "btn_yes": "Yes",
-    "btn_cancel": "Cancel"
+    "btn_cancel": "Cancel",
+    "pl_search_placeholder": "Search playlist..."
 }

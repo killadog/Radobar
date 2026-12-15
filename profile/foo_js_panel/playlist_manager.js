@@ -1004,17 +1004,21 @@ function rename_playlist(idx) {
 }
 
 function on_paint(gr) {
+    if (typeof dbg_paint_start === "function") dbg_paint_start();
     const rowH = get_pm_row_h();
     const w = window.Width,
         h = window.Height;
-    if (w <= 0 || h <= 0)
+    if (w <= 0 || h <= 0) {
+        if (typeof dbg_paint_end === "function") dbg_paint_end();
         return;
+    }
     draw_matte_bg(gr, w, h, uiTheme);
     const baseTextCol = uiTheme.text;
     const subTextCol = uiTheme.text;
     const hoverBgCol = get_hover_color(uiTheme.accent, PM_SETTINGS.hoverBrightness);
     if (!items.length) {
         gr.GdiDrawText(L("pm_empty"), font, baseTextCol, 10, 0, w - 20, h, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        if (typeof dbg_paint_end === "function") dbg_paint_end();
         return;
     }
     const activeIdx = plman.ActivePlaylist;
@@ -1127,6 +1131,8 @@ function on_paint(gr) {
         const thumbCol = ((thumbAlpha << 24) | (rawAccent & 0x00FFFFFF)) >>> 0;
         gr.FillRoundRect(pmSb.x + 1, pmSb.thumbY + 1, Math.max(2, pmSb.w - 2), Math.max(10, pmSb.thumbH - 2), 2, 2, thumbCol);
     }
+    if (typeof dbg_paint_end === "function") dbg_paint_end();
+
 }
 function on_mouse_lbtn_down(x, y) {
     const sb = get_pm_scrollbar_rect();

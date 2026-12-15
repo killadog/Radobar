@@ -552,7 +552,7 @@ function ensure_hover_anim() {
         lastHoverAnimTime = now;
         let activeAnims = 0;
         const step = CTRL_SETTINGS.hoverFadeSpeed * dtScale;
-        const allIds = ["mute", "prev", "play", "pause", "stop", "next", "repeat", "shuffle", "open", "eq", "palette"];
+        const allIds = ["mute", "prev", "play", "pause", "stop", "next", "repeat", "shuffle", "eq", "palette"];
         for (let i = 0; i < allIds.length; i++) {
             const id = allIds[i];
             const target = (hover_id === id) ? 1.0 : 0.0;
@@ -788,11 +788,6 @@ function build_layout() {
             }
         }
     }, {
-        id: "open",
-        img: "open.png",
-        active: false,
-        action: () => fb.RunMainMenuCommand("File/Open...")
-    }, {
         id: "eq",
         img: "equalizer.png",
         active: false,
@@ -857,6 +852,7 @@ function draw_button_icon_with_hover(gr, imgName, x, y, w, h, hoverT, pressScale
     }
 }
 function on_paint(gr) {
+    if (typeof dbg_paint_start === "function") dbg_paint_start();
     build_layout();
     const w = window.Width,
         h = window.Height;
@@ -942,6 +938,7 @@ function on_paint(gr) {
             }
         }
     }
+    if (typeof dbg_paint_end === "function") dbg_paint_end();
 }
 function set_vol_by_x(x) {
     if (vol_rect.w <= 0)

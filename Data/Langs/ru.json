@@ -132,5 +132,6 @@
     "pm_sync_title": "Синхронизация плейлиста",
     "vis_err_ver": "Требуется JS Panel 1.17+",
     "btn_yes": "Да",
-    "btn_cancel": "Отмена"
+    "btn_cancel": "Отмена",
+    "pl_search_placeholder": "Поиск по плейлисту..."
 }

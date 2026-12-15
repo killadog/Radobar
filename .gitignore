@@ -26,6 +26,7 @@
 !/Data/pl_modals.js
 !/Data/effects_engine.js
 !/Data/i18n.js
+!/Data/debug_hud.js
 !/Data/read_chapters.vbs
 !/Data/ui_presets.json
 !/Data/radio_names.json

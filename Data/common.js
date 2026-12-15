@@ -20,7 +20,9 @@ const VK_UP = 0x26;
 const VK_DOWN = 0x28;
 const VK_DELETE = 0x2E;
 const VK_A = 0x41;
+const VK_F = 0x46;
 const VK_F2 = 0x71;
+const VK_OEM_3 = 0xC0;
 
 const IMG_EXTS = ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'jfif'];
 
@@ -114,6 +116,48 @@ function is_playlist_locked(idx, locksMap) {
 const RADIO_NAMES_FILE = ROOT_DIR + "Data" + BS + "radio_names.json";
 const EFFECTS_DIR = ROOT_DIR + "Data" + BS + "Effects" + BS;
 const RADIO_DIR = ROOT_DIR + "Data" + BS + "Radio_Covers" + BS;
+
+const radioCoverPathCache = {};
+
+function find_radio_cover_file(rawStationName) {
+    if (!rawStationName)
+        return "";
+    const src = String(rawStationName).trim();
+    if (!src)
+        return "";
+    const cacheKey = src.toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(radioCoverPathCache, cacheKey)) {
+        const cached = Object.getOwnPropertyDescriptor(radioCoverPathCache, cacheKey).value;
+        if (cached && utils.IsFile(cached)) {
+            return cached;
+        }
+        Reflect.deleteProperty(radioCoverPathCache, cacheKey);
+    }
+
+    const nameUnderscore = src.split(BS).join("_").split("/").join("_").replace(/[:*?"<>|]/g, "_").trim();
+    const nameStripped = src.split(BS).join("").split("/").join("").replace(/[:*?"<>|]/g, "_").trim();
+    const candidates = nameUnderscore ? [nameUnderscore] : [];
+    if (nameStripped && nameStripped !== nameUnderscore) {
+        candidates.push(nameStripped);
+    }
+
+    for (let c = 0; c < candidates.length; c++) {
+        const baseName = candidates[c];
+        for (let i = 0; i < IMG_EXTS.length; i++) {
+            const p = RADIO_DIR + baseName + "." + IMG_EXTS[i];
+            if (utils.IsFile(p)) {
+                Object.defineProperty(radioCoverPathCache, cacheKey, {
+                    value: p,
+                    writable: true,
+                    enumerable: true,
+                    configurable: true
+                });
+                return p;
+            }
+        }
+    }
+    return "";
+}
 
 function load_radio_names_map() {
     try {
@@ -376,6 +420,18 @@ const LIVE_AUDIO_STATE = {
 };
 
 function handle_panel_geom_notify(name, info) {
+    if (typeof handle_debug_hud_notify === "function" && handle_debug_hud_notify(name, info)) {
+        return true;
+    }
+    if (typeof dbg_count_notify === "function") {
+        dbg_count_notify();
+    }
+    if (name === "bg_master_tick") {
+        if (typeof on_bg_master_tick === "function") {
+            on_bg_master_tick(info);
+        }
+        return true;
+    }
     if (name === "live_audio_bands") {
         const parts = String(info || "").split("|");
         if (parts.length >= 3) {
@@ -489,6 +545,15 @@ window.SetTimeout(function () {
 }, 600);
 
 function handle_common_keydown(vk) {
+    if (typeof handle_debug_hud_keydown === "function" && handle_debug_hud_keydown(vk)) {
+        return true;
+    }
+    if (vk === VK_F && utils.IsKeyPressed(VK_CONTROL)) {
+        if (typeof window !== "undefined") {
+            window.NotifyOthers("open_playlist_search", "");
+        }
+        return true;
+    }
     if (vk === VK_SPACE) {
         if (fb.IsPlaying)
             fb.PlayOrPause();
@@ -520,6 +585,15 @@ function forward_modal_char(code, isModalOpen) {
 }
 
 function forward_modal_keydown(vk, isModalOpen) {
+    if (typeof handle_debug_hud_keydown === "function" && handle_debug_hud_keydown(vk)) {
+        return true;
+    }
+    if (vk === VK_F && utils.IsKeyPressed(VK_CONTROL)) {
+        if (typeof window !== "undefined") {
+            window.NotifyOthers("open_playlist_search", "");
+        }
+        return true;
+    }
     if (!isModalOpen)
         return false;
     if (typeof window !== "undefined") {
@@ -630,3 +704,11 @@ function is_music_playlist_for_megashuffle(p) {
         include(i18nPath);
     }
 })();
+
+(function () {
+    const dbgHudPath = ROOT_DIR + "Data" + BS + "debug_hud.js";
+    if (utils.IsFile(dbgHudPath)) {
+        include(dbgHudPath);
+    }
+})();
+

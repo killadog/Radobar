@@ -365,56 +365,46 @@ try {
     Write-Host '[3/5] Checking foo_js_panel...'
     $localJsVer = Get-LocalJsPanelVersion -dllPath $compDll
 
-    $compPageUrl = $proto + 'www.foobar2000.org/components/view/foo_js_panel'
-    $compHtml = (Invoke-WebRequest -Uri $compPageUrl -Headers $headers -UseBasicParsing).Content
-    $remoteJsVer = $null
-    $mCompVer = [regex]::Match($compHtml, 'Current version:\s*(\d+\.\d+(?:\.\d+)?)', 'IgnoreCase')
-    if ($mCompVer.Success) { $remoteJsVer = Parse-SemVer $mCompVer.Groups[1].Value }
+    $jsApiUrl = $proto + 'api.' + 'github' + '.com/repos/' + $jsPanelRepo + '/releases/latest'
+    $jsRel = Invoke-RestMethod -Uri $jsApiUrl -Headers $ghHeaders
+    $remoteJsVer = Parse-SemVer $jsRel.tag_name
 
     if ((Test-Path $compDll) -and $localJsVer -and $remoteJsVer -and ($localJsVer -ge $remoteJsVer)) {
         Write-Host ('      Skipped (v' + $localJsVer + ' is up to date)') -ForegroundColor DarkGray
         $sumJs = 'Skipped (v' + $localJsVer + ' is up to date)'
     } else {
-        $jsApiUrl = $proto + 'api.' + 'github' + '.com/repos/' + $jsPanelRepo + '/releases/latest'
-        $jsRel = Invoke-RestMethod -Uri $jsApiUrl -Headers $ghHeaders
         $compAsset = $jsRel.assets | Where-Object { $_.name -match '\.fb2k-component$' } | Select-Object -First 1
         if (-not $compAsset) { throw 'No .fb2k-component asset found in latest foo_js_panel release' }
 
-        if (-not $remoteJsVer) { $remoteJsVer = Parse-SemVer $jsRel.tag_name }
-
-        if ((Test-Path $compDll) -and $localJsVer -and $remoteJsVer -and ($localJsVer -ge $remoteJsVer)) {
-            Write-Host ('      Skipped (v' + $localJsVer + ' is up to date)') -ForegroundColor DarkGray
-            $sumJs = 'Skipped (v' + $localJsVer + ' is up to date)'
+        $newJsStr = if ($remoteJsVer) { 'v' + $remoteJsVer } else { $jsRel.tag_name }
+        $jsPrompt = if ($localJsVer) {
+            'Download and update foo_js_panel (v' + $localJsVer + ' -> ' + $newJsStr + ')?'
         } else {
-            $newJsStr = if ($remoteJsVer) { 'v' + $remoteJsVer } else { $jsRel.tag_name }
-            $jsPrompt = if ($localJsVer) {
-                'Download and update foo_js_panel (v' + $localJsVer + ' -> ' + $newJsStr + ')?'
+            'Download and install foo_js_panel (' + $newJsStr + ')?'
+        }
+
+        if (-not (Confirm-Step $jsPrompt)) {
+            $sumJs = 'Skipped by user'
+            Write-Host ('      ' + $sumJs) -ForegroundColor Yellow
+        } else {
+            $7z = Ensure-7Zip
+            $compFile = Join-Path $tmpDir $compAsset.name
+            Download-File -Uri $compAsset.browser_download_url -OutFile $compFile -ReqHeaders $headers
+
+            New-Item -ItemType Directory -Path $compDestDir -Force | Out-Null
+            $7zArgsComp = 'e "' + $compFile + '" -o"' + $compDestDir + '" x64\* -bso0 -bsp0 -y'
+            $pComp = Start-Process -FilePath $7z -ArgumentList $7zArgsComp -Wait -PassThru -NoNewWindow
+            if ($pComp.ExitCode -ne 0) { throw ('Failed to extract foo_js_panel (code ' + $pComp.ExitCode + ')') }
+
+            if ($localJsVer) {
+                $sumJs = 'Updated (v' + $localJsVer + ' -> ' + $newJsStr + ')'
             } else {
-                'Download and install foo_js_panel (' + $newJsStr + ')?'
+                $sumJs = 'Installed (' + $newJsStr + ')'
             }
-
-            if (-not (Confirm-Step $jsPrompt)) {
-                $sumJs = 'Skipped by user'
-                Write-Host ('      ' + $sumJs) -ForegroundColor Yellow
-            } else {
-                $7z = Ensure-7Zip
-                $compFile = Join-Path $tmpDir $compAsset.name
-                Download-File -Uri $compAsset.browser_download_url -OutFile $compFile -ReqHeaders $headers
-
-                New-Item -ItemType Directory -Path $compDestDir -Force | Out-Null
-                $7zArgsComp = 'e "' + $compFile + '" -o"' + $compDestDir + '" x64\* -bso0 -bsp0 -y'
-                $pComp = Start-Process -FilePath $7z -ArgumentList $7zArgsComp -Wait -PassThru -NoNewWindow
-                if ($pComp.ExitCode -ne 0) { throw ('Failed to extract foo_js_panel (code ' + $pComp.ExitCode + ')') }
-
-                if ($localJsVer) {
-                    $sumJs = 'Updated (v' + $localJsVer + ' -> ' + $newJsStr + ')'
-                } else {
-                    $sumJs = 'Installed (' + $newJsStr + ')'
-                }
-                Write-Host ('      ' + $sumJs) -ForegroundColor Green
-            }
+            Write-Host ('      ' + $sumJs) -ForegroundColor Green
         }
     }
+
 
     # --- STEP 4: RADOBAR SCRIPTS ---
     Write-Host '[4/5] Checking Radobar scripts...'

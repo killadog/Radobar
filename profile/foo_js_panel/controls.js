@@ -57,6 +57,8 @@ if (typeof set_active_language === "function") {
 }
 
 let fontVol = gdi.Font(uiTheme.fontFamily || CTRL_SETTINGS.fontFamily, Math.max(9, (uiTheme.fontSize || 13) - 2), 0);
+const fontRepeatOne = gdi.Font("Segoe UI", 27, 1);
+
 function rebuild_ctrl_fonts() {
     const fam = uiTheme.fontFamily || CTRL_SETTINGS.fontFamily;
     const baseSize = uiTheme.fontSize || 13;
@@ -447,8 +449,9 @@ function getSmoothGear(btnSize, strokeCol) {
 }
 
 const repeatIconCache = {};
-function getSmoothRepeatIcon(btnSize, strokeCol, isOne) {
-    const key = btnSize + "_" + (strokeCol >>> 0) + "_" + (isOne ? "1" : "0");
+function getSmoothRepeatIcon(btnSize, strokeCol, mode) {
+    const m = (mode === 1 || mode === 2) ? mode : 0;
+    const key = btnSize + "_" + (strokeCol >>> 0) + "_" + m;
     if (!repeatIconCache[key]) {
         const scale = 4;
         const big = btnSize * scale;
@@ -459,35 +462,50 @@ function getSmoothRepeatIcon(btnSize, strokeCol, isOne) {
         const cx = big * 0.5 + shift;
         const cy = big * 0.5 + shift;
         const lw = Math.round(1.0 * scale);
-
-        const rx = 5.4 * scale;
-        const ry = isOne ? (4.6 * scale) : (3.8 * scale);
-        const left = cx - rx;
-        const right = cx + rx;
-        const top = cy - ry;
-        const bot = cy + ry;
         const arrW = 2.4 * scale;
         const arrH = 1.9 * scale;
 
-        g.DrawLine(left, top, right - arrW * 0.6, top, lw, strokeCol);
-        g.DrawLine(left, top, left, cy - 0.8 * scale, lw, strokeCol);
-        g.FillPolygon(strokeCol, 0, [
-            right + 0.8 * scale, top,
-            right - arrW, top - arrH,
-            right - arrW, top + arrH
-        ]);
+        if (m === 0) {
+            const left = cx - 5.8 * scale;
+            const stopX = cx + 5.4 * scale;
+            const tipX = stopX - 2.4 * scale;
+            const stopHalfH = 3.6 * scale;
 
-        g.DrawLine(right, bot, left + arrW * 0.6, bot, lw, strokeCol);
-        g.DrawLine(right, bot, right, cy + 0.8 * scale, lw, strokeCol);
-        g.FillPolygon(strokeCol, 0, [
-            left - 0.8 * scale, bot,
-            left + arrW, bot - arrH,
-            left + arrW, bot + arrH
-        ]);
+            g.DrawLine(left, cy, tipX - arrW * 0.6, cy, lw, strokeCol);
+            g.FillPolygon(strokeCol, 0, [
+                tipX, cy,
+                tipX - arrW, cy - arrH,
+                tipX - arrW, cy + arrH
+            ]);
+            g.DrawLine(stopX, cy - stopHalfH, stopX, cy + stopHalfH, lw, strokeCol);
+        } else {
+            const isOne = (m === 2);
+            const rx = 5.4 * scale;
+            const ry = isOne ? (4.6 * scale) : (3.8 * scale);
+            const left = cx - rx;
+            const right = cx + rx;
+            const top = cy - ry;
+            const bot = cy + ry;
 
-        if (isOne) {
-            const oneFont = gdi.Font("Segoe UI", Math.round(6.8 * scale), 1);
-            g.GdiDrawText("1", oneFont, strokeCol, Math.round(cx - 5 * scale), Math.round(cy - 5 * scale), Math.round(10 * scale), Math.round(10 * scale), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            g.DrawLine(left, top, right - arrW * 0.6, top, lw, strokeCol);
+            g.DrawLine(left, top, left, cy - 0.8 * scale, lw, strokeCol);
+            g.FillPolygon(strokeCol, 0, [
+                right + 0.8 * scale, top,
+                right - arrW, top - arrH,
+                right - arrW, top + arrH
+            ]);
+
+            g.DrawLine(right, bot, left + arrW * 0.6, bot, lw, strokeCol);
+            g.DrawLine(right, bot, right, cy + 0.8 * scale, lw, strokeCol);
+            g.FillPolygon(strokeCol, 0, [
+                left - 0.8 * scale, bot,
+                left + arrW, bot - arrH,
+                left + arrW, bot + arrH
+            ]);
+
+            if (isOne) {
+                g.GdiDrawText("1", fontRepeatOne, strokeCol, Math.round(cx - 5 * scale), Math.round(cy - 5 * scale), Math.round(10 * scale), Math.round(10 * scale), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            }
         }
 
         bmp.ReleaseGraphics(g);
@@ -534,7 +552,7 @@ function ensure_hover_anim() {
         lastHoverAnimTime = now;
         let activeAnims = 0;
         const step = CTRL_SETTINGS.hoverFadeSpeed * dtScale;
-        const allIds = ["mute", "prev", "play", "pause", "stop", "next", "repeat", "shuffle", "open", "eq", "palette"];
+        const allIds = ["mute", "prev", "play", "pause", "stop", "next", "repeat", "shuffle", "eq", "palette"];
         for (let i = 0; i < allIds.length; i++) {
             const id = allIds[i];
             const target = (hover_id === id) ? 1.0 : 0.0;
@@ -770,11 +788,6 @@ function build_layout() {
             }
         }
     }, {
-        id: "open",
-        img: "open.png",
-        active: false,
-        action: () => fb.RunMainMenuCommand("File/Open...")
-    }, {
         id: "eq",
         img: "equalizer.png",
         active: false,
@@ -839,6 +852,7 @@ function draw_button_icon_with_hover(gr, imgName, x, y, w, h, hoverT, pressScale
     }
 }
 function on_paint(gr) {
+    if (typeof dbg_paint_start === "function") dbg_paint_start();
     build_layout();
     const w = window.Width,
         h = window.Height;
@@ -899,15 +913,16 @@ function on_paint(gr) {
                 gr.DrawImage(baseGear, bx, by, bw, bh, 0, 0, baseGear.Width, baseGear.Height, 0, 255);
             }
         } else if (b.id === "repeat") {
-            const isRepOne = (plman.PlaybackOrder === 2);
-            const baseRep = getSmoothRepeatIcon(bw, CTRL_SETTINGS.gearIdleColor, isRepOne);
+            const ordNow = plman.PlaybackOrder;
+            const repMode = (ordNow === 1 || ordNow === 2) ? ordNow : 0;
+            const baseRep = getSmoothRepeatIcon(bw, CTRL_SETTINGS.gearIdleColor, repMode);
             if (t > 0.01) {
                 const hoverAlpha = Math.round(255 * Math.min(1, t));
                 const baseAlpha = 255 - hoverAlpha;
                 if (baseAlpha > 0) {
                     gr.DrawImage(baseRep, bx, by, bw, bh, 0, 0, baseRep.Width, baseRep.Height, 0, baseAlpha);
                 }
-                const hoverRep = getSmoothRepeatIcon(bw, CTRL_SETTINGS.gearHoverColor, isRepOne);
+                const hoverRep = getSmoothRepeatIcon(bw, CTRL_SETTINGS.gearHoverColor, repMode);
                 gr.DrawImage(hoverRep, bx, by, bw, bh, 0, 0, hoverRep.Width, hoverRep.Height, 0, hoverAlpha);
             } else {
                 gr.DrawImage(baseRep, bx, by, bw, bh, 0, 0, baseRep.Width, baseRep.Height, 0, 255);
@@ -923,6 +938,7 @@ function on_paint(gr) {
             }
         }
     }
+    if (typeof dbg_paint_end === "function") dbg_paint_end();
 }
 function set_vol_by_x(x) {
     if (vol_rect.w <= 0)

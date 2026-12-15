@@ -35,8 +35,8 @@ const VIS_SETTINGS = {
 
     useThemeAccent: true,
     customColor: 0xFFB0B5BC,
-    fallSpeed: 0.095,
-    fps: 40
+    fallSpeed: 0.135,
+    fps: 25
 };
 
 function at(arr, idx) {
@@ -51,7 +51,7 @@ let visDiagStatus = "";
 try {
     audioWiz = new ActiveXObject("AudioWizard");
     if (audioWiz && typeof audioWiz.Init === "function") {
-        audioWiz.Init(2048);
+        audioWiz.Init(1024);
     }
 } catch (e) {
     audioWiz = null;
@@ -450,7 +450,10 @@ function build_live_frame() {
     };
 }
 
-let lastIdleBgRepaint = 0;
+let lastBgMasterTickMs = 0;
+let bgMasterFrameSeq = 0;
+let lastBandsNotifyMs = 0;
+let lastVisUpdateMs = 0;
 
 function is_vis_timer_needed() {
     const audioPlaying = fb.IsPlaying && !fb.IsPaused;
@@ -467,6 +470,8 @@ function update_animation() {
     if (typeof window !== "undefined" && !window.IsVisible) {
         return;
     }
+    const now = Date.now();
+    lastVisUpdateMs = now;
     const audioPlaying = fb.IsPlaying && !fb.IsPaused;
     const visActive = audioPlaying && !visPaused;
     const effInst = (typeof get_cached_effect_inst === "function" && uiTheme)
@@ -474,33 +479,35 @@ function update_animation() {
         : null;
     const isBgAnimated = Boolean(effInst && effInst.isAnimated);
     const frame = audioPlaying ? build_live_frame() : null;
+
     if (isBgAnimated) {
-        if (frame) {
-            const bLow = (frame.bands.at(0) + frame.bands.at(1) + frame.bands.at(2)) / 3.0;
-            const bMid = (frame.bands.at(4) + frame.bands.at(5) + frame.bands.at(6) + frame.bands.at(7)) / 4.0;
-            const bHigh = (frame.bands.at(9) + frame.bands.at(10) + frame.bands.at(11)) / 3.0;
-            window.NotifyOthers("live_audio_bands", bLow.toFixed(3) + "|" + bMid.toFixed(3) + "|" + bHigh.toFixed(3));
-        } else {
-            window.NotifyOthers("live_audio_bands", "0|0|0");
+        const bgInterval = audioPlaying ? 85 : 65;
+        if (now - lastBgMasterTickMs >= bgInterval) {
+            lastBgMasterTickMs = now;
+            bgMasterFrameSeq++;
+            if (frame) {
+                const bLow = (frame.bands.at(0) + frame.bands.at(1) + frame.bands.at(2)) / 3.0;
+                const bMid = (frame.bands.at(4) + frame.bands.at(5) + frame.bands.at(6) + frame.bands.at(7)) / 4.0;
+                const bHigh = (frame.bands.at(9) + frame.bands.at(10) + frame.bands.at(11)) / 3.0;
+                window.NotifyOthers("live_audio_bands", bLow.toFixed(3) + "|" + bMid.toFixed(3) + "|" + bHigh.toFixed(3));
+            } else if (now - lastBandsNotifyMs >= 200) {
+                lastBandsNotifyMs = now;
+                window.NotifyOthers("live_audio_bands", "0|0|0");
+            }
+            window.NotifyOthers("bg_master_tick", String(bgMasterFrameSeq));
         }
     }
+
     if (!visActive) {
         const barsMoving = decay_bars();
         if (barsMoving) {
             window.Repaint();
-        } else if (isBgAnimated) {
-            const now = Date.now();
-            if (now - lastIdleBgRepaint >= 65) {
-                lastIdleBgRepaint = now;
-                window.Repaint();
-            }
-        } else if (visTimer) {
+        } else if (!isBgAnimated && visTimer) {
             window.ClearInterval(visTimer);
             visTimer = null;
         }
         return;
     }
-
     const boost = VIS_SETTINGS.gainBoost || 1.0;
     if (!frame) {
         decay_bars();
@@ -608,10 +615,13 @@ function draw_meter(gr, x, y, w, h, col) {
     }
 }
 function on_paint(gr) {
+    if (typeof dbg_paint_start === "function") dbg_paint_start();
     const w = window.Width,
         h = window.Height;
-    if (w <= 0 || h <= 0)
+    if (w <= 0 || h <= 0) {
+        if (typeof dbg_paint_end === "function") dbg_paint_end();
         return;
+    }
     draw_matte_bg(gr, w, h, uiTheme);
     const pad = 6;
     const innerW = Math.max(10, w - pad * 2);
@@ -654,6 +664,7 @@ function on_paint(gr) {
     if (fb.IsPlaying && !fb.IsPaused && visDiagStatus) {
         gr.GdiDrawText(visDiagStatus, fontDb, RGBA(255, 255, 255, 110), 6, 4, w - 12, 16, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     }
+    if (typeof dbg_paint_end === "function") dbg_paint_end();
 }
 function on_mouse_lbtn_down(x, y) {
     if (hit_vis_pause_btn(x, y)) {
@@ -720,8 +731,19 @@ function on_mouse_rbtn_up(x, y) {
     return true;
 }
 function on_notify_data(name, info) {
+    if (name === "vis_starve_kick") {
+        if (typeof dbg_count_notify === "function") {
+            dbg_count_notify();
+        }
+        if ((Date.now() - lastVisUpdateMs) >= 45 && is_vis_timer_needed()) {
+            update_animation();
+        }
+        return;
+    }
     if (handle_panel_geom_notify(name, info))
         return;
+
+
     if (name === "modal_closed") {
         isModalOpenInPlaylist = false;
         return;
@@ -756,7 +778,9 @@ function on_notify_data(name, info) {
 }
 function on_playback_new_track() {
     agcRefAmp = 0.08;
-    start_vis_timer();
+    if (is_vis_timer_needed()) {
+        start_vis_timer();
+    }
 }
 function on_playback_pause(state) {
     if (!state) {

@@ -524,8 +524,8 @@ const fontDb = gdi.Font("Segoe UI", 9, 0);
 let fontEqInfo = gdi.Font("Segoe UI", 10, 0);
 function rebuild_vis_fonts() {
     const fam = (uiTheme && uiTheme.fontFamily) ? uiTheme.fontFamily : "Segoe UI";
-    const sz = (uiTheme && uiTheme.fontSize) ? uiTheme.fontSize : 10;
-    fontEqInfo = gdi.Font(fam, sz, 0);
+    const sz = (uiTheme && uiTheme.fontSize)-8 ? uiTheme.fontSize : 10;
+    fontEqInfo = gdi.Font(fam, sz-2, 0);
 }
 let uiTheme = load_theme();
 rebuild_vis_fonts();

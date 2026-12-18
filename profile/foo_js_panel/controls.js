@@ -75,7 +75,6 @@ function save_and_broadcast_theme() {
 }
 
 let isModalOpenInPlaylist = false;
-let eqPanelActive = false;
 let megaShuffleActive = Boolean(window.GetProperty("MegaShuffle", false));
 let megaShuffleBusy = false;
 let megaLastKey = "";
@@ -789,10 +788,10 @@ function build_layout() {
                 plman.PlaybackOrder = 0;
             }
         }
-    }, {
+        }, {
         id: "eq",
         img: "equalizer.png",
-        active: eqPanelActive,
+        active: false,
         action: () => {
             if (utils.IsKeyPressed(VK_SHIFT)) {
                 fb.RunMainMenuCommand("View/DSP/Equalizer");
@@ -1114,14 +1113,10 @@ function on_notify_data(name, info) {
         isModalOpenInPlaylist = false;
     } else if (name === "modal_opened" || name === "open_podcast_chapters" || name === "open_eq_presets") {
         isModalOpenInPlaylist = true;
-    } else if (name === "manual_track_switch") {
+        } else if (name === "manual_track_switch") {
         lastManualSwitchMs = Date.now();
-    } else if (name === "eq_mode_changed") {
-        eqPanelActive = (info === "1");
-        build_layout();
-        window.Repaint();
     } else if (name === "confirm_dialog_result" && info === "ctrl_reset_theme") {
-        execute_reset_theme();
+       execute_reset_theme();
     }
 }
 

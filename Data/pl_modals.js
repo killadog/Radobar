@@ -1904,7 +1904,7 @@ function get_eq_preset_modal_layout(w, h) {
             y: btnY,
             w: resetBtnW,
             h: btnH
-        }
+        },
     };
 }
 

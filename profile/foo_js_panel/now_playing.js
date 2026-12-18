@@ -1247,7 +1247,13 @@ function on_mouse_rbtn_up(x, y) {
     }
     return true;
 }
+let lastNpMouseMoveMs = 0;
 function on_mouse_move(x, y) {
+    const nowMs = Date.now();
+    if (!is_dragging && (nowMs - lastNpMouseMoveMs) < 30) {
+        return;
+    }
+    lastNpMouseMoveMs = nowMs;
     const overLeft = (x >= leftLabelRect.x && x <= leftLabelRect.x + leftLabelRect.w &&
         y >= leftLabelRect.y && y <= leftLabelRect.y + leftLabelRect.h);
     const overRight = (x >= rightLabelRect.x && x <= rightLabelRect.x + rightLabelRect.w &&

@@ -19,6 +19,23 @@ let dbgHudDirty = true;
 let dbgFontTitle = null;
 let dbgFontMono = null;
 
+// let hudThemeBg = 0xFFFF00000;  // fallback
+function get_hud_accent() {
+    try {
+        const raw = utils.ReadTextFile(THEME_FILE || ROOT_DIR + "Data" + BS + "ui_theme.json");
+        if (raw) {
+            const t = JSON.parse(raw);
+            if (t && typeof t.accent === "number") {
+                // t.bg = 0xAARRGGBB в десятичном виде
+                // Нужно сделать полупрозрачным: AA = 64 (0x40)
+                const rgb = t.accent & 0x00FFFFFF;
+                return (0x40 << 24) | rgb;
+            }
+        }
+    } catch (e) { }
+    return hudThemeAccent;
+}
+
 function dbg_pad2(n) {
     return n < 10 ? ("0" + n) : String(n);
 }
@@ -251,10 +268,11 @@ function rebuild_dbg_hud_bmp(hudW, hudH) {
     const fTitle = dbgFontTitle;
     const fMono = dbgFontMono;
 
-    g.FillSolidRect(0, 0, hudW, hudH, 0xF00D1015);
-    g.DrawRect(0, 0, hudW - 1, hudH - 1, 1, 0xCC00E5FF);
-
-    g.GdiDrawText("RADOBAR PROFILER (Ctrl + ~)", fTitle, 0xFF00E5FF, 10, 5, hudW - 68, 18, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    g.FillSolidRect(0, 0, hudW, hudH, 0x40000000);
+    g.DrawRect(0, 0, hudW - 1, hudH - 1, 1, get_hud_accent());
+    // g.FillSolidRect(0, 0, hudW, hudH, 0xF00D1015);
+    // g.DrawRect(0, 0, hudW - 1, hudH - 1, 1, 0xCC00E5FF);
+    g.GdiDrawText("RADOBAR PROFILER (Ctrl + ~)", fTitle, get_hud_accent(), 10, 5, hudW - 68, 18, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     g.FillSolidRect(hudW - 50, 5, 42, 18, 0x44FFFFFF);
     g.GdiDrawText("CLR", fMono, 0xFFFFFFFF, hudW - 50, 5, 42, 18, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     g.FillSolidRect(8, 27, hudW - 16, 1, 0x4400E5FF);

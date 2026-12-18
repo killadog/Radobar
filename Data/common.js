@@ -427,11 +427,18 @@ function handle_panel_geom_notify(name, info) {
         dbg_count_notify();
     }
     if (name === "bg_master_tick") {
+        const parts = String(info || "").split("|");
+        if (parts.length >= 4) {
+            LIVE_AUDIO_STATE.bass = Number(parts[1]) || 0;
+            LIVE_AUDIO_STATE.mid = Number(parts[2]) || 0;
+            LIVE_AUDIO_STATE.high = Number(parts[3]) || 0;
+        }
         if (typeof on_bg_master_tick === "function") {
-            on_bg_master_tick(info);
+            on_bg_master_tick(parts[0]);
         }
         return true;
     }
+
     if (name === "live_audio_bands") {
         const parts = String(info || "").split("|");
         if (parts.length >= 3) {

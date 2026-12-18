@@ -126,7 +126,7 @@ function on_bg_master_tick(bucketStr) {
     const inst = get_cached_effect_inst(eff, false);
     if (!inst || !inst.isAnimated)
         return;
-    bgMasterBucket = Number(bucketStr) || ((Date.now() / 80) | 0);
+    bgMasterBucket = Math.floor(Date.now() / 75);
     window.Repaint();
 }
 

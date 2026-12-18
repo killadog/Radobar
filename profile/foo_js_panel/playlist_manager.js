@@ -1180,7 +1180,13 @@ function on_mouse_lbtn_up(x, y) {
     downAt = null;
     window.Repaint();
 }
+let lastPmMouseMoveMs = 0;
 function on_mouse_move(x, y, mask) {
+    const nowMs = Date.now();
+    if (!pmSbDrag && !downAt && (nowMs - lastPmMouseMoveMs) < 25) {
+        return;
+    }
+    lastPmMouseMoveMs = nowMs;
     wake_pm_scrollbar();
     if (pmSbDrag) {
         if (mask & 1) {

@@ -312,8 +312,10 @@ let plMarqueeDir = 1;
 let plMarqueePauseUntil = 0;
 let plMarqueeLastTick = 0;
 let plMarqueeTimer = null;
+let plMarqueeDelayTimer = null;
 let plMarqueeBmp = null;
 let plMarqueeBmpKey = "";
+
 
 function clear_pl_marquee_bmp() {
     if (plMarqueeBmp && typeof plMarqueeBmp.Dispose === "function") {
@@ -371,6 +373,10 @@ function get_pl_marquee_bmp(text, segments, fontObj, mainCol, subCol, fullW, row
 }
 
 function stop_pl_marquee() {
+    if (plMarqueeDelayTimer) {
+        window.ClearTimeout(plMarqueeDelayTimer);
+        plMarqueeDelayTimer = null;
+    }
     if (plMarqueeTimer) {
         window.ClearInterval(plMarqueeTimer);
         plMarqueeTimer = null;
@@ -382,6 +388,7 @@ function stop_pl_marquee() {
     plMarqueeDir = 1;
     plMarqueePauseUntil = 0;
 }
+
 function repaint_pl_row(rowIdx) {
     if (rowIdx < 0)
         return;
@@ -416,41 +423,47 @@ function update_pl_marquee_target(rowIdx) {
     plMarqueeRow = rowIdx;
     plMarqueeOffset = 0;
     plMarqueeDir = 1;
-    plMarqueeLastTick = Date.now();
-    plMarqueePauseUntil = plMarqueeLastTick + 550;
-    plMarqueeTimer = window.SetInterval(function () {
-        const now = Date.now();
-        const dtSec = Math.max(0.005, Math.min(0.1, (now - plMarqueeLastTick) / 1000));
-        plMarqueeLastTick = now;
-        if (plMarqueeRow < 0 || plMarqueeRow !== hoverRow || dropRow >= 0 || sbDrag || is_any_modal_open()) {
-            const oldRow = plMarqueeRow;
-            stop_pl_marquee();
-            if (oldRow >= 0)
-                repaint_pl_row(oldRow);
+    plMarqueeDelayTimer = window.SetTimeout(function () {
+        plMarqueeDelayTimer = null;
+        if (plMarqueeRow !== rowIdx || hoverRow !== rowIdx || dropRow >= 0 || sbDrag || is_any_modal_open()) {
             return;
         }
-        if (plMarqueeMaxOffset <= 0)
-            return;
-        if (now < plMarqueePauseUntil)
-            return;
-        const speedPx = 62 * dtSec;
-        if (plMarqueeDir === 1) {
-            plMarqueeOffset += speedPx;
-            if (plMarqueeOffset >= plMarqueeMaxOffset) {
-                plMarqueeOffset = plMarqueeMaxOffset;
-                plMarqueeDir = -1;
-                plMarqueePauseUntil = now + 850;
+        plMarqueeLastTick = Date.now();
+        plMarqueePauseUntil = plMarqueeLastTick + 250;
+        plMarqueeTimer = window.SetInterval(function () {
+            const now = Date.now();
+            const dtSec = Math.max(0.005, Math.min(0.1, (now - plMarqueeLastTick) / 1000));
+            plMarqueeLastTick = now;
+            if (plMarqueeRow < 0 || plMarqueeRow !== hoverRow || dropRow >= 0 || sbDrag || is_any_modal_open()) {
+                const oldRow = plMarqueeRow;
+                stop_pl_marquee();
+                if (oldRow >= 0)
+                    repaint_pl_row(oldRow);
+                return;
             }
-        } else {
-            plMarqueeOffset -= speedPx * 1.4;
-            if (plMarqueeOffset <= 0) {
-                plMarqueeOffset = 0;
-                plMarqueeDir = 1;
-                plMarqueePauseUntil = now + 750;
+            if (plMarqueeMaxOffset <= 0)
+                return;
+            if (now < plMarqueePauseUntil)
+                return;
+            const speedPx = 62 * dtSec;
+            if (plMarqueeDir === 1) {
+                plMarqueeOffset += speedPx;
+                if (plMarqueeOffset >= plMarqueeMaxOffset) {
+                    plMarqueeOffset = plMarqueeMaxOffset;
+                    plMarqueeDir = -1;
+                    plMarqueePauseUntil = now + 850;
+                }
+            } else {
+                plMarqueeOffset -= speedPx * 1.4;
+                if (plMarqueeOffset <= 0) {
+                    plMarqueeOffset = 0;
+                    plMarqueeDir = 1;
+                    plMarqueePauseUntil = now + 750;
+                }
             }
-        }
-        repaint_pl_row(plMarqueeRow);
-    }, 20);
+            repaint_pl_row(plMarqueeRow);
+        }, 20);
+    }, 350);
 }
 
 let manualTrackSwitchTime = 0;
@@ -1856,12 +1869,12 @@ function on_paint(gr) {
         }
         render_playlist_scene(gr, w, h, p, false, false);
     }
+
     if (typeof draw_pl_search_bar === "function") draw_pl_search_bar(gr, w);
     draw_active_modal(gr, w, h);
     if (typeof dbg_paint_end === "function") dbg_paint_end();
     if (typeof draw_debug_hud === "function") draw_debug_hud(gr, w, h);
 }
-
 
 function on_mouse_lbtn_down(x, y) {
     if (typeof handle_debug_hud_click === "function" && handle_debug_hud_click(x, y))
@@ -2090,9 +2103,14 @@ function on_mouse_rbtn_up(x, y) {
     return true;
 }
 let internalDrag = false;
+let lastPlMouseMoveMs = 0;
 function on_mouse_move(x, y, mask) {
     if (handle_modal_move(x, y, mask))
         return;
+    const nowMs = Date.now();
+    if (!sbDrag && !downAt && (nowMs - lastPlMouseMoveMs) < 20)
+        return;
+    lastPlMouseMoveMs = nowMs;
     if (typeof plSearchOpen !== "undefined" && plSearchOpen) {
         const sr = get_pl_search_rect(window.Width);
         const cHov = (x >= sr.closeRect.x && x <= sr.closeRect.x + sr.closeRect.w &&
@@ -2125,16 +2143,36 @@ function on_mouse_move(x, y, mask) {
         sbHover = overSb;
         hoverRow = newHover;
         update_pl_marquee_target(newHover);
+                const effInst = (typeof get_cached_effect_inst === "function" && uiTheme)
+            ? get_cached_effect_inst(uiTheme.effect, false)
+            : null;
+        const isAnimBg = Boolean(effInst && effInst.isAnimated);
         if (sbChanged) {
             window.Repaint();
-        } else {
-            if (oldHoverRow >= 0) {
-                repaint_pl_row(oldHoverRow);
-            }
-            if (newHover >= 0) {
-                repaint_pl_row(newHover);
+        } else if (!isAnimBg) {
+            if (typeof window.RepaintRect === "function") {
+                const curRowH = get_row_h();
+                const topOff = get_search_top_offset();
+                const bounds = get_center_bounds();
+                let minY = window.Height, maxY = 0;
+                const list = [oldHoverRow, newHover];
+                for (let k = 0; k < list.length; k++) {
+                    if (list[k] >= 0) {
+                        const ry = topOff + Math.round(list[k] * curRowH - scrollY);
+                        if (ry < minY) minY = ry;
+                        if (ry + curRowH > maxY) maxY = ry + curRowH;
+                    }
+                }
+                minY = Math.max(0, minY);
+                maxY = Math.min(window.Height, maxY);
+                if (maxY > minY) {
+                    window.RepaintRect(bounds.sx, minY, bounds.cw, maxY - minY);
+                }
+            } else {
+                window.Repaint();
             }
         }
+
     }
     if (!downAt || !(mask & 1) || Math.abs(x - downAt.x) + Math.abs(y - downAt.y) < 6)
         return;

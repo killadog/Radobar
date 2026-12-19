@@ -365,7 +365,6 @@ function draw_input_modal(gr, w, h) {
     const modalBg = ((bgAlpha << 24) | (uiTheme.bg & 0x00FFFFFF)) >>> 0;
     const txtRgb = uiTheme.text & 0x00FFFFFF;
     const subtleFill = ((28 << 24) | txtRgb) >>> 0;
-    const boxFill = ((20 << 24) | txtRgb) >>> 0;
     const dividerCol = ((45 << 24) | txtRgb) >>> 0;
 
     draw_smooth_pill(gr, m.x - 4, m.y - 2, m.w + 8, m.h + 8, 8, 0x55000000);
@@ -714,7 +713,6 @@ function save_and_broadcast_theme() {
         utils.WriteTextFile(THEME_FILE, JSON.stringify(cleanTheme, null, 2));
     } catch (e) { }
     reset_matte_cache();
-    clear_bg_cache();
     clear_smooth_pill_cache();
     window.NotifyOthers("ui_theme_changed", JSON.stringify(uiTheme));
     window.Repaint();
@@ -1388,6 +1386,10 @@ function draw_font_single_row(g, m, idx, isHover, subtleFill) {
 
 function draw_font_modal(gr, w, h) {
     const m = get_font_modal_layout(w, h);
+    const dimAlpha = Math.max(0, Math.min(255, PL_SETTINGS.presetBackdropAlpha));
+    if (dimAlpha > 0) {
+        gr.FillSolidRect(0, 0, w, h, ((dimAlpha << 24) | 0x000000) >>> 0);
+    }
     const txtRgb = uiTheme.text & 0x00FFFFFF;
     const subtleFill = ((28 << 24) | txtRgb) >>> 0;
 
@@ -1630,6 +1632,10 @@ function set_effect_scroll_from_y(y, m) {
 
 function draw_effect_modal(gr, w, h) {
     const m = get_effect_modal_layout(w, h);
+    const dimAlpha = Math.max(0, Math.min(255, PL_SETTINGS.presetBackdropAlpha));
+    if (dimAlpha > 0) {
+        gr.FillSolidRect(0, 0, w, h, ((dimAlpha << 24) | 0x000000) >>> 0);
+    }
     const txtRgb = uiTheme.text & 0x00FFFFFF;
     const subtleFill = ((28 << 24) | txtRgb) >>> 0;
     const subtleBorder = ((70 << 24) | txtRgb) >>> 0;

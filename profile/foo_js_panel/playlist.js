@@ -19,8 +19,6 @@ const PL_SETTINGS = {
     hoverBrightness: 0.5,
 
     maxLocalWidth: 800,
-    gradientCenterCol: 0xFFEBEBEF, // Цвет центра виньетки списка треков (0xAARRGGBB); края плавно уходят в цвет фона темы
-    gradientEdgeDepth: 0.58,       // Глубина затемнения краёв виньетки (доля от ширины/высоты панели: 0.1 – 1.0)
 
     scrollSpeed: 2.5,
     scrollSmooth: 0.20,
@@ -174,7 +172,6 @@ function rebuild_pl_fonts() {
 
 rebuild_pl_fonts();
 
-let bgCache = null, bgW = 0, bgH = 0;
 let imgCache = {}, pendingCovers = {}, stationNameCache = load_radio_names_map();
 
 function save_station_names_cache() {
@@ -230,16 +227,6 @@ function clear_img_cache() {
     pendingCovers = {};
 }
 
-function clear_bg_cache() {
-    if (bgCache && typeof bgCache.Dispose === "function") {
-        try {
-            bgCache.Dispose();
-        } catch (e) { }
-    }
-    bgCache = null;
-    bgW = 0;
-    bgH = 0;
-}
 
 let customLocks = load_playlist_locks();
 function is_pl_locked(idx) {
@@ -1182,16 +1169,7 @@ function repair_all_playlists_paths() {
     }
     return totalFixed;
 }
-function dispose_bg_cache() {
-    if (bgCache) {
-        try {
-            bgCache.Dispose();
-        } catch (e) { }
-        bgCache = null;
-    }
-    bgW = 0;
-    bgH = 0;
-}
+
 function playlist() {
     return plman.ActivePlaylist;
 }
@@ -1410,29 +1388,7 @@ function update_current_track_position(forceSave, isCompleted) {
         remember_track(plIndex, itemIndex, curSec, totalSec, false);
     }
 }
-function get_bg_image(w, h) {
-    if (bgCache && bgW === w && bgH === h)
-        return bgCache;
-    if (w <= 0 || h <= 0)
-        return null;
-    dispose_bg_cache();
-    const img = gdi.CreateImage(w, h);
-    const g = img.GetGraphics();
-    g.FillSolidRect(0, 0, w, h, PL_SETTINGS.gradientCenterCol);
-    const edgeSolid = uiTheme.bg >>> 0;
-    const edgeClear = (uiTheme.bg & 0x00FFFFFF) >>> 0;
-    const gw = Math.max(1, Math.round(w * PL_SETTINGS.gradientEdgeDepth));
-    const gh = Math.max(1, Math.round(h * PL_SETTINGS.gradientEdgeDepth));
-    g.FillGradRect(0, 0, gw, h, 0, edgeSolid, edgeClear);
-    g.FillGradRect(w - gw, 0, gw, h, 0, edgeClear, edgeSolid);
-    g.FillGradRect(0, 0, w, gh, 90, edgeSolid, edgeClear);
-    g.FillGradRect(0, h - gh, w, gh, 90, edgeClear, edgeSolid);
-    img.ReleaseGraphics(g);
-    bgCache = img;
-    bgW = w;
-    bgH = h;
-    return bgCache;
-}
+
 function get_center_bounds() {
     const w = window.Width;
     const sidePad = 4;
@@ -1670,17 +1626,14 @@ function put_pl_row_bmp(key, bmp) {
 
 
 function render_playlist_scene(gr, w, h, p, skipHover, skipMatteOverlay) {
-    const bg = get_bg_image(w, h);
-    if (bg) {
-        gr.DrawImage(bg, 0, 0, w, h, 0, 0, w, h);
+    if (!skipMatteOverlay) {
+        draw_matte_bg(gr, w, h, uiTheme);
     } else {
         gr.FillSolidRect(0, 0, w, h, uiTheme.bg);
     }
-    if (!skipMatteOverlay) {
-        draw_matte_overlay(gr, w, h, uiTheme);
-    }
     const baseTextCol = uiTheme.text;
     const hoverBgCol = get_hover_color(uiTheme.accent, PL_SETTINGS.hoverBrightness);
+    const selBgCol = get_hover_color(uiTheme.accent, Math.min(PL_SETTINGS.hoverBrightness, 0.30));
     if (p < 0 || !rows.length) {
         gr.GdiDrawText(p < 0 ? L("pl_no_playlist") : L("pl_empty"), font, baseTextCol, 0, 0, w, h, 0x1 | 0x4 | 0x20);
         return;
@@ -1800,7 +1753,7 @@ function render_playlist_scene(gr, w, h, p, skipHover, skipMatteOverlay) {
 
         if (!isDynamicRow && cw > 0 && curRowH > 0) {
             if ((selected || isHover) && PL_SETTINGS.hoverBrightness > 0) {
-                gr.FillSolidRect(sx, y, cw, curRowH, hoverBgCol);
+                gr.FillSolidRect(sx, y, cw, curRowH, isHover ? hoverBgCol : selBgCol);
             }
             if (isFocus) {
                 gr.DrawRect(sx, y, cw - 1, curRowH - 1, 1, 0x99FFFFFF);
@@ -1862,14 +1815,10 @@ function render_playlist_scene(gr, w, h, p, skipHover, skipMatteOverlay) {
 
         dbgDynCnt++;
 
-        // Динамические строки (играющий трек, активная бегущая строка, подкаст с прогрессом) рисуем напрямую
-
-
-        // Динамические строки (играющий трек, активная бегущая строка, подкаст с прогрессом) рисуем напрямую
         if (isPlaying) {
             gr.FillSolidRect(sx, y, cw, curRowH, uiTheme.accent);
         } else if ((selected || isHover) && PL_SETTINGS.hoverBrightness > 0) {
-            gr.FillSolidRect(sx, y, cw, curRowH, hoverBgCol);
+            gr.FillSolidRect(sx, y, cw, curRowH, isHover ? hoverBgCol : selBgCol);
         }
         if (isFocus) {
             gr.DrawRect(sx, y, cw - 1, curRowH - 1, 1, isPlaying ? 0xFF000000 : 0x99FFFFFF);
@@ -1984,10 +1933,9 @@ function on_paint(gr) {
             modalBackdropBmp = bmp;
         }
         gr.DrawImage(modalBackdropBmp, 0, 0, w, h, 0, 0, w, h);
-        if (presetModalOpen) {
-            draw_matte_overlay(gr, w, h, uiTheme);
-        }
+        draw_matte_overlay(gr, w, h, uiTheme);
     } else {
+
         if (modalBackdropBmp) {
             clear_modal_backdrop_bmp();
         }
@@ -2449,9 +2397,9 @@ function on_key_down(vk) {
 }
 function on_size() {
     get_panel_global_pos();
-    dispose_bg_cache();
     clamp_scroll();
 }
+
 function focus_playing_or_last_track(smooth) {
     const p = playlist();
     if (p < 0 || rows.length === 0)
@@ -2842,7 +2790,6 @@ function on_notify_data(name, info) {
             clear_smooth_pill_cache();
             clamp_scroll();
             reset_matte_cache();
-            dispose_bg_cache();
             window.Repaint();
         } catch (e) { }
     } else if (name === "open_playlist_search") {
@@ -2989,7 +2936,6 @@ function on_script_unload() {
     clear_pl_row_bmp_cache();
     clear_modal_backdrop_bmp();
     clear_img_cache();
-    clear_bg_cache();
     clear_smooth_pill_cache();
     reset_matte_cache(true);
 }

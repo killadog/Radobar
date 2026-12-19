@@ -988,7 +988,7 @@ function is_bg_effect_animated() {
 function tick_bg_master_if_needed(now, audioPlaying, prebuiltFrame) {
     if (!is_bg_effect_animated())
         return;
-    const bgInterval = audioPlaying ? 75 : 65;
+    const bgInterval = audioPlaying ? 85 : 65;
     if (now - lastBgMasterTickMs < bgInterval)
         return;
     lastBgMasterTickMs = now;
@@ -1057,7 +1057,7 @@ function update_animation() {
 
     const frameIntervalMs = 1000 / Math.max(10, VIS_SETTINGS.fps || 25);
     const dtScale = lastVisFrameMs > 0
-        ? Math.max(0.5, Math.min(3.0, (now - lastVisFrameMs) / frameIntervalMs))
+        ? Math.max(0.5, Math.min(4.5, (now - lastVisFrameMs) / frameIntervalMs))
         : 1.0;
     lastVisFrameMs = now;
     const boost = VIS_SETTINGS.gainBoost || 1.0;

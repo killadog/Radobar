@@ -3,7 +3,7 @@
 
 const FX_RAM_CACHE = {};
 const FX_RAM_KEYS = new Array();
-const MAX_FX_RAM_TILES = 12;
+const MAX_FX_RAM_TILES = 36;
 
 function put_fx_ram_cache(ramKey, bmp) {
     const existingIdx = FX_RAM_KEYS.indexOf(ramKey);
@@ -116,7 +116,7 @@ function draw_tiled_effect(gr, w, h, tile) {
     const ox = ((pos.x % tw) + tw) % tw;
     const oy = ((pos.y % th) + th) % th;
 
-    if (tw <= 128 && th <= 128) {
+    if (tw <= 320 && th <= 320) {
         const effId = (typeof uiTheme !== "undefined" && uiTheme) ? String(uiTheme.effect || "") : "";
         const bgCol = (typeof uiTheme !== "undefined" && uiTheme && uiTheme.bg !== undefined) ? (uiTheme.bg >>> 0) : 0;
         const fullKey = effId + "|" + bgCol + "|" + w + "x" + h + "|" + ox + "," + oy;
@@ -140,19 +140,6 @@ function draw_tiled_effect(gr, w, h, tile) {
 
 const effectInstancesCache = {};
 let bgAnimActiveEffect = "";
-let animFrameBmp = null;
-let animFrameKey = "";
-let bgMasterBucket = 0;
-
-function clear_anim_frame_bmp() {
-    if (animFrameBmp && typeof animFrameBmp.Dispose === "function") {
-        try {
-            animFrameBmp.Dispose();
-        } catch (e) { }
-    }
-    animFrameBmp = null;
-    animFrameKey = "";
-}
 
 function on_bg_master_tick(bucketStr) {
     if (typeof window === "undefined" || !window.IsVisible)
@@ -164,17 +151,13 @@ function on_bg_master_tick(bucketStr) {
     const inst = get_cached_effect_inst(eff, false);
     if (!inst || !inst.isAnimated)
         return;
-    bgMasterBucket = Math.floor(Date.now() / 75);
     window.Repaint();
 }
 
 function update_bg_anim_timer(effectFile) {
     const id = String(effectFile || "none").trim();
-    const inst = get_cached_effect_inst(id);
+    get_cached_effect_inst(id);
     bgAnimActiveEffect = id;
-    if (!inst || !inst.isAnimated) {
-        clear_anim_frame_bmp();
-    }
 }
 
 function get_cached_effect_inst(effectFile, forceReload) {
@@ -238,7 +221,6 @@ function invalidate_effect_cache(effectFile) {
     }
     clear_shared_tile_ram_cache();
     clear_tiled_full_bmp();
-    clear_anim_frame_bmp();
     bgAnimActiveEffect = "";
 }
 
@@ -249,7 +231,6 @@ function get_preview_effect_inst(effectFile) {
 }
 
 function reset_matte_cache(forceDisposeAll) {
-    clear_anim_frame_bmp();
     clear_tiled_full_bmp();
     if (forceDisposeAll) {
         clear_shared_tile_ram_cache();

@@ -14,6 +14,18 @@ function whIsLightBg(bgCol) {
     return (0.299 * r + 0.587 * g + 0.114 * b) > 135;
 }
 
+function whGetWaveStrip(acRgb, peakAlpha) {
+    const key = "wh-wave-v2-" + (acRgb >>> 0) + "-a" + peakAlpha;
+    const h = 48;
+    return get_or_create_effect_tile(key, 1, h, function (g) {
+        const half = h >> 1;
+        const clearCol = (acRgb & 0x00FFFFFF) >>> 0;
+        const crestCol = ((peakAlpha << 24) | clearCol) >>> 0;
+        g.FillGradRect(0, 0, 1, half, 90, clearCol, crestCol);
+        g.FillGradRect(0, half, 1, half, 90, crestCol, clearCol);
+    });
+}
+
 function whInitSceneData(seed) {
     const s = (seed >>> 0) || 642810;
     if (whRipplesCache && whStarsCache && whLastSeed === s) {
@@ -42,18 +54,18 @@ function whInitSceneData(seed) {
 
     // 2. Перспективная рябь на воде + блики лунной дорожки
     const list = [];
-    const count = 64;
+    const count = 72;
     for (let i = 0; i < count; i++) {
         const linear = (i + 0.5) / count;
         const depth = Math.pow(linear, 1.85);
-        const inPathOnly = (i >= 44);
+        const inPathOnly = (i >= 48);
         list.push({
             depth: depth,
             xNorm: inPathOnly ? (0.56 + (rnd() - 0.5) * (0.04 + depth * 0.22)) : rnd(),
             lenFactor: inPathOnly ? (0.5 + rnd() * 0.7) : (0.65 + rnd() * 0.95),
             speed: inPathOnly
-             ? ((0.004 + rnd() * 0.008) * (rnd() < 0.5 ? 1 : -1))
-             : ((0.012 + rnd() * 0.020) * (rnd() < 0.5 ? 1 : -1)),
+                ? ((0.004 + rnd() * 0.008) * (rnd() < 0.5 ? 1 : -1))
+                : ((0.012 + rnd() * 0.020) * (rnd() < 0.5 ? 1 : -1)),
             swayAmp: inPathOnly ? (0.006 + rnd() * 0.014) : (0.012 + rnd() * 0.024),
             swayFreq: 0.55 + rnd() * 1.1,
             phase: rnd() * Math.PI * 2,
@@ -100,17 +112,17 @@ function whGetTotalWindowSize(w, h, pos) {
 function whLerpColor(c1, c2, t) {
     const k = Math.max(0, Math.min(1, t));
     const a1 = (c1 >>> 24) & 0xFF,
-    r1 = (c1 >>> 16) & 0xFF,
-    g1 = (c1 >>> 8) & 0xFF,
-    b1 = c1 & 0xFF;
+        r1 = (c1 >>> 16) & 0xFF,
+        g1 = (c1 >>> 8) & 0xFF,
+        b1 = c1 & 0xFF;
     const a2 = (c2 >>> 24) & 0xFF,
-    r2 = (c2 >>> 16) & 0xFF,
-    g2 = (c2 >>> 8) & 0xFF,
-    b2 = c2 & 0xFF;
+        r2 = (c2 >>> 16) & 0xFF,
+        g2 = (c2 >>> 8) & 0xFF,
+        b2 = c2 & 0xFF;
     return (((Math.round(a1 + (a2 - a1) * k) << 24) |
-            (Math.round(r1 + (r2 - r1) * k) << 16) |
-            (Math.round(g1 + (g2 - g1) * k) << 8) |
-            Math.round(b1 + (b2 - b1) * k)) >>> 0);
+        (Math.round(r1 + (r2 - r1) * k) << 16) |
+        (Math.round(g1 + (g2 - g1) * k) << 8) |
+        Math.round(b1 + (b2 - b1) * k)) >>> 0);
 }
 
 function whGetStaticLayer(w, h, bgCol, accentCol, sceneW, sceneH, offX, offY, withBg) {
@@ -127,7 +139,7 @@ function whGetStaticLayer(w, h, bgCol, accentCol, sceneW, sceneH, offX, offY, wi
         for (let i = 0; i < keys.length; i++) {
             try {
                 whStaticBgCache[keys[i]].Dispose();
-            } catch (e) {}
+            } catch (e) { }
             delete whStaticBgCache[keys[i]];
         }
     }
@@ -146,7 +158,7 @@ function whGetStaticLayer(w, h, bgCol, accentCol, sceneW, sceneH, offX, offY, wi
     const localSunX = sunX - offX;
     const mult = withBg ? 1.0 : 0.42;
 
-    // 1. Небо выше горизонта + плавное гало вокруг светила (без ступенек)
+    // 1. Небо выше горизонта + плавное гало вокруг светила
     if (localHorY > 0 && horizonY > 0) {
         const skyH = Math.min(h, localHorY);
         const t0 = Math.max(0, Math.min(1, offY / horizonY));
@@ -156,7 +168,6 @@ function whGetStaticLayer(w, h, bgCol, accentCol, sceneW, sceneH, offX, offY, wi
 
         g.FillGradRect(0, 0, w, skyH, 90, whLerpColor(skyTopGlobal, skyBotGlobal, t0), whLerpColor(skyTopGlobal, skyBotGlobal, t1));
 
-        // Плавное 24-ступенчатое гало над горизонтом
         const haloSteps = 24;
         for (let step = haloSteps; step >= 1; step--) {
             const k = step / haloSteps;
@@ -167,7 +178,6 @@ function whGetStaticLayer(w, h, bgCol, accentCol, sceneW, sceneH, offX, offY, wi
             g.FillEllipse(localSunX - rx, localHorY - ry, rx * 2, ry * 2, col);
         }
 
-        // Диск Луны / Солнца у горизонта (обрезается линией воды)
         const discR = Math.max(14, Math.round(sceneH * 0.032));
         const discCy = localHorY - Math.round(discR * 0.35);
         if (discCy - discR < skyH) {
@@ -184,7 +194,7 @@ function whGetStaticLayer(w, h, bgCol, accentCol, sceneW, sceneH, offX, offY, wi
             g.DrawImage(discBmp, 0, 0, w, skyH, 0, 0, w, skyH);
             try {
                 discBmp.Dispose();
-            } catch (e) {}
+            } catch (e) { }
         }
     }
 
@@ -209,16 +219,13 @@ function whGetStaticLayer(w, h, bgCol, accentCol, sceneW, sceneH, offX, offY, wi
 
         g.FillGradRect(0, waterTopLocal, w, waterHLocal, 90, whLerpColor(waterTopGlobal, waterBotGlobal, wt0), whLerpColor(waterTopGlobal, waterBotGlobal, wt1));
 
-        // Гладкий перспективный конус лунной дорожки (построчный горизонтальный градиент без колец)
         const clearCol = (acRgb) >>> 0;
         for (let py = waterTopLocal; py < h; py++) {
             const worldWaterY = (offY + py) - horizonY;
             if (worldWaterY < 0)
                 continue;
             const d = Math.max(0, Math.min(1, worldWaterY / waterTotalH));
-            // Ширина дорожки плавно расширяется от горизонта к переднему краю
             const halfW = Math.round(32 + Math.pow(d, 0.85) * 195);
-            // Яркость плавно затухает с удалением от горизонта
             const centerAlpha = Math.round((lightMode ? 42 : 54) * wMult * Math.pow(1.0 - d * 0.62, 1.05));
             if (centerAlpha <= 1)
                 continue;
@@ -246,25 +253,21 @@ function whRender(gr, w, h, theme, withBg) {
     const lightMode = whIsLightBg(bgCol);
     const acRgb = accentCol & 0x00FFFFFF;
     const skyGlowRgb = lightMode ? 0x000000 : 0xFFFFFF;
-
     whInitSceneData(seed);
-
     const pos = (typeof get_panel_global_pos === "function") ? get_panel_global_pos() : {
         x: 0,
         y: 0
     };
     const winSz = whGetTotalWindowSize(w, h, pos);
-
     const isPreviewBox = (w <= 460 && h <= 100 && pos.x === 0 && pos.y === 0);
     const sceneW = isPreviewBox ? w : winSz.w;
     const sceneH = isPreviewBox ? h : winSz.h;
     const offX = isPreviewBox ? 0 : pos.x;
     const offY = isPreviewBox ? 0 : pos.y;
-
+    gr.SetInterpolationMode(0);
     // 1. Запечённый статичный слой (небо, светило, горизонт, отсвет воды)
     const staticBmp = whGetStaticLayer(w, h, bgCol, accentCol, sceneW, sceneH, offX, offY, withBg);
     gr.DrawImage(staticBmp, 0, 0, w, h, 0, 0, w, h);
-
     const horizonY = Math.round(sceneH * 0.34);
     const waterH = Math.max(20, sceneH - horizonY);
     const sunX = Math.round(sceneW * 0.56);
@@ -294,28 +297,8 @@ function whRender(gr, w, h, theme, withBg) {
             }
         }
     }
-    // 3. Переливающиеся волновые полосы глубины моря
-    const waveDepths = [0.12, 0.30, 0.52, 0.74, 0.91];
-    const clearCol = (acRgb) >>> 0;
-    for (let wIdx = 0; wIdx < waveDepths.length; wIdx++) {
-        const baseD = waveDepths[wIdx];
-        const drift = Math.sin(t * (0.42 + wIdx * 0.11) + wIdx * 1.7) * 0.032;
-        const d = Math.max(0.03, Math.min(0.97, baseD + drift));
-        const bandH = Math.max(12, Math.round(14 + d * 36));
-        const centerY = Math.round(horizonY + d * waterH - offY);
-        const topY = centerY - (bandH >> 1);
-        const botY = centerY;
-        if (topY + bandH < Math.max(0, horizonY - offY + 1) || topY > h)
-            continue;
-        const wavePulse = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(t * (0.65 + wIdx * 0.18) + wIdx * 2.1));
-        const peakAlpha = Math.round((lightMode ? 18 : 25) * (0.6 + d * 0.5) * wavePulse);
-        if (peakAlpha <= 2)
-            continue;
-        const crestCol = ((peakAlpha << 24) | acRgb) >>> 0;
-        const halfH = Math.max(2, bandH >> 1);
-        gr.FillGradRect(0, topY, w, halfH, 90, clearCol, crestCol);
-        gr.FillGradRect(0, botY, w, halfH, 90, crestCol, clearCol);
-    }
+    const minWaterY = Math.max(0, horizonY - offY + 1);
+
     // 4. Перспективная рябь и живая световая дорожка на воде
     const ripples = whRipplesCache;
     for (let i = 0; i < ripples.length; i++) {
@@ -324,7 +307,7 @@ function whRender(gr, w, h, theme, withBg) {
         const bobY = Math.sin(t * 0.85 + rp.phase) * (0.5 + d * 1.5);
         const worldY = horizonY + 2 + d * (waterH - 2) + bobY;
         const ly = Math.round(worldY - offY);
-        if (ly < Math.max(-4, horizonY - offY + 1) || ly > h + 4)
+        if (ly < minWaterY || ly > h + 4)
             continue;
         const segW = Math.max(6, Math.round((12 + d * 78) * rp.lenFactor));
         const segH = d > 0.58 ? 2 : 1;
@@ -341,8 +324,8 @@ function whRender(gr, w, h, theme, withBg) {
         const pathBoost = inLightPath ? (1.0 - distFromPath / pathHalfW) : 0.0;
         const pulse = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(t * rp.pulseFreq + rp.pulsePhase));
         const baseAlpha = rp.inPathOnly
-             ? (35 + d * 65) * pulse + pathBoost * 85 * pulse
-             : (22 + d * 36) * pulse + pathBoost * 75 * pulse;
+            ? (35 + d * 65) * pulse + pathBoost * 85 * pulse
+            : (22 + d * 36) * pulse + pathBoost * 75 * pulse;
         const alpha = Math.max(12, Math.min(195, Math.round(baseAlpha)));
         const useAccent = rp.isAccent || (pathBoost > 0.22);
         const colRgb = (pathBoost > 0.65 && pulse > 0.72 && !lightMode) ? 0xFFFFFF : (useAccent ? acRgb : skyGlowRgb);
@@ -360,14 +343,13 @@ function draw_matte_overlay(gr, w, h, theme) {
         return;
     whRender(gr, w, h, theme, true);
 }
-
 function reset_matte_cache() {
     whRipplesCache = null;
     whStarsCache = null;
     for (const k in whStaticBgCache) {
         try {
             whStaticBgCache[k].Dispose();
-        } catch (e) {}
+        } catch (e) { }
         delete whStaticBgCache[k];
     }
 }

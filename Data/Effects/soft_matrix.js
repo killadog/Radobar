@@ -2,8 +2,9 @@
 // @name.en: Soft Matrix (animated)
 // @animated: true
 
-const smStep = 28;
+const smStep = 34;
 const smPeriod = 14;
+
 let smCellsCache = null;
 let smLastSeed = -1;
 
@@ -30,8 +31,8 @@ function smGetCells(seed) {
     const list = new Array(total);
     for (let i = 0; i < total; i++) {
         list[i] = {
-            active: rnd() < 0.24,
-            freq: 0.5 + rnd() * 0.85,
+            active: rnd() < 0.23,
+            freq: 0.48 + rnd() * 0.82,
             phase: rnd() * Math.PI * 2,
             accent: rnd() < 0.68,
             cubic: rnd() >= 0.35
@@ -41,12 +42,15 @@ function smGetCells(seed) {
     return list;
 }
 
-function smGetBaseTile(lightMode) {
-    const count = 8;
+function smGetBaseTile(bgCol, lightMode, withBg) {
+    const count = 6;
     const ts = smStep * count;
-    const cacheName = "soft-matrix-grid-" + (lightMode ? "L" : "D");
+    const cacheName = "soft-matrix-grid-v2-" + (withBg ? (bgCol >>> 0) : "ov") + "-" + (lightMode ? "L" : "D");
 
     return get_or_create_effect_tile(cacheName, ts, ts, function (g) {
+        if (withBg) {
+            g.FillSolidRect(0, 0, ts, ts, bgCol);
+        }
         const seamCol = lightMode ? ((20 << 24) | 0x000000) >>> 0 : ((24 << 24) | 0x000000) >>> 0;
         const hiCol = lightMode ? ((32 << 24) | 0xFFFFFF) >>> 0 : ((14 << 24) | 0xFFFFFF) >>> 0;
 
@@ -69,15 +73,14 @@ function smRender(gr, w, h, theme, withBg) {
     const acRgb = accentCol & 0x00FFFFFF;
     const neutralRgb = lightMode ? 0x000000 : 0xFFFFFF;
 
-    if (withBg) {
-        gr.FillSolidRect(0, 0, w, h, bgCol);
-    }
-
-    draw_tiled_effect(gr, w, h, smGetBaseTile(lightMode));
+    draw_tiled_effect(gr, w, h, smGetBaseTile(bgCol, lightMode, withBg));
 
     const pos = (typeof get_panel_global_pos === "function") ? get_panel_global_pos() : { x: 0, y: 0 };
     const cells = smGetCells(seed);
     const t = Date.now() * 0.001;
+    const bassBoost = (typeof LIVE_AUDIO_STATE !== "undefined" && LIVE_AUDIO_STATE)
+        ? Math.max(0, Math.min(1, Number(LIVE_AUDIO_STATE.bass) || 0)) * 0.22
+        : 0;
     const step = smStep;
     const innerSz = step - 3;
 
@@ -86,7 +89,7 @@ function smRender(gr, w, h, theme, withBg) {
     const startRow = Math.floor(pos.y / step);
     const endRow = Math.floor((pos.y + h) / step);
 
-    const maxAcAlpha = lightMode ? 54 : 64;
+    const maxAcAlpha = (lightMode ? 54 : 64) * (1.0 + bassBoost);
     const maxNtAlpha = lightMode ? 22 : 28;
 
     for (let row = startRow; row <= endRow; row++) {
@@ -105,11 +108,11 @@ function smRender(gr, w, h, theme, withBg) {
             const wave = 0.5 + 0.5 * Math.sin(t * cell.freq + cell.phase);
             const w2 = wave * wave;
             const k = cell.cubic ? (w2 * wave) : w2;
-            if (k <= 0.06) continue;
+            if (k <= 0.15) continue;
 
             const peak = cell.accent ? maxAcAlpha : maxNtAlpha;
-            const alpha = (peak * k) | 0;
-            if (alpha <= 3) continue;
+            const alpha = Math.min(90, (peak * k) | 0);
+            if (alpha <= 7) continue;
 
             const lx = col * step - pos.x + 1;
             const rgb = cell.accent ? acRgb : neutralRgb;

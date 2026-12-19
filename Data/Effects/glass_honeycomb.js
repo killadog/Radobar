@@ -2,13 +2,14 @@
 // @name.en: Glass Honeycomb (animated)
 // @animated: true
 
-const hgRadius = 32;
+const hgRadius = 40;
 const hgStepX = Math.round(hgRadius * 1.5);
 const hgStepY = Math.round(hgRadius * Math.sqrt(3));
 const hgGlowLevels = 6;
+const hgSpriteSz = 80;
 
-const hgZoneW = 680;
-const hgZoneH = 480;
+const hgZoneW = 760;
+const hgZoneH = 540;
 
 let hgNodesCache = null;
 let hgNodesSeed = -1;
@@ -19,6 +20,8 @@ let hgActiveNodesCache = null;
 
 let hgCellLvlBuf = new Uint8Array(4096);
 let hgDirtyList = new Int32Array(2048);
+let hgSpritesCache = null;
+let hgSpritesKey = "";
 
 function hgIsLightBg(bgCol) {
     const r = (bgCol >> 16) & 0xFF;
@@ -58,16 +61,16 @@ function hgGetNodes(seed) {
     }
 
     const list = [];
-    const count = 5;
+    const count = 3;
     for (let i = 0; i < count; i++) {
-        const rad = 140 + rnd() * 60;
+        const rad = 115 + rnd() * 40;
         list.push({
             bx: ((i + 0.5) / count) * hgZoneW + (rnd() - 0.5) * 90,
             by: rnd() * hgZoneH,
-            ax: 95 + rnd() * 110,
-            ay: 75 + rnd() * 95,
-            fx: (0.22 + rnd() * 0.28) * (rnd() < 0.5 ? 1 : -1),
-            fy: (0.19 + rnd() * 0.26) * (rnd() < 0.5 ? 1 : -1),
+            ax: 105 + rnd() * 110,
+            ay: 85 + rnd() * 95,
+            fx: (0.20 + rnd() * 0.25) * (rnd() < 0.5 ? 1 : -1),
+            fy: (0.18 + rnd() * 0.24) * (rnd() < 0.5 ? 1 : -1),
             px: rnd() * Math.PI * 2,
             py: rnd() * Math.PI * 2,
             rad: rad,
@@ -84,7 +87,7 @@ function hgGetNodes(seed) {
 
 function hgGetActiveNodes(seed) {
     const s = (seed >>> 0) || 13579;
-    const tick = (Date.now() / 32) | 0;
+    const tick = (Date.now() / 45) | 0;
     if (hgActiveNodesCache && hgLastTick === tick && hgLastTickSeed === s) {
         return hgActiveNodesCache;
     }
@@ -98,6 +101,9 @@ function hgGetActiveNodes(seed) {
     }
 
     const t = Date.now() * 0.001;
+    const bassBoost = (typeof LIVE_AUDIO_STATE !== "undefined" && LIVE_AUDIO_STATE)
+        ? Math.max(0, Math.min(1, Number(LIVE_AUDIO_STATE.bass) || 0)) * 0.25
+        : 0;
     for (let i = 0; i < nodeCount; i++) {
         const n = nodes[i];
         let nx = (n.bx + Math.sin(t * n.fx + n.px) * n.ax) % hgZoneW;
@@ -106,7 +112,7 @@ function hgGetActiveNodes(seed) {
             nx += hgZoneW;
         if (ny < 0)
             ny += hgZoneH;
-        const pulse = 0.65 + 0.35 * (0.5 + 0.5 * Math.sin(t * n.pulseFreq + n.pulsePhase));
+        const pulse = Math.min(1.15, 0.58 + 0.35 * (0.5 + 0.5 * Math.sin(t * n.pulseFreq + n.pulsePhase)) + bassBoost);
         hgActiveNodesCache[i] = {
             x: nx,
             y: ny,
@@ -120,7 +126,7 @@ function hgGetActiveNodes(seed) {
 }
 
 function hgGetSolidGridTile(bgCol, lightMode) {
-    const cacheName = "glass-hex-solid-v7-" + (bgCol >>> 0) + "-" + (lightMode ? "L" : "D");
+    const cacheName = "glass-hex-solid-v9-" + (bgCol >>> 0) + "-" + (lightMode ? "L" : "D");
     const tw = hgStepX * 4;
     const th = hgStepY * 4;
 
@@ -149,8 +155,8 @@ function hgGetSolidGridTile(bgCol, lightMode) {
                 const cx = col * sxS;
                 const cy = row * syS + ((col & 1) ? (syS * 0.5) : 0);
 
-                const outerPts = hgGetHexPoints(cx, cy, rS - 2.4);
-                const innerPts = hgGetHexPoints(cx, cy, rS - 8.5);
+                const outerPts = hgGetHexPoints(cx, cy, rS - 2.6);
+                const innerPts = hgGetHexPoints(cx, cy, rS - 9.5);
 
                 bg.FillPolygon(bodyCol, 0, outerPts);
 
@@ -172,8 +178,8 @@ function hgGetSolidGridTile(bgCol, lightMode) {
                     innerPts[0], innerPts[1]
                 ]);
 
-                hgDrawHex(bg, cx, cy, rS - 2.2, 2.0, outerBevel);
-                hgDrawHex(bg, cx, cy, rS - 8.5, 1.2, innerSpec);
+                hgDrawHex(bg, cx, cy, rS - 2.4, 2.0, outerBevel);
+                hgDrawHex(bg, cx, cy, rS - 9.5, 1.2, innerSpec);
             }
         }
 
@@ -186,35 +192,32 @@ function hgGetSolidGridTile(bgCol, lightMode) {
     });
 }
 
-function hgGetGlowAtlas(acRgb, lightMode) {
-    const sz = 64;
-    const key = "glass-hex-atlas-v8-" + (acRgb >>> 0) + "-" + (lightMode ? "L" : "D");
-    return get_or_create_effect_tile(key, sz * hgGlowLevels, sz, function (g) {
+function hgGetLevelSprite(lvl, acRgb, lightMode) {
+    const key = "glass-hex-lvl-v9-" + lvl + "-" + (acRgb >>> 0) + "-" + (lightMode ? "L" : "D");
+    return get_or_create_effect_tile(key, hgSpriteSz, hgSpriteSz, function (g) {
         g.SetSmoothingMode(4);
-        const cy = sz * 0.5;
+        const cx = hgSpriteSz * 0.5;
+        const cy = hgSpriteSz * 0.5;
+        const k = Math.pow((lvl + 1) / hgGlowLevels, 1.35);
+
         const baseOuterA = lightMode ? 22 : 26;
         const baseInnerA = lightMode ? 34 : 40;
         const baseRimA = lightMode ? 115 : 135;
 
-        for (let lvl = 0; lvl < hgGlowLevels; lvl++) {
-            const k = (lvl + 1) / hgGlowLevels;
-            const cx = lvl * sz + sz * 0.5;
+        const outerA = Math.max(2, Math.round(baseOuterA * k));
+        const innerA = Math.max(3, Math.round(baseInnerA * k));
+        const rimA = Math.max(8, Math.round(baseRimA * k));
 
-            const outerA = Math.max(2, Math.round(baseOuterA * k));
-            const innerA = Math.max(3, Math.round(baseInnerA * k));
-            const rimA = Math.max(8, Math.round(baseRimA * k));
+        g.FillPolygon(((outerA << 24) | acRgb) >>> 0, 0, hgGetHexPoints(cx, cy, hgRadius - 1.6));
+        g.FillPolygon(((innerA << 24) | acRgb) >>> 0, 0, hgGetHexPoints(cx, cy, hgRadius - 7.0));
+        hgDrawHex(g, cx, cy, hgRadius - 1.5, 1.6, ((rimA << 24) | acRgb) >>> 0);
 
-            g.FillPolygon(((outerA << 24) | acRgb) >>> 0, 0, hgGetHexPoints(cx, cy, hgRadius - 1.5));
-            g.FillPolygon(((innerA << 24) | acRgb) >>> 0, 0, hgGetHexPoints(cx, cy, hgRadius - 6.0));
-            hgDrawHex(g, cx, cy, hgRadius - 1.4, 1.5, ((rimA << 24) | acRgb) >>> 0);
-
-            if (!lightMode) {
-                const pts = hgGetHexPoints(cx, cy, hgRadius - 2.2);
-                const specA = Math.max(6, Math.round(85 * k));
-                const specCol = ((specA << 24) | 0xFFFFFF) >>> 0;
-                g.DrawLine(pts[6], pts[7], pts[8], pts[9], 1.4, specCol);
-                g.DrawLine(pts[8], pts[9], pts[10], pts[11], 1.4, specCol);
-            }
+        if (!lightMode) {
+            const pts = hgGetHexPoints(cx, cy, hgRadius - 2.4);
+            const specA = Math.max(6, Math.round(85 * k));
+            const specCol = ((specA << 24) | 0xFFFFFF) >>> 0;
+            g.DrawLine(pts[6], pts[7], pts[8], pts[9], 1.4, specCol);
+            g.DrawLine(pts[8], pts[9], pts[10], pts[11], 1.4, specCol);
         }
     });
 }
@@ -231,8 +234,16 @@ function hgRender(gr, w, h, theme, withBg) {
     }
 
     const pos = (typeof get_panel_global_pos === "function") ? get_panel_global_pos() : { x: 0, y: 0 };
-    const atlas = hgGetGlowAtlas(acRgb, lightMode);
-    const gSz = atlas.Height;
+    const spKey = (acRgb >>> 0) + "-" + (lightMode ? "L" : "D");
+    if (!hgSpritesCache || hgSpritesKey !== spKey) {
+        hgSpritesKey = spKey;
+        hgSpritesCache = new Array(hgGlowLevels);
+        for (let l = 0; l < hgGlowLevels; l++) {
+            hgSpritesCache[l] = hgGetLevelSprite(l, acRgb, lightMode);
+        }
+    }
+    const sprites = hgSpritesCache;
+    const gSz = hgSpriteSz;
     const gHalf = gSz * 0.5;
 
     const activeNodes = hgGetActiveNodes(seed);
@@ -277,7 +288,6 @@ function hgRender(gr, w, h, theme, withBg) {
             }
             const c0 = Math.max(startCol, Math.floor((worldNodeX - rad) / hgStepX));
             const c1 = Math.min(endCol, Math.ceil((worldNodeX + rad) / hgStepX));
-
             for (let ty = minTileY; ty <= maxTileY; ty++) {
                 const worldNodeY = ty * hgZoneH + nd.y;
                 if (worldNodeY + rad < pos.y - hgStepY || worldNodeY - rad > pos.y + h + hgStepY) {
@@ -301,7 +311,7 @@ function hgRender(gr, w, h, theme, withBg) {
                             continue;
                         const u = 1.0 - d2 * invRadSq;
                         const smooth = u * u * gain;
-                        if (smooth <= 0.15)
+                        if (smooth <= 0.16)
                             continue;
                         const lvl = Math.min(hgGlowLevels, ((smooth * hgGlowLevels) | 0) + 1);
                         const cellIdx = colOffset + (row - startRow);
@@ -317,6 +327,7 @@ function hgRender(gr, w, h, theme, withBg) {
             }
         }
     }
+    gr.SetInterpolationMode(0);
     for (let d = 0; d < dirtyCount; d++) {
         const cellIdx = hgDirtyList[d];
         const lvl = hgCellLvlBuf[cellIdx] - 1;
@@ -327,7 +338,8 @@ function hgRender(gr, w, h, theme, withBg) {
         const row = startRow + rRel;
         const lx = col * hgStepX - pos.x;
         const ly = row * hgStepY + ((col & 1) ? (hgStepY * 0.5) : 0) - pos.y;
-        gr.DrawImage(atlas, (lx - gHalf) | 0, (ly - gHalf) | 0, gSz, gSz, lvl * gSz, 0, gSz, gSz);
+        const sp = sprites[lvl];
+        gr.DrawImage(sp, (lx - gHalf) | 0, (ly - gHalf) | 0, gSz, gSz, 0, 0, gSz, gSz);
     }
 }
 function draw_matte_bg(gr, w, h, theme) {
@@ -343,5 +355,7 @@ function draw_matte_overlay(gr, w, h, theme) {
 function reset_matte_cache() {
     hgNodesCache = null;
     hgActiveNodesCache = null;
+    hgSpritesCache = null;
+    hgSpritesKey = "";
     hgLastTick = -1;
 }

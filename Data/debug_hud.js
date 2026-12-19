@@ -8,6 +8,8 @@ let dbgPaintT0 = 0;
 let dbgFrameCount = 0;
 let dbgPaintSumMs = 0;
 let dbgPaintMaxMs = 0;
+let dbgPrevFrameEndMs = 0;
+let dbgMaxGapMs = 0;
 let dbgLastReportMs = 0;
 let dbgNotifyCounter = 0;
 
@@ -135,14 +137,21 @@ function dbg_paint_start() {
 function dbg_paint_end() {
     if (!dbgHudEnabled || dbgPaintT0 === 0)
         return;
-    const dt = Date.now() - dbgPaintT0;
+    const now = Date.now();
+    const dt = now - dbgPaintT0;
     dbgPaintT0 = 0;
+    if (dbgPrevFrameEndMs > 0) {
+        const gap = now - dbgPrevFrameEndMs;
+        if (gap < 1500 && gap > dbgMaxGapMs) {
+            dbgMaxGapMs = gap;
+        }
+    }
+    dbgPrevFrameEndMs = now;
     dbgFrameCount++;
     dbgPaintSumMs += dt;
     if (dt > dbgPaintMaxMs) {
         dbgPaintMaxMs = dt;
     }
-    const now = Date.now();
     if (dbgLastReportMs === 0) {
         dbgLastReportMs = now;
         return;
@@ -151,6 +160,7 @@ function dbg_paint_end() {
     if (span >= 500) {
         const fps = Math.round((dbgFrameCount * 1000) / span);
         const avgMs = dbgFrameCount > 0 ? (dbgPaintSumMs / dbgFrameCount).toFixed(1) : "0.0";
+        const msPerSec = Math.round((dbgPaintSumMs * 1000) / span);
         const nps = Math.round((dbgNotifyCounter * 1000) / span);
         const role = get_panel_role_internal();
         const statObj = {
@@ -158,12 +168,15 @@ function dbg_paint_end() {
             fps: fps,
             avg: avgMs,
             max: dbgPaintMaxMs,
+            msSec: msPerSec,
+            gap: dbgMaxGapMs,
             nps: nps,
             ts: now
         };
         dbgFrameCount = 0;
         dbgPaintSumMs = 0;
         dbgPaintMaxMs = 0;
+        dbgMaxGapMs = 0;
         dbgNotifyCounter = 0;
         dbgLastReportMs = now;
 
@@ -186,6 +199,8 @@ function set_debug_hud_enabled(state, broadcast) {
     dbgFrameCount = 0;
     dbgPaintSumMs = 0;
     dbgPaintMaxMs = 0;
+    dbgPrevFrameEndMs = 0;
+    dbgMaxGapMs = 0;
     dbgNotifyCounter = 0;
     dbgLastReportMs = Date.now();
     dbgHudDirty = true;
@@ -248,7 +263,7 @@ function handle_debug_hud_notify(name, info) {
 
 function get_dbg_hud_rect(w, h) {
     const hudW = Math.min(470, Math.max(280, w - 24));
-    const hudH = 284;
+    const hudH = 301;
     const hudX = Math.max(8, w - hudW - 14);
     const hudY = 8;
     return {
@@ -330,12 +345,30 @@ function rebuild_dbg_hud_bmp(hudW, hudH) {
         curY += 17;
     }
 
+    let totalMsPerSec = 0;
+    for (let i = 0; i < roles.length; i++) {
+        const st = dbgPanelStats[roles[i]];
+        if (st && (now - st.ts) < 2000 && typeof st.msSec === "number") {
+            totalMsPerSec += st.msSec;
+        }
+    }
+    const visSt = dbgPanelStats["vis"];
+    const visGapStr = (visSt && (now - visSt.ts) < 2000 && visSt.gap > 0) ? (visSt.gap + " ms") : "idle";
+    const uiPct = Math.min(100, Math.round(totalMsPerSec / 10));
+    const uiCol = (uiPct >= 75 || (visSt && visSt.gap >= 95))
+        ? 0xFFFF5555
+        : ((uiPct >= 45 || (visSt && visSt.gap >= 68)) ? 0xFFFFB86C : 0xFF50FA7B);
+    const uiTxt = "UI   : " + uiPct + "% (" + totalMsPerSec + " ms/s) | vis gap " + visGapStr;
+    g.GdiDrawText(uiTxt, fMono, uiCol, 10, curY, hudW - 20, 17, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    curY += 17;
+
     const cCol = dbgPlCacheInfo.miss > 0 ? 0xFFFFB86C : 0xFF8BE9FD;
     const cacheTxt = "ROW  : hit " + dbgPlCacheInfo.hit + " | miss " + dbgPlCacheInfo.miss + " | dyn " + dbgPlCacheInfo.dyn + " | slots " + dbgPlCacheInfo.slots + "/" + dbgPlCacheInfo.maxSlots + " [" + dbgPlCacheInfo.reason + "]";
     g.GdiDrawText(cacheTxt, fMono, cCol, 10, curY, hudW - 20, 17, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     curY += 17;
 
     curY += 4;
+
     g.FillSolidRect(8, curY, hudW - 16, 1, 0x44FFFFFF);
     curY += 6;
 

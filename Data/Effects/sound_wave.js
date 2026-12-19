@@ -1,5 +1,5 @@
-// @name.ru: Аудио-горизонт (живой звук)
-// @name.en: Audio Horizon (live audio)
+// @name.ru: Звуковая волна (анимация)
+// @name.en: Sound Wave (animated)
 // @animated: true
 
 function swGetAuroraStrip(acRgb) {

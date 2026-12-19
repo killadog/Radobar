@@ -5,68 +5,80 @@
 const MR_SETTINGS = {
     glyphs: "ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝ0123456789Z<>+-=*:",
     fontFamily: "MS Gothic",
-    fontSize: 13,
-    colWidth: 16,
-    rowHeight: 16,
+    fontSize: 12,
+    colWidth: 14,
+    rowHeight: 15,
 
-    density: 0.78,
-    minSpeed: 65,
-    maxSpeed: 195,
-    minTrailLen: 12,
-    maxTrailRows: 24,
+    density: 0.86,
+    minSpeed: 36,
+    maxSpeed: 108,
+    minTrailLen: 8,
+    maxTrailRows: 20,
 
-    headBrightness: 0.88,
-    headAlpha: 245,
-    trailMaxAlpha: 190,
-    trailFadePower: 1.65
+    headBrightness: 0.94,
+    headAlpha: 185,
+    trailMaxAlpha: 56,
+    trailFadePower: 2.35
 };
 
-const MR_STRIP_VARIANTS = 32;
+const MR_STRIP_VARIANTS = 28;
 
-let mrStripsAtlas = null;
+let mrStripSprites = null;
 let mrAtlasKey = "";
 let mrColsCache = null;
 let mrLastSeed = -1;
 
-function mrGetStripsAtlas(accentCol) {
+function mrIsLightBg(bgCol) {
+    const r = (bgCol >> 16) & 0xFF;
+    const g = (bgCol >> 8) & 0xFF;
+    const b = bgCol & 0xFF;
+    return (0.299 * r + 0.587 * g + 0.114 * b) > 135;
+}
+
+function mrDisposeSprites() {
+    if (mrStripSprites && Array.isArray(mrStripSprites)) {
+        for (let i = 0; i < mrStripSprites.length; i++) {
+            const sp = mrStripSprites[i];
+            if (sp && typeof sp.Dispose === "function") {
+                try { sp.Dispose(); } catch (e) { }
+            }
+        }
+    }
+    mrStripSprites = null;
+    mrAtlasKey = "";
+}
+
+function mrGetStripSprites(accentCol, lightMode) {
     const ar = (accentCol >> 16) & 0xFF;
     const ag = (accentCol >> 8) & 0xFF;
     const ab = accentCol & 0xFF;
-    const maxLen = Math.max(4, Math.min(32, MR_SETTINGS.maxTrailRows || 24));
+    const maxLen = Math.max(4, Math.min(32, MR_SETTINGS.maxTrailRows || 20));
     const minLen = Math.max(2, Math.min(maxLen, MR_SETTINGS.minTrailLen));
     const cw = Math.max(8, MR_SETTINGS.colWidth);
     const rh = Math.max(8, MR_SETTINGS.rowHeight);
 
     const key = [
-        ar, ag, ab,
+        ar, ag, ab, lightMode ? "L" : "D",
         MR_SETTINGS.fontFamily, MR_SETTINGS.fontSize,
         cw, rh, minLen, maxLen,
         MR_SETTINGS.headBrightness, MR_SETTINGS.headAlpha,
         MR_SETTINGS.trailMaxAlpha, MR_SETTINGS.trailFadePower
     ].join("_");
 
-    if (mrStripsAtlas && mrAtlasKey === key) {
-        return mrStripsAtlas;
+    if (mrStripSprites && mrAtlasKey === key) {
+        return mrStripSprites;
     }
 
-    if (mrStripsAtlas) {
-        try {
-            mrStripsAtlas.Dispose();
-        } catch (e) {}
-        mrStripsAtlas = null;
-    }
+    mrDisposeSprites();
 
-    const aw = MR_STRIP_VARIANTS * cw;
-    const ah = maxLen * rh;
-
-    const bmp = gdi.CreateImage(aw, ah);
-    const g = bmp.GetGraphics();
+    const stripH = maxLen * rh;
     const fnt = gdi.Font(MR_SETTINGS.fontFamily, MR_SETTINGS.fontSize, 1);
 
     const hbBoost = Math.max(0, Math.min(1, MR_SETTINGS.headBrightness));
-    const hr = Math.min(255, Math.round(ar + (255 - ar) * hbBoost));
-    const hg = Math.min(255, Math.round(ag + (255 - ag) * hbBoost));
-    const hb = Math.min(255, Math.round(ab + (255 - ab) * hbBoost));
+    const targetHead = lightMode ? 0 : 255;
+    const hr = Math.min(255, Math.max(0, Math.round(ar + (targetHead - ar) * hbBoost)));
+    const hg = Math.min(255, Math.max(0, Math.round(ag + (targetHead - ag) * hbBoost)));
+    const hb = Math.min(255, Math.max(0, Math.round(ab + (targetHead - ab) * hbBoost)));
 
     let st = 1337;
     function rnd() {
@@ -77,40 +89,48 @@ function mrGetStripsAtlas(accentCol) {
     const glyphStr = MR_SETTINGS.glyphs || "01";
     const count = glyphStr.length;
     const span = Math.max(1, maxLen - minLen + 1);
+    const sprites = new Array(MR_STRIP_VARIANTS);
+    const modeBoost = lightMode ? 1.25 : 1.0;
 
     for (let v = 0; v < MR_STRIP_VARIANTS; v++) {
-        // Чётные варианты — передний план, нечётные — дальний полупрозрачный план
-        const depthScale = (v % 2 === 0) ? 1.0 : 0.45;
+        const bmp = gdi.CreateImage(cw, stripH);
+        const g = bmp.GetGraphics();
+        const layer = v % 4;
+        const depthScale = ((layer === 0) ? 1.0 : ((layer === 1) ? 0.46 : 0.22)) * modeBoost;
         const len = minLen + Math.floor(rnd() * span);
-        const px = v * cw;
+
         for (let step = 0; step < len; step++) {
             const rowFromTop = (maxLen - 1) - step;
             const py = rowFromTop * rh;
 
             let col;
             if (step === 0) {
-                const ha = Math.max(10, Math.min(255, Math.round(MR_SETTINGS.headAlpha * depthScale)));
+                const ha = Math.max(12, Math.min(255, Math.round(MR_SETTINGS.headAlpha * depthScale)));
                 col = ((ha << 24) | (hr << 16) | (hg << 8) | hb) >>> 0;
             } else {
                 const t = 1.0 - (step / len);
-                const alpha = Math.max(6, Math.min(255, Math.round(Math.pow(t, MR_SETTINGS.trailFadePower) * MR_SETTINGS.trailMaxAlpha * depthScale)));
-                col = ((alpha << 24) | (ar << 16) | (ag << 8) | ab) >>> 0;
+                const alpha = Math.round(Math.pow(t, MR_SETTINGS.trailFadePower) * MR_SETTINGS.trailMaxAlpha * depthScale);
+                if (alpha < 5) {
+                    rnd();
+                    continue;
+                }
+                col = ((Math.min(255, alpha) << 24) | (ar << 16) | (ag << 8) | ab) >>> 0;
             }
 
             const ch = glyphStr.charAt(Math.floor(rnd() * count));
-            g.GdiDrawText(ch, fnt, col, px, py, cw, rh, 0x1 | 0x4 | 0x20);
+            g.GdiDrawText(ch, fnt, col, 0, py, cw, rh, 0x1 | 0x4 | 0x20);
         }
+
+        bmp.ReleaseGraphics(g);
+        sprites[v] = bmp;
     }
 
-    bmp.ReleaseGraphics(g);
     if (fnt && typeof fnt.Dispose === "function") {
-        try {
-            fnt.Dispose();
-        } catch (e) {}
+        try { fnt.Dispose(); } catch (e) { }
     }
-    mrStripsAtlas = bmp;
+    mrStripSprites = sprites;
     mrAtlasKey = key;
-    return mrStripsAtlas;
+    return mrStripSprites;
 }
 
 function mrInitCols(seed) {
@@ -127,27 +147,30 @@ function mrInitCols(seed) {
         return st / 4294967296;
     }
 
-    const maxCols = 240;
+    const maxCols = 260;
     const dens = Math.max(0.05, Math.min(1.0, MR_SETTINGS.density));
     const minSpd = Math.max(10, MR_SETTINGS.minSpeed);
     const maxSpd = Math.max(minSpd, MR_SETTINGS.maxSpeed);
+    const spdRange = maxSpd - minSpd;
+    const quadVars = Math.max(1, MR_STRIP_VARIANTS >> 2);
 
     const cols = [];
     for (let c = 0; c < maxCols; c++) {
-        const isFar = rnd() < 0.45;
-        const spdRange = maxSpd - minSpd;
-        const speed = isFar
-            ? (minSpd + rnd() * spdRange * 0.42)
-            : (minSpd + spdRange * 0.38 + rnd() * spdRange * 0.62);
+        const layerRoll = rnd();
+        const layer = layerRoll < 0.20 ? 0 : (layerRoll < 0.55 ? 1 : 2);
+        const speed = (layer === 2)
+            ? (minSpd + rnd() * spdRange * 0.35)
+            : ((layer === 1)
+                ? (minSpd + spdRange * 0.28 + rnd() * spdRange * 0.42)
+                : (minSpd + spdRange * 0.52 + rnd() * spdRange * 0.48));
 
-        const halfVars = MR_STRIP_VARIANTS >> 1;
-        const variant = (Math.floor(rnd() * halfVars) * 2) + (isFar ? 1 : 0);
+        const variant = Math.min(MR_STRIP_VARIANTS - 1, Math.floor(rnd() * quadVars) * 4 + layer);
 
         cols.push({
             skip: rnd() > dens,
             speed: speed,
-            cyclePx: 720 + Math.floor(rnd() * 520),
-            phasePx: rnd() * 1200,
+            cyclePx: 520 + Math.floor(rnd() * 380),
+            phasePx: rnd() * 900,
             variant: variant
         });
     }
@@ -162,12 +185,13 @@ function mrRender(gr, w, h, theme) {
     const bgCol = (theme && theme.bg !== undefined) ? (theme.bg >>> 0) : 0xFF111113;
     const accentCol = (theme && theme.accent !== undefined) ? (theme.accent >>> 0) : 0xFF00FF41;
     const seed = (theme && theme.effectSeed) || 90210;
+    const lightMode = mrIsLightBg(bgCol);
 
     gr.FillSolidRect(0, 0, w, h, bgCol);
 
-    const atlas = mrGetStripsAtlas(accentCol);
+    const sprites = mrGetStripSprites(accentCol, lightMode);
     const cols = mrInitCols(seed);
-    if (!atlas || !cols)
+    if (!sprites || !cols)
         return;
 
     const pos = (typeof get_panel_global_pos === "function") ? get_panel_global_pos() : { x: 0, y: 0 };
@@ -177,7 +201,7 @@ function mrRender(gr, w, h, theme) {
 
     const cw = Math.max(8, MR_SETTINGS.colWidth);
     const rh = Math.max(8, MR_SETTINGS.rowHeight);
-    const maxLen = Math.max(4, Math.min(32, MR_SETTINGS.maxTrailRows || 24));
+    const maxLen = Math.max(4, Math.min(32, MR_SETTINGS.maxTrailRows || 20));
     const stripH = maxLen * rh;
 
     const nowSec = Date.now() * 0.001;
@@ -185,6 +209,8 @@ function mrRender(gr, w, h, theme) {
 
     const firstCol = Math.max(0, Math.floor(offX / cw));
     const lastCol = Math.floor((offX + w) / cw);
+
+    gr.SetInterpolationMode(0);
 
     for (let col = firstCol; col <= lastCol; col++) {
         const cfg = cols[col % totalCols];
@@ -194,7 +220,7 @@ function mrRender(gr, w, h, theme) {
         const localX = col * cw - offX;
         const cycle = cfg.cyclePx;
         const headGlobalY = (nowSec * cfg.speed + cfg.phasePx) % cycle;
-        const srcX = cfg.variant * cw;
+        const sp = sprites[cfg.variant];
 
         for (let k = -1; k <= 1; k++) {
             const bottomY = headGlobalY + k * cycle - offY;
@@ -203,9 +229,9 @@ function mrRender(gr, w, h, theme) {
                 continue;
 
             gr.DrawImage(
-                atlas,
+                sp,
                 localX, Math.round(topY), cw, stripH,
-                srcX, 0, cw, stripH
+                0, 0, cw, stripH
             );
         }
     }
@@ -225,11 +251,5 @@ function draw_matte_overlay(gr, w, h, theme) {
 
 function reset_matte_cache() {
     mrColsCache = null;
-    if (mrStripsAtlas) {
-        try {
-            mrStripsAtlas.Dispose();
-        } catch (e) {}
-        mrStripsAtlas = null;
-    }
-    mrAtlasKey = "";
+    mrDisposeSprites();
 }

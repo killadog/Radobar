@@ -34,7 +34,7 @@ const PL_SETTINGS = {
     autoRepairPaths: true,
     resumeMinSec: 3,
     podcastBarHeight: 3,
-    podcastDimText: 0.45,
+    podcastDimText: 0.68,       // Яркость прослушанных выпусков подкастов: от 0.1 до 1.0
     missingDimText: 0.62,       // Яркость недоступных (пропавших) файлов: от 0.1 до 1.0
     metaDimText: 0.76,          // Яркость второстепенных тегов (альбом и год): от 0.1 до 1.0 (1.0 — как артист/трек)
     hoverMarquee: true,
@@ -784,7 +784,7 @@ function try_restore_saved_position_for_now_playing() {
         const pod = get_podcast_item_progress(plName, curKey);
         if (!pod)
             return;
-        if (pod.completed || (pod.duration > 0 && pod.time >= pod.duration - 8)) {
+        if (pod.completed || (pod.duration > 20 && pod.time >= pod.duration - 15)) {
             remember_track(plIndex, itemIndex, 0, Math.floor(fb.PlaybackLength), false);
             return;
         }
@@ -1403,7 +1403,7 @@ function update_current_track_position(forceSave, isCompleted) {
     const itemIndex = playing.PlaylistItemIndex;
     const plName = plman.GetPlaylistName(plIndex);
     const isPod = is_podcast_playlist(plName);
-    const completedFlag = Boolean(isCompleted || (isPod && totalSec > 15 && curSec >= totalSec - 8));
+    const completedFlag = Boolean(isCompleted || (isPod && totalSec > 20 && curSec >= totalSec - 15));
     if (completedFlag) {
         remember_track(plIndex, itemIndex, totalSec, totalSec, true);
     } else if (curSec >= PL_SETTINGS.resumeMinSec) {
@@ -1491,7 +1491,7 @@ function getRadioThumb(rawTitle) {
     const now = Date.now();
     if (Object.prototype.hasOwnProperty.call(pendingCovers, key)) {
         const lastTry = Object.getOwnPropertyDescriptor(pendingCovers, key).value;
-        if (now - lastTry < 2000)
+        if (now - lastTry < 20000)
             return null;
     }
     Object.defineProperty(pendingCovers, key, {
@@ -1639,7 +1639,7 @@ function clear_modal_backdrop_bmp() {
 
 const plRowBmpCache = {};
 const plRowBmpKeys = new Array();
-const MAX_PL_ROW_BMP_CACHE = 48;
+const MAX_PL_ROW_BMP_CACHE = 96;
 
 function clear_pl_row_bmp_cache() {
     for (let i = 0; i < plRowBmpKeys.length; i++) {
@@ -1759,7 +1759,7 @@ function render_playlist_scene(gr, w, h, p, skipHover, skipMatteOverlay) {
                 podTime = prog.time || 0;
                 if (prog.duration > 0)
                     podTotal = prog.duration;
-                podCompleted = Boolean(prog.completed || (podTotal > 15 && podTime >= podTotal - 8));
+                podCompleted = Boolean(prog.completed || (podTotal > 20 && podTime >= podTotal - 15));
                 if (podCompleted) {
                     podRatio = 1.0;
                 } else if (podTime > 0 && podTotal > 0) {
@@ -1780,16 +1780,17 @@ function render_playlist_scene(gr, w, h, p, skipHover, skipMatteOverlay) {
 
         let rightLabel = row.right;
         let rightAreaW = 62;
-        if (isPodPl && !row.isRadio && isHover) {
-            if (podCompleted) {
+        if (isPodPl && !row.isRadio) {
+            if (podCompleted && !isHover) {
                 rightLabel = L("pl_pod_completed");
                 rightAreaW = Math.ceil(gr.CalcTextWidth(rightLabel, f)) + 10;
-            } else if (podTotal > 0) {
+            } else if (isHover && !podCompleted && podTotal > 0) {
                 const remSec = Math.max(0, podTotal - podTime);
                 rightLabel = "-" + format_duration_sec(remSec);
                 rightAreaW = 72;
             }
         }
+
         const titleMaxW = rightLabel
             ? Math.max(20, contentRightX - textLeft - rightAreaW - 8)
             : Math.max(20, contentRightX - textLeft);
@@ -1807,7 +1808,7 @@ function render_playlist_scene(gr, w, h, p, skipHover, skipMatteOverlay) {
 
             const podBarStep = (isPodPl && !row.isRadio && podRatio > 0) ? Math.round(fixedBarW * podRatio) : 0;
             const rowKey = [
-                themeSig, row.key, rowTitleText, row.right,
+                themeSig, row.key, rowTitleText, rightLabel,
                 thumb ? 1 : 0, row.isMissing ? 1 : 0, podCompleted ? 1 : 0, podBarStep
             ].join("|");
 
@@ -2260,33 +2261,23 @@ function on_mouse_move(x, y, mask) {
     const inCenter = (x >= sx && x <= sx + cw && !overSb);
     const newHover = inCenter ? row_at(y) : -1;
     if (overSb !== sbHover || newHover !== hoverRow) {
-        const oldHoverRow = hoverRow;
-        const sbChanged = (overSb !== sbHover);
         sbHover = overSb;
         hoverRow = newHover;
         plLastPaintReason = "hover";
         update_pl_marquee_target(newHover);
-        if (sbChanged) {
-            window.Repaint();
-        } else if (typeof window.RepaintRect === "function") {
-            const curRowH = get_row_h();
-            const topOff = get_search_top_offset();
-            let minY = window.Height, maxY = 0;
-            const list = [oldHoverRow, newHover];
-            for (let k = 0; k < list.length; k++) {
-                if (list[k] >= 0) {
-                    const ry = topOff + Math.round(list[k] * curRowH - scrollY);
-                    if (ry < minY) minY = ry;
-                    if (ry + curRowH > maxY) maxY = ry + curRowH;
-                }
+        if (nowMs - lastHoverRepaintTime >= 45) {
+            lastHoverRepaintTime = nowMs;
+            if (hoverRepaintTimer) {
+                window.ClearTimeout(hoverRepaintTimer);
+                hoverRepaintTimer = null;
             }
-            minY = Math.max(0, minY);
-            maxY = Math.min(window.Height, maxY);
-            if (maxY > minY) {
-                window.RepaintRect(sx, minY, cw, maxY - minY);
-            }
-        } else {
             window.Repaint();
+        } else if (!hoverRepaintTimer) {
+            hoverRepaintTimer = window.SetTimeout(function () {
+                hoverRepaintTimer = null;
+                lastHoverRepaintTime = Date.now();
+                window.Repaint();
+            }, 45);
         }
     }
 
@@ -2499,9 +2490,10 @@ function on_playlist_switch() {
     playlistLastTracks = load_playlist_last_tracks();
     refresh();
     window.SetTimeout(function () {
-        focus_playing_or_last_track(true);
+        focus_playing_or_last_track(false);
     }, 20);
 }
+
 function cleanup_deleted_playlists_from_json() {
     if (!playlistLastTracks || typeof playlistLastTracks !== "object")
         return;
@@ -2554,10 +2546,25 @@ function on_item_focus_change(p) {
     if (p === playlist())
         window.Repaint();
 }
+
 let lastPlayingPodName = "";
 let lastPlayingPodKey = "";
 let lastKnownPlaybackTime = 0;
 let lastKnownPlaybackLen = 0;
+
+function is_podcast_track_completed(podPlName, handle) {
+    if (!handle || is_http_url(handle.Path))
+        return true;
+    const k = normalize_track_key(handle.Path, handle.SubSong);
+    const prog = get_podcast_item_progress(podPlName, k);
+    if (!prog)
+        return false;
+    if (prog.completed === true)
+        return true;
+    const dur = prog.duration > 0 ? prog.duration : Math.max(0, Math.floor(handle.Length));
+    return Boolean(dur > 20 && (prog.time || 0) >= dur - 15);
+}
+
 function advance_podcast_to_next_item(podPlName, finishedKey) {
     if (!podPlName || !is_podcast_playlist(podPlName))
         return;
@@ -2571,6 +2578,8 @@ function advance_podcast_to_next_item(podPlName, finishedKey) {
     if (podPlIdx < 0)
         return;
     const list = plman.GetPlaylistItems(podPlIdx);
+    if (list.Count === 0)
+        return;
     let finishedIdx = -1;
     const normFinished = normalize_track_key(finishedKey);
     for (let k = 0; k < list.Count; k++) {
@@ -2580,8 +2589,23 @@ function advance_podcast_to_next_item(podPlName, finishedKey) {
             break;
         }
     }
-    if (finishedIdx >= 0 && finishedIdx + 1 < list.Count) {
-        const nextIdx = finishedIdx + 1;
+    let nextIdx = -1;
+    const startIdx = finishedIdx >= 0 ? finishedIdx + 1 : 0;
+    for (let i = startIdx; i < list.Count; i++) {
+        if (!is_podcast_track_completed(podPlName, list.Item(i))) {
+            nextIdx = i;
+            break;
+        }
+    }
+    if (nextIdx < 0 && finishedIdx > 0) {
+        for (let i = 0; i < finishedIdx; i++) {
+            if (!is_podcast_track_completed(podPlName, list.Item(i))) {
+                nextIdx = i;
+                break;
+            }
+        }
+    }
+    if (nextIdx >= 0 && nextIdx < list.Count) {
         const nextHandle = list.Item(nextIdx);
         const nextKey = normalize_track_key(nextHandle.Path, nextHandle.SubSong);
         const entry = get_pl_json_entry(podPlName);
@@ -2591,15 +2615,29 @@ function advance_podcast_to_next_item(podPlName, finishedKey) {
             window.SetProperty("LastTrack.Key", nextKey);
             save_playlist_last_tracks(playlistLastTracks);
         }
-        if (playlist() === podPlIdx && nextIdx < rows.length) {
+        const moveFocusToNextUnplayed = function () {
+            if (podPlIdx < 0 || podPlIdx >= plman.PlaylistCount)
+                return;
+            const curList = plman.GetPlaylistItems(podPlIdx);
+            if (nextIdx >= curList.Count)
+                return;
             plman.ClearPlaylistSelection(podPlIdx);
-            plman.SetPlaylistSelection(podPlIdx, Array.of(nextIdx), true);
+            plman.SetPlaylistSelectionSingle(podPlIdx, nextIdx, true);
             plman.SetPlaylistFocusItem(podPlIdx, nextIdx);
-            anchor = nextIdx;
-            scroll_row_to_center(nextIdx, true);
-        }
+            if (playlist() === podPlIdx) {
+                anchor = nextIdx;
+                if (nextIdx < rows.length) {
+                    scroll_row_to_center(nextIdx, false);
+                }
+                window.Repaint();
+            }
+        };
+        moveFocusToNextUnplayed();
+        window.SetTimeout(moveFocusToNextUnplayed, 60);
+        window.SetTimeout(moveFocusToNextUnplayed, 220);
     }
 }
+
 function on_playback_new_track() {
     lastTimeSaveSec = -1;
     lastKnownPlaybackTime = 0;
@@ -2646,18 +2684,6 @@ function on_playback_new_track() {
         }, 40);
         return;
     }
-    if (playingNow.IsValid) {
-        const pName = plman.GetPlaylistName(playingNow.PlaylistIndex);
-        if (is_podcast_playlist(pName)) {
-            const list = plman.GetPlaylistItems(playingNow.PlaylistIndex);
-            const h = playingNow.PlaylistItemIndex < list.Count ? list.Item(playingNow.PlaylistItemIndex) : null;
-            lastPlayingPodName = pName;
-            lastPlayingPodKey = h ? normalize_track_key(h.Path, h.SubSong) : "";
-        } else {
-            lastPlayingPodName = "";
-            lastPlayingPodKey = "";
-        }
-    }
     sync_stop_after_current_for_playing();
     update_eq_timer();
     refresh();
@@ -2668,6 +2694,16 @@ function on_playback_new_track() {
         if (playing.IsValid) {
             const playPl = playing.PlaylistIndex;
             const playIdx = playing.PlaylistItemIndex;
+            const pName = plman.GetPlaylistName(playPl);
+            if (is_podcast_playlist(pName)) {
+                const list = plman.GetPlaylistItems(playPl);
+                const h = playIdx < list.Count ? list.Item(playIdx) : null;
+                lastPlayingPodName = pName;
+                lastPlayingPodKey = h ? normalize_track_key(h.Path, h.SubSong) : "";
+            } else {
+                lastPlayingPodName = "";
+                lastPlayingPodKey = "";
+            }
             remember_track(playPl, playIdx);
             if (playPl === playlist()) {
                 plman.ClearPlaylistSelection(playPl);
@@ -2718,10 +2754,12 @@ function on_metadb_changed() {
 }
 function on_playback_stop(reason) {
     update_eq_timer();
-    const isEndReached = (reason === 1) ||
-        (lastKnownPlaybackLen > 15 && lastKnownPlaybackTime >= lastKnownPlaybackLen - 8);
+    const isPodCompleted = (lastPlayingPodName !== "" && is_podcast_playlist(lastPlayingPodName) && lastPlayingPodKey !== "")
+        ? Boolean(get_podcast_item_progress(lastPlayingPodName, lastPlayingPodKey) && get_podcast_item_progress(lastPlayingPodName, lastPlayingPodKey).completed)
+        : false;
+    const isEndReached = (reason === 1) || isPodCompleted ||
+        (lastKnownPlaybackLen > 20 && lastKnownPlaybackTime >= lastKnownPlaybackLen - 15);
     if (isEndReached) {
-        update_current_track_position(true, true);
         if (lastPlayingPodName !== "" && is_podcast_playlist(lastPlayingPodName)) {
             const finishedName = lastPlayingPodName;
             const finishedKey = lastPlayingPodKey;
@@ -2763,6 +2801,7 @@ function on_playback_stop(reason) {
 
     window.Repaint();
 }
+
 function on_colours_changed() {
     window.Repaint();
 }
@@ -2775,6 +2814,11 @@ function on_focus(is_focused) {
 function on_notify_data(name, info) {
     if (handle_panel_geom_notify(name, info))
         return;
+    if (name === "bg_master_tick") {
+        plLastPaintReason = "bg/timer";
+        window.Repaint();
+        return;
+    }
     if (handle_modal_notify(name, info))
         return;
     if (name === "ui_theme_changed") {
@@ -2939,6 +2983,7 @@ function on_script_unload() {
         window.ClearTimeout(hoverRepaintTimer);
         hoverRepaintTimer = null;
     }
+
     stop_pl_marquee();
     dispose_modals_resources();
     clear_pl_row_bmp_cache();

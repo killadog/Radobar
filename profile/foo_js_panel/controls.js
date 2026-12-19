@@ -788,7 +788,7 @@ function build_layout() {
                 plman.PlaybackOrder = 0;
             }
         }
-        }, {
+    }, {
         id: "eq",
         img: "equalizer.png",
         active: false,
@@ -1094,6 +1094,10 @@ function on_size() {
 function on_notify_data(name, info) {
     if (handle_panel_geom_notify(name, info))
         return;
+    if (name === "bg_master_tick") {
+        window.Repaint();
+        return;
+    }
     if (name === "ui_theme_changed") {
         try {
             const parsed = JSON.parse(info);
@@ -1113,10 +1117,10 @@ function on_notify_data(name, info) {
         isModalOpenInPlaylist = false;
     } else if (name === "modal_opened" || name === "open_podcast_chapters" || name === "open_eq_presets") {
         isModalOpenInPlaylist = true;
-        } else if (name === "manual_track_switch") {
+    } else if (name === "manual_track_switch") {
         lastManualSwitchMs = Date.now();
     } else if (name === "confirm_dialog_result" && info === "ctrl_reset_theme") {
-       execute_reset_theme();
+        execute_reset_theme();
     }
 }
 

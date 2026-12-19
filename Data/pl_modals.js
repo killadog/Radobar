@@ -965,7 +965,7 @@ function draw_preset_modal(gr, w, h) {
 
     const bmpW = m.w + 8;
     const bmpH = m.h + 8;
-        if (!modalBaseBmp || modalBaseKey !== bKey) {
+    if (!modalBaseBmp || modalBaseKey !== bKey) {
         clear_modal_base_bmp();
         modalBaseKey = bKey;
         const bmp = gdi.CreateImage(bmpW, bmpH);
@@ -1392,8 +1392,7 @@ function draw_font_modal(gr, w, h) {
     const subtleFill = ((28 << 24) | txtRgb) >>> 0;
 
     const bKey = "font_shell_" + m.w + "x" + m.h + "_" + fontSelectedFamily + "_" + fontSelectedSize + "_" +
-        fontHoverSizeIdx + "_" + (fontCloseHover ? 1 : 0) + (fontApplyHover ? 1 : 0) +
-        "_" + get_modal_theme_sig();
+        fontHoverSizeIdx + "_" + get_modal_theme_sig();
 
     const bmpW = m.w + 8;
     const bmpH = m.h + 8;
@@ -1410,9 +1409,7 @@ function draw_font_modal(gr, w, h) {
             listY: m.listY - oy,
             famX: m.famX - ox,
             sizeX: m.sizeX - ox,
-            previewRect: Object.assign({}, m.previewRect, { x: m.previewRect.x - ox, y: m.previewRect.y - oy }),
-            closeRect: Object.assign({}, m.closeRect, { x: m.closeRect.x - ox, y: m.closeRect.y - oy }),
-            applyRect: Object.assign({}, m.applyRect, { x: m.applyRect.x - ox, y: m.applyRect.y - oy })
+            previewRect: Object.assign({}, m.previewRect, { x: m.previewRect.x - ox, y: m.previewRect.y - oy })
         });
         const bgAlpha = Math.max(0, Math.min(255, PL_SETTINGS.presetBgAlpha));
         const modalBg = ((bgAlpha << 24) | (uiTheme.bg & 0x00FFFFFF)) >>> 0;
@@ -1422,10 +1419,6 @@ function draw_font_modal(gr, w, h) {
         draw_smooth_pill(bg, lm.x, lm.y, lm.w, lm.h, 6, modalBg, uiTheme.accent, PL_SETTINGS.presetBorderWidth);
         bg.GdiDrawText(L("modal_font_title"), fontPresetTitle, uiTheme.text, lm.x + 14, lm.y + 2, lm.w - 50, lm.headerH - 2, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
         bg.FillSolidRect(lm.x + 12, lm.y + lm.headerH, lm.w - 24, 1, dividerCol);
-        if (fontCloseHover) {
-            draw_smooth_pill(bg, lm.closeRect.x, lm.closeRect.y, lm.closeRect.w, lm.closeRect.h, 4, subtleFill);
-        }
-        draw_modal_cross(bg, lm.closeRect.x + lm.closeRect.w / 2, lm.closeRect.y + lm.closeRect.h / 2, 4.5, 1.5, uiTheme.text);
         const szCount = PL_SETTINGS.fontSizes.length;
         const szRowH = Math.floor(lm.totalListH / szCount);
         for (let s = 0; s < szCount; s++) {
@@ -1451,14 +1444,22 @@ function draw_font_modal(gr, w, h) {
         const row2Y = pr.y + 3 + halfH;
         bg.GdiDrawText(PL_SETTINGS.fontPreviewRu, pFonts.normal, uiTheme.text, pr.x + 14, row2Y, pr.w - 64, halfH, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         bg.GdiDrawText("4:17", pFonts.normal, uiTheme.text, pr.x + pr.w - 56, row2Y, 42, halfH, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
-        const applyBg = fontApplyHover ? uiTheme.accent : subtleFill;
-        const applyTxt = fontApplyHover ? uiTheme.selText : uiTheme.text;
-        draw_smooth_pill(bg, lm.applyRect.x, lm.applyRect.y, lm.applyRect.w, lm.applyRect.h, 5, applyBg);
-        bg.GdiDrawText(L("modal_font_apply", fontSelectedFamily, fontSelectedSize), fontPresetBold, applyTxt, lm.applyRect.x, lm.applyRect.y, lm.applyRect.w, lm.applyRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         bmp.ReleaseGraphics(bg);
         modalBaseBmp = bmp;
     }
+    gr.SetInterpolationMode(0);
     gr.DrawImage(modalBaseBmp, m.x - 4, m.y - 2, bmpW, bmpH, 0, 0, bmpW, bmpH);
+
+    if (fontCloseHover) {
+        draw_smooth_pill(gr, m.closeRect.x, m.closeRect.y, m.closeRect.w, m.closeRect.h, 4, subtleFill);
+    }
+    draw_modal_cross(gr, m.closeRect.x + m.closeRect.w / 2, m.closeRect.y + m.closeRect.h / 2, 4.5, 1.5, uiTheme.text);
+
+    const applyBg = fontApplyHover ? uiTheme.accent : subtleFill;
+    const applyTxt = fontApplyHover ? uiTheme.selText : uiTheme.text;
+    draw_smooth_pill(gr, m.applyRect.x, m.applyRect.y, m.applyRect.w, m.applyRect.h, 5, applyBg);
+    gr.GdiDrawText(L("modal_font_apply", fontSelectedFamily, fontSelectedSize), fontPresetBold, applyTxt, m.applyRect.x + 4, m.applyRect.y, m.applyRect.w - 8, m.applyRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+
     for (let i = 0; i < m.listRows; i++) {
         const idx = fontListScroll + i;
         if (idx >= PL_SETTINGS.fontList.length) break;

@@ -69,18 +69,22 @@ function get_or_create_effect_tile(cacheName, w, h, drawFn) {
     return bmp;
 }
 
-function draw_tiled_effect(gr, w, h, tile) {
-    if (!tile || w <= 0 || h <= 0)
-        return;
+let tiledFullBmp = null;
+let tiledFullKey = "";
+
+function clear_tiled_full_bmp() {
+    if (tiledFullBmp && typeof tiledFullBmp.Dispose === "function") {
+        try {
+            tiledFullBmp.Dispose();
+        } catch (e) { }
+    }
+    tiledFullBmp = null;
+    tiledFullKey = "";
+}
+
+function render_tiled_loop(gr, w, h, tile, ox, oy) {
     const tw = tile.Width;
     const th = tile.Height;
-    if (tw <= 0 || th <= 0)
-        return;
-
-    const pos = (typeof get_panel_global_pos === "function") ? get_panel_global_pos() : { x: 0, y: 0 };
-    const ox = ((pos.x % tw) + tw) % tw;
-    const oy = ((pos.y % th) + th) % th;
-
     for (let y = -oy; y < h; y += th) {
         const dstY = Math.max(0, y);
         const srcY = dstY - y;
@@ -98,6 +102,40 @@ function draw_tiled_effect(gr, w, h, tile) {
             gr.DrawImage(tile, dstX, dstY, dw, dh, srcX, srcY, dw, dh);
         }
     }
+}
+
+function draw_tiled_effect(gr, w, h, tile) {
+    if (!tile || w <= 0 || h <= 0)
+        return;
+    const tw = tile.Width;
+    const th = tile.Height;
+    if (tw <= 0 || th <= 0)
+        return;
+
+    const pos = (typeof get_panel_global_pos === "function") ? get_panel_global_pos() : { x: 0, y: 0 };
+    const ox = ((pos.x % tw) + tw) % tw;
+    const oy = ((pos.y % th) + th) % th;
+
+    if (tw <= 128 && th <= 128) {
+        const effId = (typeof uiTheme !== "undefined" && uiTheme) ? String(uiTheme.effect || "") : "";
+        const bgCol = (typeof uiTheme !== "undefined" && uiTheme && uiTheme.bg !== undefined) ? (uiTheme.bg >>> 0) : 0;
+        const fullKey = effId + "|" + bgCol + "|" + w + "x" + h + "|" + ox + "," + oy;
+        if (!tiledFullBmp || tiledFullKey !== fullKey) {
+            clear_tiled_full_bmp();
+            tiledFullKey = fullKey;
+            const bmp = gdi.CreateImage(w, h);
+            const cg = bmp.GetGraphics();
+            render_tiled_loop(cg, w, h, tile, ox, oy);
+            bmp.ReleaseGraphics(cg);
+            tiledFullBmp = bmp;
+        }
+        if (tiledFullBmp) {
+            gr.SetInterpolationMode(0);
+            gr.DrawImage(tiledFullBmp, 0, 0, w, h, 0, 0, w, h);
+            return;
+        }
+    }
+    render_tiled_loop(gr, w, h, tile, ox, oy);
 }
 
 const effectInstancesCache = {};
@@ -199,6 +237,7 @@ function invalidate_effect_cache(effectFile) {
         Reflect.deleteProperty(effectInstancesCache, id);
     }
     clear_shared_tile_ram_cache();
+    clear_tiled_full_bmp();
     clear_anim_frame_bmp();
     bgAnimActiveEffect = "";
 }
@@ -211,6 +250,7 @@ function get_preview_effect_inst(effectFile) {
 
 function reset_matte_cache(forceDisposeAll) {
     clear_anim_frame_bmp();
+    clear_tiled_full_bmp();
     if (forceDisposeAll) {
         clear_shared_tile_ram_cache();
         for (const k in effectInstancesCache) {

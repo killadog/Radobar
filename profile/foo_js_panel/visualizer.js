@@ -821,12 +821,13 @@ function ensure_status_marquee() {
     }, 40);
 }
 
-let fontEqInfo = gdi.Font("Segoe UI", 10, 0);
+let fontEqInfo = gdi.Font("Segoe UI", 11, 0);
 function rebuild_vis_fonts() {
     const fam = (uiTheme && uiTheme.fontFamily) ? uiTheme.fontFamily : "Segoe UI";
-    const sz = (uiTheme && uiTheme.fontSize) - 8 ? uiTheme.fontSize : 10;
-    fontEqInfo = gdi.Font(fam, sz - 2, 0);
+    const sz = (uiTheme && typeof uiTheme.fontSize === "number") ? uiTheme.fontSize : 13;
+    fontEqInfo = gdi.Font(fam, Math.max(9, sz - 2), 0);
 }
+
 let uiTheme = load_theme();
 rebuild_vis_fonts();
 if (typeof set_active_language === "function") {
@@ -976,15 +977,47 @@ function build_live_frame() {
 let lastBgMasterTickMs = 0;
 let bgMasterFrameSeq = 0;
 let lastBandsNotifyMs = 0;
+let lastVisFrameMs = 0;
+
+function is_bg_effect_animated() {
+    const effInst = (typeof get_cached_effect_inst === "function" && uiTheme)
+        ? get_cached_effect_inst(uiTheme.effect, false)
+        : null;
+    return Boolean(effInst && effInst.isAnimated);
+}
+function tick_bg_master_if_needed(now, audioPlaying, prebuiltFrame) {
+    if (!is_bg_effect_animated())
+        return;
+    const bgInterval = audioPlaying ? 75 : 65;
+    if (now - lastBgMasterTickMs < bgInterval)
+        return;
+    lastBgMasterTickMs = now;
+    bgMasterFrameSeq++;
+    const frame = prebuiltFrame !== undefined ? prebuiltFrame : (audioPlaying ? build_live_frame() : null);
+    let bandsPayload = "0|0|0";
+    if (frame) {
+        const bLow = (frame.bands.at(0) + frame.bands.at(1) + frame.bands.at(2) + frame.bands.at(3)) / 4.0;
+        const bMid = (frame.bands.at(6) + frame.bands.at(7) + frame.bands.at(8) + frame.bands.at(9) + frame.bands.at(10)) / 5.0;
+        const bHigh = (frame.bands.at(13) + frame.bands.at(14) + frame.bands.at(15) + frame.bands.at(16)) / 4.0;
+        bandsPayload = bLow.toFixed(2) + "|" + bMid.toFixed(2) + "|" + bHigh.toFixed(2);
+        if (typeof LIVE_AUDIO_STATE !== "undefined") {
+            LIVE_AUDIO_STATE.bass = bLow;
+            LIVE_AUDIO_STATE.mid = bMid;
+            LIVE_AUDIO_STATE.high = bHigh;
+        }
+    } else if (typeof LIVE_AUDIO_STATE !== "undefined") {
+        LIVE_AUDIO_STATE.bass = 0;
+        LIVE_AUDIO_STATE.mid = 0;
+        LIVE_AUDIO_STATE.high = 0;
+    }
+    window.NotifyOthers("bg_master_tick", bgMasterFrameSeq + "|" + bandsPayload);
+}
 function is_vis_timer_needed() {
     const audioPlaying = fb.IsPlaying && !fb.IsPaused;
     const visActive = audioPlaying && !visPaused && !eqModeActive;
     if (visActive)
         return true;
-    const effInst = (typeof get_cached_effect_inst === "function" && uiTheme)
-        ? get_cached_effect_inst(uiTheme.effect, false)
-        : null;
-    return Boolean(effInst && effInst.isAnimated);
+    return is_bg_effect_animated();
 }
 function update_animation() {
     if (typeof window !== "undefined" && !window.IsVisible) {
@@ -995,25 +1028,10 @@ function update_animation() {
     const audioPlaying = fb.IsPlaying && !fb.IsPaused;
 
     const visActive = audioPlaying && !visPaused && !eqModeActive;
-    const effInst = (typeof get_cached_effect_inst === "function" && uiTheme)
-        ? get_cached_effect_inst(uiTheme.effect, false)
-        : null;
-    const isBgAnimated = Boolean(effInst && effInst.isAnimated);
+    const isBgAnimated = is_bg_effect_animated();
     const frame = audioPlaying ? build_live_frame() : null;
     if (isBgAnimated) {
-        const bgInterval = audioPlaying ? 85 : 65;
-        if (now - lastBgMasterTickMs >= bgInterval) {
-            lastBgMasterTickMs = now;
-            bgMasterFrameSeq++;
-            let bandsPayload = "0|0|0";
-            if (frame) {
-                const bLow = (frame.bands.at(0) + frame.bands.at(1) + frame.bands.at(2) + frame.bands.at(3)) / 4.0;
-                const bMid = (frame.bands.at(6) + frame.bands.at(7) + frame.bands.at(8) + frame.bands.at(9) + frame.bands.at(10)) / 5.0;
-                const bHigh = (frame.bands.at(13) + frame.bands.at(14) + frame.bands.at(15) + frame.bands.at(16)) / 4.0;
-                bandsPayload = bLow.toFixed(2) + "|" + bMid.toFixed(2) + "|" + bHigh.toFixed(2);
-            }
-            window.NotifyOthers("bg_master_tick", bgMasterFrameSeq + "|" + bandsPayload);
-        }
+        tick_bg_master_if_needed(now, audioPlaying, frame);
     }
 
     if (eqModeActive) {
@@ -1037,6 +1055,11 @@ function update_animation() {
         return;
     }
 
+    const frameIntervalMs = 1000 / Math.max(10, VIS_SETTINGS.fps || 25);
+    const dtScale = lastVisFrameMs > 0
+        ? Math.max(0.5, Math.min(3.0, (now - lastVisFrameMs) / frameIntervalMs))
+        : 1.0;
+    lastVisFrameMs = now;
     const boost = VIS_SETTINGS.gainBoost || 1.0;
     if (!frame) {
         decay_bars();
@@ -1050,7 +1073,7 @@ function update_animation() {
         if (target >= curVal) {
             smoothSpec[b] = curVal + (target - curVal) * 0.78;
         } else {
-            smoothSpec[b] = Math.max(0, curVal - VIS_SETTINGS.fallSpeed);
+            smoothSpec[b] = Math.max(0, curVal - VIS_SETTINGS.fallSpeed * dtScale);
         }
         const curPeak = at(peakSpec, b);
         const curHold = at(peakHoldCounters, b);
@@ -1060,7 +1083,7 @@ function update_animation() {
         } else if (curHold > 0) {
             peakHoldCounters[b] = curHold - 1;
         } else {
-            peakSpec[b] = Math.max(smoothSpec.at(b), curPeak - VIS_SETTINGS.peakFallSpeed);
+            peakSpec[b] = Math.max(smoothSpec.at(b), curPeak - VIS_SETTINGS.peakFallSpeed * dtScale);
         }
     }
     for (let m = 0; m < VIS_SETTINGS.meterBarsCount; m++) {
@@ -1075,7 +1098,7 @@ function update_animation() {
         if (target >= curM) {
             smoothMeter[m] = curM + (target - curM) * 0.78;
         } else {
-            smoothMeter[m] = Math.max(0, curM - VIS_SETTINGS.fallSpeed * 0.9);
+            smoothMeter[m] = Math.max(0, curM - VIS_SETTINGS.fallSpeed * 0.9 * dtScale);
         }
     }
     window.Repaint();
@@ -1339,6 +1362,9 @@ function on_paint(gr) {
         if (typeof dbg_paint_end === "function") dbg_paint_end();
         return;
     }
+    if (eqModeActive) {
+        tick_bg_master_if_needed(Date.now(), fb.IsPlaying && !fb.IsPaused, undefined);
+    }
     draw_matte_bg(gr, w, h, uiTheme);
 
     const activeCol = VIS_SETTINGS.useThemeAccent ? uiTheme.accent : VIS_SETTINGS.customColor;
@@ -1379,7 +1405,7 @@ function on_mouse_lbtn_down(x, y) {
     if (stHit === "pause") {
         stPressedId = "pause";
         visPaused = !visPaused;
-        if (!visPaused) {
+        if (!visPaused || is_vis_timer_needed()) {
             start_vis_timer();
         }
         window.Repaint();
@@ -1418,7 +1444,7 @@ function on_mouse_lbtn_down(x, y) {
         return;
     }
     visPaused = !visPaused;
-    if (!visPaused) {
+    if (!visPaused || is_vis_timer_needed()) {
         start_vis_timer();
     }
     window.Repaint();
@@ -1442,7 +1468,13 @@ function on_mouse_lbtn_dblclk(x, y) {
     toggle_eq_mode(true);
 }
 
+let lastVisMouseMoveMs = 0;
 function on_mouse_move(x, y, mask) {
+    const nowMs = Date.now();
+    if (eqDragBand < 0 && (nowMs - lastVisMouseMoveMs) < 16) {
+        return;
+    }
+    lastVisMouseMoveMs = nowMs;
     const nextStHover = hit_status_bar_element(x, y);
     if (stPressedId !== "" && nextStHover !== stPressedId) {
         stPressedId = "";
@@ -1728,14 +1760,18 @@ function on_playback_new_track() {
     }
 }
 function on_playback_pause(state) {
-    if (!state && is_vis_timer_needed()) {
+    if (is_vis_timer_needed()) {
         start_vis_timer();
     }
     window.Repaint();
 }
 function on_playback_stop(reason) {
+    if (is_vis_timer_needed()) {
+        start_vis_timer();
+    }
     window.Repaint();
 }
+
 function on_drag_enter(action) {
     action.Effect = 0;
 }

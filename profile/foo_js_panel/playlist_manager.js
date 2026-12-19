@@ -1500,6 +1500,10 @@ function on_colours_changed() {
 function on_notify_data(name, info) {
     if (handle_panel_geom_notify(name, info))
         return;
+    if (name === "bg_master_tick") {
+        window.Repaint();
+        return;
+    }
     if (name === "ui_theme_changed") {
         try {
             const parsed = JSON.parse(info);

@@ -718,6 +718,31 @@ function get_art_fit_rect(img, artX, artY, artSize, aw, ah) {
         h: ih
     };
 }
+let scaledArtCache = { src: null, w: 0, h: 0, bmp: null };
+function clear_scaled_art_cache() {
+    if (scaledArtCache.bmp && typeof scaledArtCache.bmp.Dispose === "function") {
+        try {
+            scaledArtCache.bmp.Dispose();
+        } catch (e) { }
+    }
+    scaledArtCache = { src: null, w: 0, h: 0, bmp: null };
+}
+function get_scaled_art_bmp(img, targetW, targetH) {
+    if (!img || targetW <= 0 || targetH <= 0)
+        return null;
+    if (img.Width <= targetW + 8 && img.Height <= targetH + 8)
+        return img;
+    if (scaledArtCache.src === img && scaledArtCache.w === targetW && scaledArtCache.h === targetH && scaledArtCache.bmp) {
+        return scaledArtCache.bmp;
+    }
+    clear_scaled_art_cache();
+    const resized = img.Resize(targetW, targetH);
+    if (resized) {
+        scaledArtCache = { src: img, w: targetW, h: targetH, bmp: resized };
+        return resized;
+    }
+    return img;
+}
 function draw_art_with_glow(gr, img, artX, artY, artSize, aw, ah, alpha, showGlowAndShadow, customGlowCol) {
     if (!img || aw <= 0 || ah <= 0 || alpha <= 0)
         return;
@@ -744,8 +769,10 @@ function draw_art_with_glow(gr, img, artX, artY, artSize, aw, ah, alpha, showGlo
                 alpha);
         }
     }
-    gr.DrawImage(img, rect.x, rect.y, rect.w, rect.h, 0, 0, img.Width, img.Height, 0, alpha);
+    const drawBmp = (alpha >= 255) ? get_scaled_art_bmp(img, rect.w, rect.h) : img;
+    gr.DrawImage(drawBmp, rect.x, rect.y, rect.w, rect.h, 0, 0, drawBmp.Width, drawBmp.Height, 0, alpha);
 }
+
 function format_time(s) {
     s = Math.max(0, Math.floor(s));
     const days = Math.floor(s / 86400);
@@ -941,16 +968,7 @@ let npCachedChapLabel = "";
 let npCachedChapW = 0;
 let npCachedChapFontSig = "";
 
-let npSceneCacheBmp = null;
-let npSceneCacheKey = "";
-
-function clear_np_scene_cache() {
-    if (npSceneCacheBmp && typeof npSceneCacheBmp.Dispose === "function") {
-        try { npSceneCacheBmp.Dispose(); } catch (e) { }
-    }
-    npSceneCacheBmp = null;
-    npSceneCacheKey = "";
-}
+function clear_np_scene_cache() { }
 
 function on_paint(gr) {
     if (typeof dbg_paint_start === "function") dbg_paint_start();
@@ -961,40 +979,35 @@ function on_paint(gr) {
         return;
     }
     draw_matte_bg(gr, w, h, uiTheme);
-
-    if (artAlpha < 255 || prevArt !== null) {
-        render_np_content(gr, w, h);
-        if (typeof dbg_paint_end === "function") dbg_paint_end();
-        return;
-    }
-
-    const posSec = fb.IsPlaying ? Math.floor(fb.PlaybackTime) : 0;
-    const lenSec = fb.IsPlaying ? Math.floor(fb.PlaybackLength) : Math.floor(lastState.len);
-    const sceneKey = [
-        w, h, fb.IsPlaying ? 1 : 0, fb.IsPaused ? 1 : 0, posSec, lenSec,
-        currentArtPath, currentChapters.length,
-        hover ? 1 : 0, hoverLeftTime ? 1 : 0, hoverTraffic ? 1 : 0,
-        hoverBar ? 1 : 0, hoverChapter ? 1 : 0, is_dragging ? 1 : 0, (hoverBar || is_dragging) ? hoverBarX : 0,
-        lastState.topText, lastState.bottomText, Math.floor(sessionRadioBytes / 1024),
-        (uiTheme.bg >>> 0), (uiTheme.accent >>> 0), (uiTheme.text >>> 0), (uiTheme.selText >>> 0),
-        (uiTheme.fontFamily || ""), (uiTheme.fontSize || 13)
-    ].join("|");
-
-    if (!npSceneCacheBmp || npSceneCacheKey !== sceneKey) {
-        clear_np_scene_cache();
-        npSceneCacheKey = sceneKey;
-        const bmp = gdi.CreateImage(w, h);
-        const cg = bmp.GetGraphics();
-        render_np_content(cg, w, h);
-        bmp.ReleaseGraphics(cg);
-        npSceneCacheBmp = bmp;
-    }
-    if (npSceneCacheBmp) {
-        gr.SetInterpolationMode(0);
-        gr.DrawImage(npSceneCacheBmp, 0, 0, w, h, 0, 0, w, h);
-    }
+    render_np_content(gr, w, h);
+    draw_np_seek_tooltip(gr);
 
     if (typeof dbg_paint_end === "function") dbg_paint_end();
+}
+
+
+function draw_np_seek_tooltip(gr) {
+    if (!NP_SETTINGS.showSeekTooltip || (!hoverBar && !is_dragging))
+        return;
+    const len = fb.IsPlaying ? fb.PlaybackLength : lastState.len;
+    if (!fb.IsPlaying || len <= 0 || bar_rect.w <= 0)
+        return;
+    const radioMode = fb.IsPlaying ? is_radio() : lastState.wasRadio;
+    const ratio = Math.max(0, Math.min(1, (hoverBarX - bar_rect.x) / bar_rect.w));
+    const hoverSec = len * ratio;
+    const hoverChap = (!radioMode && currentChapters.length > 0) ? get_chapter_at_time(hoverSec) : null;
+    const tipText = hoverChap
+        ? (format_time(hoverSec) + " · " + hoverChap.title)
+        : format_time(hoverSec);
+    const maxTipW = Math.max(80, bar_rect.w);
+    const tipW = Math.min(maxTipW, Math.ceil(gr.CalcTextWidth(tipText, fontTooltip)) + 16);
+    const tipH = 20;
+    const tipX = Math.max(bar_rect.x, Math.min(bar_rect.x + bar_rect.w - tipW, Math.round(hoverBarX - tipW / 2)));
+    const tipY = Math.max(2, bar_rect.y - tipH - 7);
+    gr.SetInterpolationMode(7);
+    const tipBmp = getSmoothTooltipBg(tipW, tipH, uiTheme.accent);
+    gr.DrawImage(tipBmp, tipX, tipY, tipW, tipH, 0, 0, tipBmp.Width, tipBmp.Height);
+    gr.GdiDrawText(tipText, fontTooltip, uiTheme.selText, tipX + 6, tipY, tipW - 12, tipH, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 }
 
 function render_np_content(gr, w, h) {
@@ -1196,23 +1209,6 @@ function render_np_content(gr, w, h) {
             const halfKs = Math.round(ks / 2);
             const knobBmp = getSmoothKnob(ks, uiTheme.accent);
             gr.DrawImage(knobBmp, barX + fillW - halfKs, barY + Math.round(barH / 2) - halfKs, ks, ks, 0, 0, knobBmp.Width, knobBmp.Height);
-            if (NP_SETTINGS.showSeekTooltip && (hoverBar || is_dragging)) {
-                const ratio = Math.max(0, Math.min(1, (hoverBarX - barX) / barW));
-                const hoverSec = len * ratio;
-                const hoverChap = (!radioMode && currentChapters.length > 0) ? get_chapter_at_time(hoverSec) : null;
-                const tipText = hoverChap
-                    ? (format_time(hoverSec) + " · " + hoverChap.title)
-                    : format_time(hoverSec);
-                const maxTipW = Math.max(80, barW);
-                const tipW = Math.min(maxTipW, Math.ceil(gr.CalcTextWidth(tipText, fontTooltip)) + 16);
-                const tipH = 20;
-                const tipX = Math.max(barX, Math.min(barX + barW - tipW, Math.round(hoverBarX - tipW / 2)));
-                const tipY = Math.max(2, barY - tipH - 7);
-                gr.SetInterpolationMode(7);
-                const tipBmp = getSmoothTooltipBg(tipW, tipH, uiTheme.accent);
-                gr.DrawImage(tipBmp, tipX, tipY, tipW, tipH, 0, 0, tipBmp.Width, tipBmp.Height);
-                gr.GdiDrawText(tipText, fontTooltip, uiTheme.selText, tipX + 6, tipY, tipW - 12, tipH, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-            }
         }
     }
     if (hover && NP_SETTINGS.hoverBorderAlpha > 0) {
@@ -1431,10 +1427,16 @@ function on_playback_pause(state) {
     }
     window.Repaint();
 }
+let npLastPaintedSec = -1;
 function on_playback_time() {
     update_radio_traffic();
-    window.Repaint();
+    const curSec = Math.floor(fb.PlaybackTime);
+    if (curSec !== npLastPaintedSec || is_dragging || hoverBar) {
+        npLastPaintedSec = curSec;
+        window.Repaint();
+    }
 }
+
 function on_playback_seek() {
     window.Repaint();
 }
@@ -1471,6 +1473,10 @@ function on_size() {
 function on_notify_data(name, info) {
     if (handle_panel_geom_notify(name, info))
         return;
+    if (name === "bg_master_tick") {
+        window.Repaint();
+        return;
+    }
     if (name === "ui_theme_changed") {
         try {
             const parsed = JSON.parse(info);
@@ -1483,10 +1489,12 @@ function on_notify_data(name, info) {
                 set_active_language(uiTheme.lang);
             }
             rebuild_np_fonts();
+            clear_np_scene_cache();
             reset_matte_cache();
             window.Repaint();
         } catch (e) { }
     } else if (name === "modal_closed") {
+
         isModalOpenInPlaylist = false;
     } else if (name === "modal_opened" || name === "open_theme_presets" || name === "open_font_settings" || name === "open_effect_settings" || name === "open_input_dialog" || name === "open_confirm_dialog" || name === "open_eq_presets") {
         isModalOpenInPlaylist = true;
@@ -1587,9 +1595,11 @@ function on_script_unload() {
         window.ClearInterval(chapterPollTimer);
         chapterPollTimer = null;
     }
+    clear_scaled_art_cache();
     clear_np_scene_cache();
     dispose_img_safe(currentArt);
     dispose_img_safe(prevArt);
+
     clear_locked_radio_art();
 
     for (const k in knobCache) {

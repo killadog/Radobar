@@ -124,7 +124,10 @@ let eqBands = new Array(18).fill(0);
 let eqActivePresetName = "";
 let eqDragBand = -1;
 let eqHoverBand = -1;
+let eqMouseX = -1;
+let eqMouseY = -1;
 let eqBridgeStarted = false;
+let eqWindowInitialized = false;
 let eqSyncTimer = null;
 let eqDragPending = false;
 let eqDragPendingTimer = null;
@@ -230,6 +233,7 @@ function is_same_eq_bands(b1, b2) {
 }
 
 function load_eq_state() {
+    let loadedFromFile = false;
     try {
         if (utils.IsFile(EQ_STATE_FILE)) {
             const data = JSON.parse(utils.ReadTextFile(EQ_STATE_FILE));
@@ -242,12 +246,25 @@ function load_eq_state() {
                     for (let i = 0; i < EQ_BANDS_COUNT; i++) {
                         eqBands[i] = Math.max(-20, Math.min(20, Number(data.bands[i]) || 0));
                     }
+                    loadedFromFile = true;
                 }
             }
         }
     } catch (e) { }
+
+    if (!loadedFromFile) {
+        const defaultBassVals = parse_feq_file(EQ_PRESETS_DIR + "bass.feq") ||
+            [7, 6, 5, 4, 2, 0, -3, -5, -5, -4, -2, 0, 2, 4, 5, 6, 7, 7];
+        eqEnabled = true;
+        eqActivePresetName = "bass";
+        for (let i = 0; i < EQ_BANDS_COUNT; i++) {
+            eqBands[i] = Math.max(-20, Math.min(20, Number(defaultBassVals[i]) || 0));
+        }
+        save_eq_state();
+    }
     window.NotifyOthers("eq_bands_changed", eqBands.some(b => Math.abs(b) > 0.1) ? "1" : "0");
 }
+
 
 function save_eq_state() {
     try {
@@ -286,18 +303,20 @@ function ensure_eq_bridge_and_sync(openEqWindowIfNeeded) {
         }
     }
     if (openEqWindowIfNeeded) {
+        eqWindowInitialized = true;
         if (justLaunchedBridge) {
             window.SetTimeout(function () {
                 try {
                     fb.RunMainMenuCommand("View/DSP/Equalizer");
                 } catch (e) { }
-            }, 350);
+            }, 1400);
         } else {
             try {
                 fb.RunMainMenuCommand("View/DSP/Equalizer");
             } catch (e) { }
         }
     }
+
 }
 
 function schedule_eq_sync(openEqWin) {
@@ -334,7 +353,7 @@ function toggle_eq_mode(forceState) {
     eqDragBand = -1;
     eqHoverBand = -1;
     if (eqModeActive) {
-        ensure_eq_bridge_and_sync(false);
+        ensure_eq_bridge_and_sync(!eqWindowInitialized);
     }
     window.NotifyOthers("eq_mode_changed", eqModeActive ? "1" : "0");
     if (is_vis_timer_needed()) {
@@ -344,6 +363,13 @@ function toggle_eq_mode(forceState) {
 }
 
 load_eq_state();
+if (eqEnabled && eqBands.some(b => Math.abs(b) > 0.1)) {
+    window.SetTimeout(function () {
+        if (!eqWindowInitialized) {
+            ensure_eq_bridge_and_sync(true);
+        }
+    }, 600);
+}
 
 /* ============================================================================
    FFT И ВИЗУАЛИЗАТОР
@@ -512,14 +538,14 @@ function get_smooth_status_icon(type, size, iconCol) {
             g.FillSolidRect(cx - gap * 0.5 - barW, topY, barW, barH, iconCol);
             g.FillSolidRect(cx + gap * 0.5, topY, barW, barH, iconCol);
         } else if (type === "eq") {
-            const barW = 1.1 * scale;
-            const gap = 1.8 * scale;
+            const barW = 1.0 * scale;
+            const gap = 2.0 * scale;
             const totalW = barW * 3 + gap * 2;
             const sx = cx - totalW * 0.5;
-            const baseY = cy + 3.8 * scale;
-            const h1 = 4.4 * scale;
+            const baseY = Math.round((cy + 4.0 * scale) / scale) * scale + shift;
+            const h1 = 4.0 * scale;
             const h2 = 8.0 * scale;
-            const h3 = 5.4 * scale;
+            const h3 = 5.0 * scale;
             g.FillSolidRect(sx, baseY - h1, barW, h1, iconCol);
             g.FillSolidRect(sx + barW + gap, baseY - h2, barW, h2, iconCol);
             g.FillSolidRect(sx + (barW + gap) * 2, baseY - h3, barW, h3, iconCol);
@@ -965,7 +991,7 @@ function update_animation() {
         return;
     }
     const now = Date.now();
-    const marqueeMoved = step_status_marquee(now);
+    const marqueeMoved = (stTickerSpan > 0 && !stTickerHidden);
     const audioPlaying = fb.IsPlaying && !fb.IsPaused;
 
     const visActive = audioPlaying && !visPaused && !eqModeActive;
@@ -1002,9 +1028,9 @@ function update_animation() {
     }
     if (!visActive) {
         const barsMoving = decay_bars();
-        if (barsMoving || marqueeMoved) {
+        if (barsMoving || marqueeMoved || isBgAnimated) {
             window.Repaint();
-        } else if (!isBgAnimated && visTimer) {
+        } else if (visTimer) {
             window.ClearInterval(visTimer);
             visTimer = null;
         }
@@ -1114,7 +1140,45 @@ function draw_equalizer_ui(gr, w, h, activeCol) {
         const knobCol = isFocus ? 0xFFFFFFFF : (eqEnabled ? activeCol : mutedCol);
         gr.FillSolidRect(bx, knobY, m.barW, 3, knobCol);
     }
+    draw_eq_tooltip(gr, w, h, activeCol);
 }
+
+function draw_eq_tooltip(gr, w, h, activeCol) {
+    const bandIdx = eqDragBand >= 0 ? eqDragBand : eqHoverBand;
+    if (bandIdx < 0 || bandIdx >= EQ_BANDS_COUNT || eqMouseX < 0 || eqMouseY < 0)
+        return;
+
+    const rawFreq = String(EQ_FREQS[bandIdx] || "");
+    const freqStr = rawFreq.endsWith("k")
+        ? (rawFreq.slice(0, -1) + " " + L("unit_khz"))
+        : (rawFreq + " " + L("unit_hz"));
+
+    const dbVal = Number(eqBands[bandIdx] || 0);
+    const dbFormatted = (Math.abs(dbVal) < 0.05)
+        ? "0"
+        : ((dbVal > 0 ? "+" : "") + (Number.isInteger(dbVal) ? String(dbVal) : dbVal.toFixed(1)));
+    const label = freqStr + ": " + dbFormatted + " " + L("unit_db");
+
+    const padX = 6;
+    const boxH = 18;
+    const textW = Math.ceil(gr.CalcTextWidth(label, fontEqInfo));
+    const boxW = textW + padX * 2;
+
+    let tx = eqMouseX + 12;
+    if (tx + boxW > w - 4) {
+        tx = Math.max(STATUS_BAR_W + 4, eqMouseX - boxW - 10);
+    }
+    let ty = eqMouseY - boxH - 6;
+    if (ty < 3) {
+        ty = Math.min(h - boxH - 3, eqMouseY + 14);
+    }
+
+    const bgCol = ((235 << 24) | (uiTheme.bg & 0x00FFFFFF)) >>> 0;
+    gr.FillSolidRect(tx, ty, boxW, boxH, bgCol);
+    gr.DrawRect(tx, ty, boxW - 1, boxH - 1, 1, activeCol);
+    gr.GdiDrawText(label, fontEqInfo, uiTheme.text, tx + padX, ty, textW, boxH, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+}
+
 function update_eq_from_mouse(x, y, forceSingleBand) {
     const m = get_eq_layout(window.Width, window.Height);
     const step = m.barW + m.gapX;
@@ -1197,18 +1261,11 @@ function draw_meter(gr, x, y, w, h, col) {
    ============================================================================ */
 function draw_status_bar(gr, activeCol, txtRgb) {
     const sw = STATUS_BAR_W;
-    const h = window.Height;
     const darkBg = (typeof is_dark_color === "function") ? is_dark_color(uiTheme.bg) : true;
     const tr = get_status_text_rect();
 
-    /* Адаптивная полупрозрачная подложка и границы под светлую/тёмную тему */
-    const barBgCol = darkBg ? RGBA(255, 255, 255, 14) : RGBA(0, 0, 0, 14);
-    const lineCol = darkBg ? RGBA(255, 255, 255, 26) : RGBA(0, 0, 0, 28);
-
-    gr.FillSolidRect(0, 0, sw, h, barBgCol);
-    gr.FillSolidRect(sw - 1, 0, 1, h, lineCol);
-
     /* ---- ВЕРХ: кнопка паузы (только в режиме визуализатора) ---- */
+
     if (!eqModeActive) {
         const pRect = get_status_pause_rect();
         draw_styled_status_btn(gr, "pause", pRect, visPaused, stHoverLevels.pause || 0, stPressedId === "pause");
@@ -1220,6 +1277,7 @@ function draw_status_bar(gr, activeCol, txtRgb) {
         statusText = "EQ";
     }
     if (statusText) {
+        step_status_marquee(Date.now());
         const baseTextCol = darkBg
             ? (eqEnabled ? RGB(205, 208, 214) : RGB(105, 108, 114))
             : (eqEnabled ? RGB(45, 48, 54) : RGB(140, 145, 152));
@@ -1330,7 +1388,7 @@ function on_mouse_lbtn_down(x, y) {
     if (stHit === "eq") {
         stPressedId = "eq";
         eqEnabled = !eqEnabled;
-        schedule_eq_sync(false);
+        schedule_eq_sync(eqEnabled && !eqWindowInitialized);
         window.Repaint();
         return;
     }
@@ -1395,6 +1453,8 @@ function on_mouse_move(x, y, mask) {
         ensure_status_anim();
     }
     if (eqModeActive) {
+        eqMouseX = x;
+        eqMouseY = y;
         if (eqDragPending) return;
         const m = get_eq_layout(window.Width, window.Height);
         if (eqDragBand >= 0 && (mask & 1)) {
@@ -1406,7 +1466,7 @@ function on_mouse_move(x, y, mask) {
             const step = m.barW + m.gapX;
             nextHov = Math.max(0, Math.min(EQ_BANDS_COUNT - 1, Math.floor((x - m.startX) / step)));
         }
-        if (nextHov !== eqHoverBand) {
+        if (nextHov !== eqHoverBand || nextHov >= 0) {
             eqHoverBand = nextHov;
             window.Repaint();
         }
@@ -1443,6 +1503,8 @@ function on_mouse_leave() {
         }
         eqDragPending = false;
     }
+    eqMouseX = -1;
+    eqMouseY = -1;
     if (eqHoverBand !== -1) {
         eqHoverBand = -1;
         window.Repaint();
@@ -1464,6 +1526,7 @@ function on_mouse_rbtn_up(x, y) {
     const menu = window.CreatePopupMenu();
     if (eqModeActive) {
         menu.AppendMenuItem(0, 14, L("eq_ctx_presets_modal"));
+        menu.AppendMenuItem(0, 15, L("eq_ctx_save_preset"));
         menu.AppendMenuSeparator();
         menu.AppendMenuItem(0, 11, L("eq_ctx_reset"));
         menu.AppendMenuSeparator();
@@ -1471,16 +1534,25 @@ function on_mouse_rbtn_up(x, y) {
         const idx = menu.TrackPopupMenu(x, y);
         if (idx === 14) {
             broadcast_eq_presets_modal();
+        } else if (idx === 15) {
+            isModalOpenInPlaylist = true;
+            window.NotifyOthers("open_input_dialog", JSON.stringify({
+                id: "vis_save_eq_preset",
+                title: L("eq_save_title"),
+                prompt: L("eq_save_prompt"),
+                value: eqActivePresetName || "Custom EQ"
+            }));
         } else if (idx === 11) {
             for (let b = 0; b < EQ_BANDS_COUNT; b++) eqBands[b] = 0;
             eqActivePresetName = "";
-            schedule_eq_sync(true);
+            schedule_eq_sync(!eqWindowInitialized);
             window.Repaint();
         } else if (idx === 13) {
             toggle_eq_mode(false);
         }
         return true;
     }
+
     menu.AppendMenuItem(VIS_SETTINGS.mode === "spectrum" ? 0x0008 : 0, 1, L("vis_spectrum"));
     menu.AppendMenuItem(VIS_SETTINGS.mode === "meter" ? 0x0008 : 0, 2, L("vis_meter"));
     menu.AppendMenuItem(VIS_SETTINGS.mode === "both" ? 0x0008 : 0, 3, L("vis_both"));
@@ -1506,6 +1578,30 @@ function on_notify_data(name, info) {
         broadcast_eq_presets_modal();
         return;
     }
+    if (name === "input_dialog_result") {
+        try {
+            const res = JSON.parse(info);
+            if (res && res.id === "vis_save_eq_preset") {
+                const base = sanitize_eq_preset_filename(res.value);
+                if (base) {
+                    let finalName = base;
+                    let cnt = 2;
+                    while (utils.IsFile(EQ_PRESETS_DIR + finalName + ".feq")) {
+                        finalName = base + " (" + cnt + ")";
+                        cnt++;
+                    }
+                    if (write_feq_file(EQ_PRESETS_DIR + finalName + ".feq", eqBands)) {
+                        eqActivePresetName = finalName;
+                        save_eq_state();
+                        window.Repaint();
+                    }
+                }
+            }
+        } catch (e) { }
+        return;
+    }
+
+
     if (name === "apply_eq_preset_data") {
         try {
             const payload = JSON.parse(info);
@@ -1521,7 +1617,7 @@ function on_notify_data(name, info) {
                 if (payload.name !== undefined) {
                     eqActivePresetName = String(payload.name || "");
                 }
-                schedule_eq_sync(true);
+                schedule_eq_sync(!eqWindowInitialized);
                 window.Repaint();
             }
         } catch (e) { }

@@ -936,6 +936,22 @@ function dim_np_color(col, factor) {
     const b = Math.round(bgB + (txB - bgB) * k);
     return ((0xFF << 24) | (r << 16) | (g << 8) | b) >>> 0;
 }
+let npLastTfEvalMs = 0;
+let npCachedChapLabel = "";
+let npCachedChapW = 0;
+let npCachedChapFontSig = "";
+
+let npSceneCacheBmp = null;
+let npSceneCacheKey = "";
+
+function clear_np_scene_cache() {
+    if (npSceneCacheBmp && typeof npSceneCacheBmp.Dispose === "function") {
+        try { npSceneCacheBmp.Dispose(); } catch (e) { }
+    }
+    npSceneCacheBmp = null;
+    npSceneCacheKey = "";
+}
+
 function on_paint(gr) {
     if (typeof dbg_paint_start === "function") dbg_paint_start();
     const w = window.Width,
@@ -945,29 +961,71 @@ function on_paint(gr) {
         return;
     }
     draw_matte_bg(gr, w, h, uiTheme);
+
+    if (artAlpha < 255 || prevArt !== null) {
+        render_np_content(gr, w, h);
+        if (typeof dbg_paint_end === "function") dbg_paint_end();
+        return;
+    }
+
+    const posSec = fb.IsPlaying ? Math.floor(fb.PlaybackTime) : 0;
+    const lenSec = fb.IsPlaying ? Math.floor(fb.PlaybackLength) : Math.floor(lastState.len);
+    const sceneKey = [
+        w, h, fb.IsPlaying ? 1 : 0, fb.IsPaused ? 1 : 0, posSec, lenSec,
+        currentArtPath, currentChapters.length,
+        hover ? 1 : 0, hoverLeftTime ? 1 : 0, hoverTraffic ? 1 : 0,
+        hoverBar ? 1 : 0, hoverChapter ? 1 : 0, is_dragging ? 1 : 0, (hoverBar || is_dragging) ? hoverBarX : 0,
+        lastState.topText, lastState.bottomText, Math.floor(sessionRadioBytes / 1024),
+        (uiTheme.bg >>> 0), (uiTheme.accent >>> 0), (uiTheme.text >>> 0), (uiTheme.selText >>> 0),
+        (uiTheme.fontFamily || ""), (uiTheme.fontSize || 13)
+    ].join("|");
+
+    if (!npSceneCacheBmp || npSceneCacheKey !== sceneKey) {
+        clear_np_scene_cache();
+        npSceneCacheKey = sceneKey;
+        const bmp = gdi.CreateImage(w, h);
+        const cg = bmp.GetGraphics();
+        render_np_content(cg, w, h);
+        bmp.ReleaseGraphics(cg);
+        npSceneCacheBmp = bmp;
+    }
+    if (npSceneCacheBmp) {
+        gr.SetInterpolationMode(0);
+        gr.DrawImage(npSceneCacheBmp, 0, 0, w, h, 0, 0, w, h);
+    }
+
+    if (typeof dbg_paint_end === "function") dbg_paint_end();
+}
+
+function render_np_content(gr, w, h) {
     const centerFlags = DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS;
     if (fb.IsPlaying) {
-        let topText = "";
-        let bottomText = "";
-        const radioNow = is_radio();
-        if (radioNow) {
-            sync_radio_station(false);
-            const url = tfPath.Eval().trim();
-            topText = lockedStationName || tfRadioTop.Eval().trim() || url;
-            const rawTrack = tfRadioBottom.Eval().trim();
-            if (!is_raw_url(rawTrack, url) && rawTrack !== topText) {
-                bottomText = rawTrack;
+        const nowEvalMs = Date.now();
+        if (!lastState.hasData || (nowEvalMs - npLastTfEvalMs) >= 400) {
+            npLastTfEvalMs = nowEvalMs;
+            let topText = "";
+            let bottomText = "";
+            const radioNow = is_radio();
+            if (radioNow) {
+                sync_radio_station(false);
+                const url = tfPath.Eval().trim();
+                topText = lockedStationName || tfRadioTop.Eval().trim() || url;
+                const rawTrack = tfRadioBottom.Eval().trim();
+                if (!is_raw_url(rawTrack, url) && rawTrack !== topText) {
+                    bottomText = rawTrack;
+                }
+            } else {
+                topText = tfArtist.Eval();
+                bottomText = tfAlbumTitle.Eval();
             }
-        } else {
-            topText = tfArtist.Eval();
-            bottomText = tfAlbumTitle.Eval();
+            lastState.hasData = true;
+            lastState.topText = topText;
+            lastState.bottomText = bottomText;
+            lastState.len = fb.PlaybackLength;
+            lastState.wasRadio = radioNow;
         }
-        lastState.hasData = true;
-        lastState.topText = topText;
-        lastState.bottomText = bottomText;
-        lastState.len = fb.PlaybackLength;
-        lastState.wasRadio = radioNow;
     }
+
     chapterRect = {
         x: 0,
         y: 0,
@@ -1040,7 +1098,13 @@ function on_paint(gr) {
             const chapCol = isStopped
                 ? dim_np_color(uiTheme.text, 0.45)
                 : (NP_SETTINGS.chapterUseAccentCol ? uiTheme.accent : uiTheme.text);
-            const measuredW = Math.min(textBlockW, Math.ceil(gr.CalcTextWidth(chapLabel, fontChapter)) + 16);
+            const curChapFSig = (uiTheme.fontFamily || "") + "_" + (uiTheme.fontSize || 13);
+            if (npCachedChapLabel !== chapLabel || npCachedChapFontSig !== curChapFSig) {
+                npCachedChapLabel = chapLabel;
+                npCachedChapFontSig = curChapFSig;
+                npCachedChapW = Math.ceil(gr.CalcTextWidth(chapLabel, fontChapter)) + 16;
+            }
+            const measuredW = Math.min(textBlockW, npCachedChapW);
             const chapHitX = textBlockX + Math.round((textBlockW - measuredW) / 2);
             if (hoverChapter) {
                 const pillCol = ((0x26 << 24) | (uiTheme.accent & 0x00FFFFFF)) >>> 0;
@@ -1154,8 +1218,8 @@ function on_paint(gr) {
     if (hover && NP_SETTINGS.hoverBorderAlpha > 0) {
         gr.DrawRect(1, 1, w - 3, h - 3, 1, RGBA(255, 255, 255, NP_SETTINGS.hoverBorderAlpha));
     }
-    if (typeof dbg_paint_end === "function") dbg_paint_end();
 }
+
 function seek_by_x(x) {
     if (!fb.IsPlaying || fb.PlaybackLength <= 0 || bar_rect.w <= 0)
         return;
@@ -1328,6 +1392,7 @@ function on_playback_new_track() {
     sync_radio_station(true);
     schedule_refresh_chapters(true);
     load_cover(true);
+    npLastTfEvalMs = 0;
     window.Repaint();
 }
 function on_playback_stop(reason) {
@@ -1354,7 +1419,8 @@ function on_metadb_changed() {
     if (!currentArt)
         load_cover(true);
     else
-        window.Repaint();
+        npLastTfEvalMs = 0;
+    window.Repaint();
 }
 function on_playback_pause(state) {
     if (state) {
@@ -1374,12 +1440,14 @@ function on_playback_seek() {
 }
 function on_playback_dynamic_info() {
     sync_radio_station(false);
+    npLastTfEvalMs = 0;
     window.Repaint();
 }
 function on_playback_dynamic_info_track() {
     sync_radio_station(false);
     if (!currentArt)
         load_cover(false);
+    npLastTfEvalMs = 0;
     window.Repaint();
 }
 function on_focus(is_focused) {
@@ -1519,9 +1587,11 @@ function on_script_unload() {
         window.ClearInterval(chapterPollTimer);
         chapterPollTimer = null;
     }
+    clear_np_scene_cache();
     dispose_img_safe(currentArt);
     dispose_img_safe(prevArt);
     clear_locked_radio_art();
+
     for (const k in knobCache) {
         try {
             knobCache[k].Dispose();

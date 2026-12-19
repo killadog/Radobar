@@ -30,7 +30,7 @@
 ### <a id="en-features"></a>✨ Key Features
 * **Single-Component Architecture:** All logic and UI run purely on `foo_js_panel` without legacy 32-bit plugins or external utilities.
 * **Seamless Background & Effects:** A unified coordinate grid synchronizes static and animated background effects (`Data\Effects\*.js`) across all 5 panels with zero seams or borders.
-* **Live Audio Visualizer:** Real-time FFT spectrum analyzer and dB peak meter working on both local tracks and internet radio streams.
+* **Live 18-Band Visualizer & Built-in Graphic Equalizer:** Real-time 18-band FFT spectrum analyzer, dB peak meter, and an integrated 18-band graphic equalizer with `.feq` preset manager (`Data\EQ-Presets\`), curve drawing, and a vertical status sidebar.
 * **Themes, Magic Roulette & Cover Glow:** Built-in color scheme presets, a **Magic** random theme & effect generator, a custom color picker, dynamic ambient glow around the album art matching its colors, and on-the-fly font switching.
 * **3-Mode Shuffle & Mega Shuffle:** Switch between Off, standard playlist Shuffle, and **Mega Shuffle** (randomly plays tracks across all music playlists while automatically excluding podcasts and internet radio).
 * **Per-Playlist Playback Memory:** Automatically remembers the last played track and playback timestamp for every playlist so you can resume right where you left off (pressing **Stop** resets the saved timestamp).
@@ -84,9 +84,10 @@ To display clean station logos both in the playlist and in the top panel:
 * **`Ctrl + ~`** — Toggle built-in real-time performance profiler HUD (FPS, frame render time, and debug logs).
 * **`Enter`** — Jump to the currently playing track (or play the selected track).
 * **`F2` / `Delete`** — Rename / delete playlist with confirmation (in Playlist Manager), or rename radio station / remove tracks (in Playlist).
+* **Visualizer & Equalizer Controls:** **Left-click** — Pause/resume animation; **Double-click** — Toggle between Visualizer and 18-band Equalizer; **Right-click** — Switch mode (*Spectrum*, *Peak Meter*, *Both*), save the current EQ curve as a `.feq` preset, or open the EQ Presets modal. Hovering or adjusting any EQ band displays a live **Hz / dB tooltip** at the cursor.
+* **Visualizer Status Sidebar:** Top button pauses/resumes visualizer animation; bottom button toggles EQ bypass on/off; clicking the scrolling preset ticker opens the EQ Presets modal (also accessible via the **EQ** button in the bottom controls bar).
 * **Shuffle Button (3 states)** — Cycle between **Off** -> **Playlist Shuffle** -> **Mega Shuffle** (all music playlists, skipping podcasts and radio).
 * **Mouse Wheel over Seekbar** — Seek ±10 sec (`Shift` + Wheel — ±60 sec).
-* **Left-click on Visualizer** — Pause/resume animation; **Right-click** — Switch mode (*Spectrum*, *Peak Meter*, *Both*).
 * **Hover over Track Counter (in Playlist Manager)** — Display total duration of the entire playlist.
 * **Hover over Radio Timer / Traffic (in Top Panel)** — Display cumulative all-time listening duration and traffic (`Σ`). Reset stats via Right-click.
 
@@ -136,6 +137,7 @@ To display clean station logos both in the playlist and in the top panel:
 │   ├── read_chapters.vbs        # Fast ID3v2 CHAP podcast chapter parser
 │   ├── ui_presets.json          # Default theme presets template
 │   ├── Effects\                 # Static & animated background effects (*.js)
+│   ├── EQ-Presets\              # 18-band equalizer presets (*.feq)
 │   ├── Langs\                   # Language dictionaries (en.json, ru.json)
 │   ├── Radio_Covers\            # Custom cover images for radio stations
 │   └── img\                     # UI control icons
@@ -185,7 +187,7 @@ To display clean station logos both in the playlist and in the top panel:
 ### <a id="ru-features"></a>✨ Основные возможности
 * **Архитектура на одном компоненте:** Вся логика и интерфейс работают на `foo_js_panel` без устаревших 32-битных плагинов и внешних утилит.
 * **Бесшовный фон и эффекты:** Единая координатная сетка синхронизирует статичные и анимированные фоновые эффекты (`Data\Effects\*.js`) между всеми 5 панелями без стыков и рамок.
-* **Живой аудиовизуализатор:** Частотный FFT-анализатор спектра и пик-метр в дБ в реальном времени, работающий как на локальных треках, так и на потоковом интернет-радио.
+* **Живой 18-полосный визуализатор и встроенный эквалайзер:** Частотный FFT-анализатор спектра, пик-метр в дБ и встроенный 18-полосный графический эквалайзер с менеджером `.feq`-пресетов (`Data\EQ-Presets\`) и боковой статус-панелью.
 * **Темы, Magic-рулетка:** Встроенные пресеты цветовых схем, кнопка **Magic** для случайной генерации гармоничных цветов и эффектов, палитра настроек, динамическое свечение вокруг обложки в тон арта и смена шрифтов на лету.
 * **Трёхрежимный Shuffle:** Переключение между режимами «Выкл», обычным случайным порядком в текущем плейлисте и **Мегашаффлом** (случайный выбор треков по всем музыкальным плейлистам с автоматическим исключением подкастов и радио).
 * **Память позиции в каждом плейлисте:** Для каждого плейлиста автоматически запоминается последний проигранный трек и позиция воспроизведения в нём (кнопка **Stop** сбрасывает сохранённую позицию текущего трека).
@@ -241,9 +243,10 @@ To display clean station logos both in the playlist and in the top panel:
 * **`Ctrl + ~`** — включить/выключить встроенный HUD-профайлер производительности (FPS, время отрисовки кадра и логи).
 * **`Enter`** — перейти к играющему треку (или запустить выделенный).
 * **`F2` / `Delete`** — переименование / удаление плейлиста с подтверждением (в менеджере), либо переименование радиостанции / удаление треков (в списке).
+* **Визуализатор и эквалайзер:** **ЛКМ** — пауза/возобновление анимации; **Двойной клик** — переключение между визуализатором и 18-полосным эквалайзером; **ПКМ** — выбор режима (*Спектр*, *Пик-метр*, *Оба*), сохранение текущей настройки в `.feq`-пресет или открытие списка пресетов EQ. При наведении и настройке полос у курсора отображается **подсказка с частотой и уровнем (Гц / дБ)**.
+* **Боковая панель визуализатора:** Верхняя кнопка ставит визуализатор на паузу; нижняя включает/отключает эквалайзер; клик по бегущей строке активного пресета открывает окно выбора пресетов (также открывается кнопкой **EQ** на пульте управления).
 * **Кнопка Shuffle (3 режима)** — переключение **Выкл** -> **Shuffle по плейлисту** -> **Мегашаффл** (по всем музыкальным плейлистам без радио и подкастов).
 * **Колесо прокрутки мыши над полосой прогресса** — перемотка на ±10 сек (`Shift` + колесо — ±60 сек).
-* **Клик по визуализатору** — пауза/возобновление анимации; **ПКМ** — выбор режима (*Спектр*, *Пик-метр*, *Оба*).
 * **Наведение на счётчик треков (в менеджере плейлистов)** — показать общую длительность всего плейлиста.
 * **Наведение на таймер / трафик радио (в верхней панели)** — показать суммарное время и трафик за всё время (`Σ`); сброс статистики — через ПКМ.
 
@@ -293,6 +296,7 @@ To display clean station logos both in the playlist and in the top panel:
 │   ├── read_chapters.vbs        # Быстрый парсер глав подкастов ID3v2 CHAP
 │   ├── ui_presets.json          # Базовый шаблон пресетов оформления
 │   ├── Effects\                 # Статичные и анимированные фоновые эффекты (*.js)
+│   ├── EQ-Presets\              # Пресеты 18-полосного эквалайзера (*.feq)
 │   ├── Langs\                   # Языковые словари (en.json, ru.json)
 │   ├── Radio_Covers\            # Пользовательские обложки для радиостанций
 │   └── img\                     # Иконки кнопок управления

@@ -258,7 +258,7 @@ const DEFAULT_THEME = {
     selText: 4278190080,
     effect: "night_fireflies.js",
     fontFamily: "Segoe UI",
-    fontSize: 13
+    fontSize: 13,
     effectSeed: 90210,
     lang: "en",
 };

@@ -507,7 +507,7 @@ try {
                     Copy-Item -Path $_.FullName -Destination $dstJsDir -Force
                 }
             }
-            foreach ($cfgFile in @('config.sqlite', 'theme.fth')) {
+            foreach ($cfgFile in @('config.sqlite', 'theme.fth', 'config.fb2k-dsp')) {
                 $srcCfg = Join-Path $srcProfile $cfgFile
                 $dstCfg = Join-Path $profileDir $cfgFile
                 if ((Test-Path $srcCfg) -and (-not (Test-Path $dstCfg))) {

@@ -250,16 +250,16 @@ function normalize_track_key(rawPath, subSong) {
 
 // --- ТЕМЫ И ПРЕСЕТЫ ---
 const DEFAULT_THEME = {
-    bg: 0xFF111113,
-    accent: 0xFFFF8C00,
-    sliderFill: 0xFFFF8C00,
-    sliderBg: 0xFF373A40,
-    text: 0xFFF5F5F5,
-    selText: 0xFF000000,
-    effect: "soft_matrix.js",
-    effectSeed: 90210,
+    bg: 4279112474,
+    accent: 4278244095,
+    sliderFill: 4278244095,
+    sliderBg: 4280824898,
+    text: 4293457144,
+    selText: 4278190080,
+    effect: "night_fireflies.js",
     fontFamily: "Segoe UI",
-    fontSize: 13,
+    fontSize: 13
+    effectSeed: 90210,
     lang: "en",
 };
 

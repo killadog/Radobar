@@ -1,20 +1,5 @@
 [
   {
-    "id": "preset_dark_amber",
-    "name": "Dark Amber",
-    "theme": {
-      "bg": 4279308563,
-      "accent": 4294937600,
-      "sliderFill": 4294937600,
-      "sliderBg": 4281809472,
-      "text": 4294309365,
-      "selText": 4278190080,
-      "effect": "soft_matrix.js",
-      "fontFamily": "Segoe UI",
-      "fontSize": 13
-    }
-  },
-  {
     "id": "preset_cold_neon",
     "name": "Cold Neon",
     "theme": {
@@ -25,6 +10,21 @@
       "text": 4293457144,
       "selText": 4278190080,
       "effect": "live_fireflies.js",
+      "fontFamily": "Segoe UI",
+      "fontSize": 13
+    }
+  },
+  {
+    "id": "preset_dark_amber",
+    "name": "Dark Amber",
+    "theme": {
+      "bg": 4279308563,
+      "accent": 4294937600,
+      "sliderFill": 4294937600,
+      "sliderBg": 4281809472,
+      "text": 4294309365,
+      "selText": 4278190080,
+      "effect": "soft_matrix.js",
       "fontFamily": "Segoe UI",
       "fontSize": 13
     }

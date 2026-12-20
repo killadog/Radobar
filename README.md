@@ -34,7 +34,7 @@
 * **Themes, Magic Roulette & Cover Glow:** Built-in color scheme presets, a **Magic** random theme & effect generator, a custom color picker, dynamic ambient glow around the album art matching its colors, and on-the-fly font switching.
 * **3-Mode Shuffle & Mega Shuffle:** Switch between Off, standard playlist Shuffle, and **Mega Shuffle** (randomly plays tracks across all music playlists while automatically excluding podcasts and internet radio).
 * **Per-Playlist Playback Memory:** Automatically remembers the last played track and playback timestamp for every playlist so you can resume right where you left off (pressing **Stop** resets the saved timestamp).
-* **Smart Podcast Mode:** Remembers playback position per episode, displays individual progress bars and a "Played" badge in the list, auto-stops after the current episode finishes, and parses **ID3v2 CHAP** chapters with interactive seeking.
+* **Smart Podcast Mode:** Remembers playback position per episode, displays individual progress bars and a "Played" badge in the list (hovering over a played episode reveals its full duration), auto-stops after the current episode finishes and skips directly to the next unplayed episode, and parses **ID3v2 CHAP** chapters with interactive seeking.
 * **Internet Radio & Online Track Search:** Tracks session and total listening time/traffic, lets you manually rename radio stations (`F2` or Right-click -> *Rename station...*, stored in `Data\radio_names.json`), loads custom station covers from `Data\Radio_Covers\`, and searches information about playing or selected tracks on **Discogs**, **MusicBrainz**, **YouTube**, **Yandex Music**, and **Google**.
 * **Playlist Protection & Management:** Lock playlists against accidental changes (lock icon), rename playlists (`F2`), and delete tracks directly from disk to the Recycle Bin via the context menu.
 * **Visual Hierarchy & Missing File Alerts:** Dimmed display of secondary tags (album and year) for easier scanning of artists and track titles, plus automatic highlighting (**`×`**) of missing local files with instant updates when window focus returns.
@@ -116,8 +116,8 @@ To display clean station logos both in the playlist and in the top panel:
   Chapter parsing relies on the built-in Windows Script Host (`wscript.exe`) to read tags without downloading entire multi-hundred-megabyte files into memory. Ensure WSH is not disabled by system policies and that **Podcast mode** is enabled for the playlist (*Right-click playlist -> Podcast mode*).
 * **Windows SmartScreen warns when launching `.bat` files:**
   This is standard Windows behavior for unsigned batch scripts downloaded from the internet. Click **More info → Run anyway** (the entire installer source code is plain text inside `radobar_install_update.bat`).
-* **How do I update Radobar without losing my themes, radio names, or podcast progress?**
-  Run `radobar_install_update.bat` inside your Radobar folder. It updates core files and scripts while preserving all user data (`ui_theme.json`, `ui_presets.json`, `radio_names.json`, `playlist_last_tracks.json`, `playlist_locks.json`, `playlist_folders.json`).
+* **How do I update Radobar without losing my themes, EQ presets, radio names, or podcast progress?**
+  Run `radobar_install_update.bat` inside your Radobar folder. It updates core files and scripts while preserving all user data (`ui_theme.json`, `ui_presets.json`, `eq_state.json`, `radio_names.json`, `playlist_last_tracks.json`, `playlist_locks.json`, `playlist_folders.json`) and custom `.feq` presets.
 * **How do I move the build to another drive or PC?**
   Copy the entire Radobar folder (or restore a `.zip` archive created with `radobar_backup.bat`). Tracks located inside `Data\Music\` (or its junction) will automatically repair their paths on startup even if the drive letter changes.
 
@@ -129,8 +129,10 @@ To display clean station logos both in the playlist and in the top panel:
 ├── radobar_backup.bat           # Creates timestamped .zip backups in \Backup
 ├── Data\
 │   ├── common.js                # Shared constants, themes, presets & coordinate grid
-│   ├── debug_hud.js             # Built-in FPS/frame-time profiler & log overlay (Ctrl + ~)
+│   ├── debug_hud.js             # Built-in FPS/frame-time/UI-load profiler & log overlay (Ctrl + ~)
 │   ├── effects_engine.js        # Modular background rendering engine
+│   ├── eq_bridge.ps1            # Background PowerShell bridge for native DSP Equalizer sync
+│   ├── eq_launch.vbs            # Windowless launcher for the DSP Equalizer bridge
 │   ├── i18n.js                  # Localization engine
 │   ├── pl_modals.js             # Custom theme-adaptive modals (presets, Magic roulette,
 |   |                              chapters, fonts, effects, input/confirm dialogs)
@@ -191,7 +193,7 @@ To display clean station logos both in the playlist and in the top panel:
 * **Темы, Magic-рулетка:** Встроенные пресеты цветовых схем, кнопка **Magic** для случайной генерации гармоничных цветов и эффектов, палитра настроек, динамическое свечение вокруг обложки в тон арта и смена шрифтов на лету.
 * **Трёхрежимный Shuffle:** Переключение между режимами «Выкл», обычным случайным порядком в текущем плейлисте и **Мегашаффлом** (случайный выбор треков по всем музыкальным плейлистам с автоматическим исключением подкастов и радио).
 * **Память позиции в каждом плейлисте:** Для каждого плейлиста автоматически запоминается последний проигранный трек и позиция воспроизведения в нём (кнопка **Stop** сбрасывает сохранённую позицию текущего трека).
-* **Умный режим подкастов:** Запоминание позиции воспроизведения каждого выпуска, индивидуальные прогресс-бары и отметка «Прослушано» в списке, автостоп после окончания выпуска, а также чтение глав **ID3v2 CHAP** с навигацией.
+* **Умный режим подкастов:** Запоминание позиции воспроизведения каждого выпуска, индивидуальные прогресс-бары и отметка «Прослушано» в списке (при наведении на прослушанный выпуск показывается его полная длительность), автостоп после окончания выпуска с автоматическим переходом к следующему непрослушанному выпуску, а также чтение глав **ID3v2 CHAP** с навигацией.
 * **Интернет-радио и поиск треков в сети:** Подсчёт трафика и времени прослушивания, ручное переименование радиостанций (`F2` или ПКМ -> *Переименовать станцию...* с сохранением в `Data\radio_names.json`), подхват логотипов из `Data\Radio_Covers\` и быстрый поиск информации об играющих или выбранных треках на **Discogs**, **MusicBrainz**, **YouTube**, **Яндекс Музыка** и **Google**.
 * **Защита и управление плейлистами:** Блокировка плейлистов от случайных изменений (иконка замка), переименование плейлистов (`F2`), удаление треков с диска в Корзину из контекстного меню.
 * **Визуальная иерархия и индикация пропавших файлов:** Приглушённое отображение второстепенных тегов (альбом и год) для быстрой читаемости исполнителя и названия трека, а также автоматическая пометка недоступных локальных файлов (**`×`**) с мгновенным обновлением при возврате фокуса в окно плеера.
@@ -275,8 +277,8 @@ To display clean station logos both in the playlist and in the top panel:
   Для быстрого чтения глав без выкачивания файла целиком в память используется встроенный в Windows сервер сценариев (`wscript.exe`). Убедитесь, что Windows Script Host не отключён политиками безопасности, а для плейлиста включён режим **«Подкаст»** (*ПКМ по плейлисту -> Подкаст*).
 * **Windows SmartScreen предупреждает при запуске `.bat`-файла:**
   Это стандартная реакция Windows на скачанные из интернета пакетные файлы без цифровой подписи. Нажмите **Подробнее → Выполнить в любом случае** (весь код открыт внутри `radobar_install_update.bat` и читается любым текстовым редактором).
-* **Как обновить сборку, не потеряв свои темы, названия радиостанций и прогресс подкастов?**
-  Запустите `radobar_install_update.bat` в папке со сборкой — скрипт обновит ядро и скрипты до актуального релиза, но сохранит все пользовательские файлы (`ui_theme.json`, `ui_presets.json`, `radio_names.json`, `playlist_last_tracks.json`, `playlist_locks.json`, `playlist_folders.json`).
+* **Как обновить сборку, не потеряв свои темы, пресеты EQ, названия радиостанций и прогресс подкастов?**
+  Запустите `radobar_install_update.bat` в папке со сборкой — скрипт обновит ядро и скрипты до актуального релиза, но сохранит все пользовательские файлы (`ui_theme.json`, `ui_presets.json`, `eq_state.json`, `radio_names.json`, `playlist_last_tracks.json`, `playlist_locks.json`, `playlist_folders.json`) и ваши `.feq`-пресеты.
 * **Как перенести сборку на другой диск или ПК?**
   Скопируйте папку **Radobar** целиком (или распакуйте `.zip`-архив, созданный через `radobar_backup.bat`). Если музыка хранится в `Data\Music\` (или подключена через junction), пути к трекам восстановятся автоматически при запуске, даже если изменилась буква диска.
 
@@ -288,8 +290,10 @@ To display clean station logos both in the playlist and in the top panel:
 ├── radobar_backup.bat           # Создание резервных .zip-копий с датой и временем в \Backup
 ├── Data\
 │   ├── common.js                # Общие константы, темы, пресеты и координатная сетка
-│   ├── debug_hud.js             # Встроенный HUD-профайлер FPS/мс и логов (Ctrl + ~)
+│   ├── debug_hud.js             # Встроенный HUD-профайлер FPS/мс/нагрузки UI и логов (Ctrl + ~)
 │   ├── effects_engine.js        # Модульный движок фоновых эффектов
+│   ├── eq_bridge.ps1            # Фоновый PowerShell-мост синхронизации со штатным DSP Equalizer
+│   ├── eq_launch.vbs            # Скрытый запуск моста эквалайзера без мелькания окна
 │   ├── i18n.js                  # Движок локализации
 │   ├── pl_modals.js             # Адаптивные модальные окна (пресеты, Magic-рулетка, главы,
 |   |                              шрифты, эффекты, диалоги ввода/подтверждения)

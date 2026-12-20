@@ -193,7 +193,7 @@ function Get-LocalJsPanelVersion([string]$dllPath) {
         $vi = (Get-Item $dllPath).VersionInfo
         foreach ($cand in @($vi.ProductVersion, $vi.FileVersion)) {
             $v = Parse-SemVer $cand
-            if ($v -and $v.Major -ge 1) { return $v }
+            if ($v -and $v.Major -ge 1 -and $v.ToString() -ne '1.0.0.0') { return $v }
         }
     } catch {}
 
@@ -203,17 +203,23 @@ function Get-LocalJsPanelVersion([string]$dllPath) {
         $dllUni = [System.Text.Encoding]::Unicode.GetString($dllBytes)
 
         foreach ($blob in @($dllLatin, $dllUni)) {
-            $mCtx = [regex]::Match($blob, 'JS Panel[^\x00]{0,30}?v?(\d+\.\d+\.\d+)', 'IgnoreCase')
+            $mCtx = [regex]::Match($blob, '(?:foo_js_panel|JS Panel)[\x00-\x20:v-]{0,40}(\d+\.\d+\.\d+)', 'IgnoreCase')
             if ($mCtx.Success) {
                 $vCtx = Parse-SemVer $mCtx.Groups[1].Value
                 if ($vCtx -and $vCtx.Major -ge 1) { return $vCtx }
             }
         }
 
-        $mDllAll = [regex]::Matches($dllLatin, '\x00([1-9]\d?\.\d+\.\d+)\x00')
-        if ($mDllAll.Count -gt 0) {
-            $firstMatch = $mDllAll | Select-Object -First 1
-            return Parse-SemVer $firstMatch.Groups[1].Value
+        $candidates = @()
+        foreach ($blob in @($dllLatin, $dllUni)) {
+            $mDllAll = [regex]::Matches($blob, '(?:^|\x00)v?(1\.\d+\.\d+)(?:\x00|$)')
+            foreach ($m in $mDllAll) {
+                $vItem = Parse-SemVer $m.Groups[1].Value
+                if ($vItem) { $candidates += $vItem }
+            }
+        }
+        if ($candidates.Count -gt 0) {
+            return ($candidates | Sort-Object -Descending | Select-Object -First 1)
         }
     } catch {}
 

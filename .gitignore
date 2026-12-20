@@ -47,9 +47,10 @@
 !/profile/
 /profile/*
 
-# 7. Разрешаем только два нужных файла в корне profile
+# 7. Разрешаем только три нужных файла в корне profile
 !/profile/config.sqlite
 !/profile/theme.fth
+!/profile/config.fb2k-dsp
 
 # 8. Открываем папку foo_js_panel внутри profile, блокируем лишнее и разрешаем 5 скриптов
 !/profile/foo_js_panel/

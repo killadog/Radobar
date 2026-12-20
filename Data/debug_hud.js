@@ -8,14 +8,63 @@ let dbgPaintT0 = 0;
 let dbgFrameCount = 0;
 let dbgPaintSumMs = 0;
 let dbgPaintMaxMs = 0;
+let dbgPrevFrameEndMs = 0;
+let dbgMaxGapMs = 0;
 let dbgLastReportMs = 0;
 let dbgNotifyCounter = 0;
 
 const dbgPanelStats = {};
+let dbgPlCacheInfo = { hit: 0, miss: 0, dyn: 0, slots: 0, maxSlots: 48, reason: "-" };
 const dbgLogs = [];
 const dbgTimers = {};
+
+function dbg_report_pl_cache(hit, miss, dyn, slots, maxSlots, reason) {
+    if (!dbgHudEnabled)
+        return;
+    const changed = (
+        dbgPlCacheInfo.hit !== hit ||
+        dbgPlCacheInfo.miss !== miss ||
+        dbgPlCacheInfo.dyn !== dyn ||
+        dbgPlCacheInfo.slots !== slots ||
+        dbgPlCacheInfo.reason !== reason
+    );
+    if (changed) {
+        dbgPlCacheInfo = {
+            hit: hit,
+            miss: miss,
+            dyn: dyn,
+            slots: slots,
+            maxSlots: maxSlots,
+            reason: reason || "-"
+        };
+        dbgHudDirty = true;
+    }
+}
+
 let dbgHudBmp = null;
 let dbgHudDirty = true;
+let dbgFontTitle = null;
+let dbgFontMono = null;
+
+function get_hud_accent() {
+    try {
+        const themePath = (typeof THEME_FILE !== "undefined" && THEME_FILE) ? THEME_FILE : (ROOT_DIR + "Data" + BS + "ui_theme.json");
+        if (typeof utils !== "undefined" && utils.IsFile(themePath)) {
+            const raw = utils.ReadTextFile(themePath);
+            if (raw) {
+                const t = JSON.parse(raw);
+                if (t && typeof t.accent === "number") {
+                    const rgb = t.accent & 0x00FFFFFF;
+                    return ((0x40 << 24) | rgb) >>> 0;
+                }
+            }
+        }
+    } catch (e) { }
+    const fallbackAccent = (typeof DEFAULT_THEME !== "undefined" && DEFAULT_THEME && typeof DEFAULT_THEME.accent === "number")
+        ? DEFAULT_THEME.accent
+        : 0xFFFF8C00;
+    return ((0x40 << 24) | (fallbackAccent & 0x00FFFFFF)) >>> 0;
+}
 
 function dbg_pad2(n) {
     return n < 10 ? ("0" + n) : String(n);
@@ -88,14 +137,21 @@ function dbg_paint_start() {
 function dbg_paint_end() {
     if (!dbgHudEnabled || dbgPaintT0 === 0)
         return;
-    const dt = Date.now() - dbgPaintT0;
+    const now = Date.now();
+    const dt = now - dbgPaintT0;
     dbgPaintT0 = 0;
+    if (dbgPrevFrameEndMs > 0) {
+        const gap = now - dbgPrevFrameEndMs;
+        if (gap < 1500 && gap > dbgMaxGapMs) {
+            dbgMaxGapMs = gap;
+        }
+    }
+    dbgPrevFrameEndMs = now;
     dbgFrameCount++;
     dbgPaintSumMs += dt;
     if (dt > dbgPaintMaxMs) {
         dbgPaintMaxMs = dt;
     }
-    const now = Date.now();
     if (dbgLastReportMs === 0) {
         dbgLastReportMs = now;
         return;
@@ -104,6 +160,7 @@ function dbg_paint_end() {
     if (span >= 500) {
         const fps = Math.round((dbgFrameCount * 1000) / span);
         const avgMs = dbgFrameCount > 0 ? (dbgPaintSumMs / dbgFrameCount).toFixed(1) : "0.0";
+        const msPerSec = Math.round((dbgPaintSumMs * 1000) / span);
         const nps = Math.round((dbgNotifyCounter * 1000) / span);
         const role = get_panel_role_internal();
         const statObj = {
@@ -111,12 +168,15 @@ function dbg_paint_end() {
             fps: fps,
             avg: avgMs,
             max: dbgPaintMaxMs,
+            msSec: msPerSec,
+            gap: dbgMaxGapMs,
             nps: nps,
             ts: now
         };
         dbgFrameCount = 0;
         dbgPaintSumMs = 0;
         dbgPaintMaxMs = 0;
+        dbgMaxGapMs = 0;
         dbgNotifyCounter = 0;
         dbgLastReportMs = now;
 
@@ -139,6 +199,8 @@ function set_debug_hud_enabled(state, broadcast) {
     dbgFrameCount = 0;
     dbgPaintSumMs = 0;
     dbgPaintMaxMs = 0;
+    dbgPrevFrameEndMs = 0;
+    dbgMaxGapMs = 0;
     dbgNotifyCounter = 0;
     dbgLastReportMs = Date.now();
     dbgHudDirty = true;
@@ -201,7 +263,7 @@ function handle_debug_hud_notify(name, info) {
 
 function get_dbg_hud_rect(w, h) {
     const hudW = Math.min(470, Math.max(280, w - 24));
-    const hudH = 264;
+    const hudH = 301;
     const hudX = Math.max(8, w - hudW - 14);
     const hudY = 8;
     return {
@@ -240,13 +302,20 @@ function rebuild_dbg_hud_bmp(hudW, hudH) {
     }
     const bmp = gdi.CreateImage(hudW, hudH);
     const g = bmp.GetGraphics();
-    const fTitle = gdi.Font("Consolas", 13, 1);
-    const fMono = gdi.Font("Consolas", 12, 0);
+    if (!dbgFontTitle) {
+        dbgFontTitle = gdi.Font("Consolas", 13, 1);
+    }
+    if (!dbgFontMono) {
+        dbgFontMono = gdi.Font("Consolas", 12, 0);
+    }
+    const fTitle = dbgFontTitle;
+    const fMono = dbgFontMono;
 
-    g.FillSolidRect(0, 0, hudW, hudH, 0xF00D1015);
-    g.DrawRect(0, 0, hudW - 1, hudH - 1, 1, 0xCC00E5FF);
-
-    g.GdiDrawText("RADOBAR PROFILER (Ctrl + ~)", fTitle, 0xFF00E5FF, 10, 5, hudW - 68, 18, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    g.FillSolidRect(0, 0, hudW, hudH, 0x40000000);
+    g.DrawRect(0, 0, hudW - 1, hudH - 1, 1, get_hud_accent());
+    // g.FillSolidRect(0, 0, hudW, hudH, 0xF00D1015);
+    // g.DrawRect(0, 0, hudW - 1, hudH - 1, 1, 0xCC00E5FF);
+    g.GdiDrawText("RADOBAR PROFILER (Ctrl + ~)", fTitle, get_hud_accent(), 10, 5, hudW - 68, 18, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     g.FillSolidRect(hudW - 50, 5, 42, 18, 0x44FFFFFF);
     g.GdiDrawText("CLR", fMono, 0xFFFFFFFF, hudW - 50, 5, 42, 18, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     g.FillSolidRect(8, 27, hudW - 16, 1, 0x4400E5FF);
@@ -272,13 +341,37 @@ function rebuild_dbg_hud_bmp(hudW, hudH) {
                 col = 0xFF50FA7B;
             }
         }
-        g.GdiDrawText(lineTxt, fMono, col, 10, curY, hudW - 20, 17, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+              g.GdiDrawText(lineTxt, fMono, col, 10, curY, hudW - 20, 17, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
         curY += 17;
     }
 
+    let totalMsPerSec = 0;
+    for (let i = 0; i < roles.length; i++) {
+        const st = dbgPanelStats[roles[i]];
+        if (st && (now - st.ts) < 2000 && typeof st.msSec === "number") {
+            totalMsPerSec += st.msSec;
+        }
+    }
+    const visSt = dbgPanelStats["vis"];
+    const visGapStr = (visSt && (now - visSt.ts) < 2000 && visSt.gap > 0) ? (visSt.gap + " ms") : "idle";
+    const uiPct = Math.min(100, Math.round(totalMsPerSec / 10));
+    const uiCol = (uiPct >= 75 || (visSt && visSt.gap >= 95))
+        ? 0xFFFF5555
+        : ((uiPct >= 45 || (visSt && visSt.gap >= 68)) ? 0xFFFFB86C : 0xFF50FA7B);
+    const uiTxt = "UI   : " + uiPct + "% (" + totalMsPerSec + " ms/s) | vis gap " + visGapStr;
+    g.GdiDrawText(uiTxt, fMono, uiCol, 10, curY, hudW - 20, 17, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    curY += 17;
+
+    const cCol = dbgPlCacheInfo.miss > 0 ? 0xFFFFB86C : 0xFF8BE9FD;
+    const cacheTxt = "ROW  : hit " + dbgPlCacheInfo.hit + " | miss " + dbgPlCacheInfo.miss + " | dyn " + dbgPlCacheInfo.dyn + " | slots " + dbgPlCacheInfo.slots + "/" + dbgPlCacheInfo.maxSlots + " [" + dbgPlCacheInfo.reason + "]";
+    g.GdiDrawText(cacheTxt, fMono, cCol, 10, curY, hudW - 20, 17, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    curY += 17;
+
     curY += 4;
+
     g.FillSolidRect(8, curY, hudW - 16, 1, 0x44FFFFFF);
     curY += 6;
+
 
     for (let j = 0; j < dbgLogs.length; j++) {
         g.GdiDrawText(dbgLogs[j], fMono, 0xFFE2E8F0, 10, curY, hudW - 20, 16, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);

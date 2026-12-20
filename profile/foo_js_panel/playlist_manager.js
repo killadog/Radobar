@@ -1180,7 +1180,13 @@ function on_mouse_lbtn_up(x, y) {
     downAt = null;
     window.Repaint();
 }
+let lastPmMouseMoveMs = 0;
 function on_mouse_move(x, y, mask) {
+    const nowMs = Date.now();
+    if (!pmSbDrag && !downAt && (nowMs - lastPmMouseMoveMs) < 25) {
+        return;
+    }
+    lastPmMouseMoveMs = nowMs;
     wake_pm_scrollbar();
     if (pmSbDrag) {
         if (mask & 1) {
@@ -1494,6 +1500,10 @@ function on_colours_changed() {
 function on_notify_data(name, info) {
     if (handle_panel_geom_notify(name, info))
         return;
+    if (name === "bg_master_tick") {
+        window.Repaint();
+        return;
+    }
     if (name === "ui_theme_changed") {
         try {
             const parsed = JSON.parse(info);
@@ -1514,7 +1524,7 @@ function on_notify_data(name, info) {
         } catch (e) { }
     } else if (name === "modal_closed") {
         isModalOpenInPlaylist = false;
-    } else if (name === "modal_opened" || name === "open_theme_presets" || name === "open_font_settings" || name === "open_effect_settings" || name === "open_input_dialog" || name === "open_confirm_dialog") {
+    } else if (name === "modal_opened" || name === "open_theme_presets" || name === "open_font_settings" || name === "open_effect_settings" || name === "open_input_dialog" || name === "open_confirm_dialog" || name === "open_eq_presets") {
         isModalOpenInPlaylist = true;
     } else if (name === "confirm_dialog_result") {
         if (info === "pm_delete_playlist" && pendingDeletePlaylistIdx >= 0) {

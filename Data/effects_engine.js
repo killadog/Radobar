@@ -3,7 +3,7 @@
 
 const FX_RAM_CACHE = {};
 const FX_RAM_KEYS = new Array();
-const MAX_FX_RAM_TILES = 12;
+const MAX_FX_RAM_TILES = 36;
 
 function put_fx_ram_cache(ramKey, bmp) {
     const existingIdx = FX_RAM_KEYS.indexOf(ramKey);
@@ -69,18 +69,22 @@ function get_or_create_effect_tile(cacheName, w, h, drawFn) {
     return bmp;
 }
 
-function draw_tiled_effect(gr, w, h, tile) {
-    if (!tile || w <= 0 || h <= 0)
-        return;
+let tiledFullBmp = null;
+let tiledFullKey = "";
+
+function clear_tiled_full_bmp() {
+    if (tiledFullBmp && typeof tiledFullBmp.Dispose === "function") {
+        try {
+            tiledFullBmp.Dispose();
+        } catch (e) { }
+    }
+    tiledFullBmp = null;
+    tiledFullKey = "";
+}
+
+function render_tiled_loop(gr, w, h, tile, ox, oy) {
     const tw = tile.Width;
     const th = tile.Height;
-    if (tw <= 0 || th <= 0)
-        return;
-
-    const pos = (typeof get_panel_global_pos === "function") ? get_panel_global_pos() : { x: 0, y: 0 };
-    const ox = ((pos.x % tw) + tw) % tw;
-    const oy = ((pos.y % th) + th) % th;
-
     for (let y = -oy; y < h; y += th) {
         const dstY = Math.max(0, y);
         const srcY = dstY - y;
@@ -100,21 +104,42 @@ function draw_tiled_effect(gr, w, h, tile) {
     }
 }
 
+function draw_tiled_effect(gr, w, h, tile) {
+    if (!tile || w <= 0 || h <= 0)
+        return;
+    const tw = tile.Width;
+    const th = tile.Height;
+    if (tw <= 0 || th <= 0)
+        return;
+
+    const pos = (typeof get_panel_global_pos === "function") ? get_panel_global_pos() : { x: 0, y: 0 };
+    const ox = ((pos.x % tw) + tw) % tw;
+    const oy = ((pos.y % th) + th) % th;
+
+    if (tw <= 320 && th <= 320) {
+        const effId = (typeof uiTheme !== "undefined" && uiTheme) ? String(uiTheme.effect || "") : "";
+        const bgCol = (typeof uiTheme !== "undefined" && uiTheme && uiTheme.bg !== undefined) ? (uiTheme.bg >>> 0) : 0;
+        const fullKey = effId + "|" + bgCol + "|" + w + "x" + h + "|" + ox + "," + oy;
+        if (!tiledFullBmp || tiledFullKey !== fullKey) {
+            clear_tiled_full_bmp();
+            tiledFullKey = fullKey;
+            const bmp = gdi.CreateImage(w, h);
+            const cg = bmp.GetGraphics();
+            render_tiled_loop(cg, w, h, tile, ox, oy);
+            bmp.ReleaseGraphics(cg);
+            tiledFullBmp = bmp;
+        }
+        if (tiledFullBmp) {
+            gr.SetInterpolationMode(0);
+            gr.DrawImage(tiledFullBmp, 0, 0, w, h, 0, 0, w, h);
+            return;
+        }
+    }
+    render_tiled_loop(gr, w, h, tile, ox, oy);
+}
+
 const effectInstancesCache = {};
 let bgAnimActiveEffect = "";
-let animFrameBmp = null;
-let animFrameKey = "";
-let bgMasterBucket = 0;
-
-function clear_anim_frame_bmp() {
-    if (animFrameBmp && typeof animFrameBmp.Dispose === "function") {
-        try {
-            animFrameBmp.Dispose();
-        } catch (e) { }
-    }
-    animFrameBmp = null;
-    animFrameKey = "";
-}
 
 function on_bg_master_tick(bucketStr) {
     if (typeof window === "undefined" || !window.IsVisible)
@@ -126,17 +151,13 @@ function on_bg_master_tick(bucketStr) {
     const inst = get_cached_effect_inst(eff, false);
     if (!inst || !inst.isAnimated)
         return;
-    bgMasterBucket = Number(bucketStr) || ((Date.now() / 80) | 0);
     window.Repaint();
 }
 
 function update_bg_anim_timer(effectFile) {
     const id = String(effectFile || "none").trim();
-    const inst = get_cached_effect_inst(id);
+    get_cached_effect_inst(id);
     bgAnimActiveEffect = id;
-    if (!inst || !inst.isAnimated) {
-        clear_anim_frame_bmp();
-    }
 }
 
 function get_cached_effect_inst(effectFile, forceReload) {
@@ -199,7 +220,7 @@ function invalidate_effect_cache(effectFile) {
         Reflect.deleteProperty(effectInstancesCache, id);
     }
     clear_shared_tile_ram_cache();
-    clear_anim_frame_bmp();
+    clear_tiled_full_bmp();
     bgAnimActiveEffect = "";
 }
 
@@ -210,7 +231,7 @@ function get_preview_effect_inst(effectFile) {
 }
 
 function reset_matte_cache(forceDisposeAll) {
-    clear_anim_frame_bmp();
+    clear_tiled_full_bmp();
     if (forceDisposeAll) {
         clear_shared_tile_ram_cache();
         for (const k in effectInstancesCache) {
@@ -239,22 +260,6 @@ function draw_matte_bg(gr, w, h, theme) {
     }
     const inst = get_cached_effect_inst(eff, false);
     if (inst && inst.drawBg) {
-        if (inst.isAnimated) {
-            const bucket = bgMasterBucket || ((Date.now() / 80) | 0);
-            const pos = (typeof get_panel_global_pos === "function") ? get_panel_global_pos() : { x: 0, y: 0 };
-            const fKey = "bg-" + eff + "-" + w + "x" + h + "-" + pos.x + "," + pos.y + "-" + bucket + "-" + ((theme && theme.bg) >>> 0) + "-" + ((theme && theme.accent) >>> 0);
-            if (!animFrameBmp || animFrameKey !== fKey) {
-                clear_anim_frame_bmp();
-                const bmp = gdi.CreateImage(w, h);
-                const bgGr = bmp.GetGraphics();
-                inst.drawBg(bgGr, w, h, theme);
-                bmp.ReleaseGraphics(bgGr);
-                animFrameBmp = bmp;
-                animFrameKey = fKey;
-            }
-            gr.DrawImage(animFrameBmp, 0, 0, w, h, 0, 0, w, h);
-            return;
-        }
         inst.drawBg(gr, w, h, theme);
     } else {
         gr.FillSolidRect(0, 0, w, h, theme ? theme.bg : 0xFF111113);
@@ -270,22 +275,6 @@ function draw_matte_overlay(gr, w, h, theme) {
     }
     const inst = get_cached_effect_inst(eff, false);
     if (inst && inst.drawOverlay) {
-        if (inst.isAnimated) {
-            const bucket = bgMasterBucket || ((Date.now() / 80) | 0);
-            const pos = (typeof get_panel_global_pos === "function") ? get_panel_global_pos() : { x: 0, y: 0 };
-            const fKey = "ov-" + eff + "-" + w + "x" + h + "-" + pos.x + "," + pos.y + "-" + bucket + "-" + ((theme && theme.bg) >>> 0) + "-" + ((theme && theme.accent) >>> 0);
-            if (!animFrameBmp || animFrameKey !== fKey) {
-                clear_anim_frame_bmp();
-                const bmp = gdi.CreateImage(w, h);
-                const ovGr = bmp.GetGraphics();
-                inst.drawOverlay(ovGr, w, h, theme);
-                bmp.ReleaseGraphics(ovGr);
-                animFrameBmp = bmp;
-                animFrameKey = fKey;
-            }
-            gr.DrawImage(animFrameBmp, 0, 0, w, h, 0, 0, w, h);
-            return;
-        }
         inst.drawOverlay(gr, w, h, theme);
     }
 }

@@ -60,7 +60,7 @@ $autoMode = $true
 if ($env:AUTO_ARG -match '^(/|-)?auto$') {
     $autoMode = $true
 } else {
-    $ansAuto = Read-HostTimed 'Run in full automatic mode without prompts? (Y/n, default Y)'
+    $ansAuto = Read-HostTimed 'Auto-confirm component downloads/updates without prompts? (Y/n, default Y)'
     if ($ansAuto.Trim() -match '^(n|no|н|нет)$') {
         $autoMode = $false
         Write-Host 'Interactive mode enabled: you will be prompted before each download.' -ForegroundColor Yellow
@@ -193,7 +193,7 @@ function Get-LocalJsPanelVersion([string]$dllPath) {
         $vi = (Get-Item $dllPath).VersionInfo
         foreach ($cand in @($vi.ProductVersion, $vi.FileVersion)) {
             $v = Parse-SemVer $cand
-            if ($v -and $v.Major -ge 1) { return $v }
+            if ($v -and $v.Major -ge 1 -and $v.ToString() -ne '1.0.0.0') { return $v }
         }
     } catch {}
 
@@ -203,20 +203,46 @@ function Get-LocalJsPanelVersion([string]$dllPath) {
         $dllUni = [System.Text.Encoding]::Unicode.GetString($dllBytes)
 
         foreach ($blob in @($dllLatin, $dllUni)) {
-            $mCtx = [regex]::Match($blob, 'JS Panel[^\x00]{0,30}?v?(\d+\.\d+\.\d+)', 'IgnoreCase')
+            $mCtx = [regex]::Match($blob, '(?:foo_js_panel|JS Panel)[\x00-\x20:v-]{0,40}(\d+\.\d+\.\d+)', 'IgnoreCase')
             if ($mCtx.Success) {
                 $vCtx = Parse-SemVer $mCtx.Groups[1].Value
                 if ($vCtx -and $vCtx.Major -ge 1) { return $vCtx }
             }
         }
 
-        $mDllAll = [regex]::Matches($dllLatin, '\x00([1-9]\d?\.\d+\.\d+)\x00')
-        if ($mDllAll.Count -gt 0) {
-            $firstMatch = $mDllAll | Select-Object -First 1
-            return Parse-SemVer $firstMatch.Groups[1].Value
+        $candidates = @()
+        foreach ($blob in @($dllLatin, $dllUni)) {
+            $mDllAll = [regex]::Matches($blob, '(?:^|\x00)v?(1\.\d+\.\d+)(?:\x00|$)')
+            foreach ($m in $mDllAll) {
+                $vItem = Parse-SemVer $m.Groups[1].Value
+                if ($vItem) { $candidates += $vItem }
+            }
+        }
+        if ($candidates.Count -gt 0) {
+            return ($candidates | Sort-Object -Descending | Select-Object -First 1)
         }
     } catch {}
 
+    return $null
+}
+
+function Find-RadobarSourceRoot([string]$extractRoot) {
+    $candidates = @($extractRoot)
+    $subDirs = @(Get-ChildItem -Path $extractRoot -Directory -Recurse -ErrorAction SilentlyContinue)
+    foreach ($d in $subDirs) {
+        $candidates += $d.FullName
+    }
+    foreach ($cand in $candidates) {
+        $hasData = Test-Path (Join-Path $cand 'Data')
+        $hasProfile = Test-Path (Join-Path $cand 'profile')
+        if ($hasData -and $hasProfile) {
+            return $cand
+        }
+    }
+    $fallbackData = $subDirs | Where-Object { $_.Name -eq 'Data' } | Select-Object -First 1
+    if ($fallbackData) {
+        return $fallbackData.Parent.FullName
+    }
     return $null
 }
 
@@ -405,7 +431,6 @@ try {
         }
     }
 
-
     # --- STEP 4: RADOBAR SCRIPTS ---
     Write-Host '[4/5] Checking Radobar scripts...'
     $localRbTag = $null
@@ -451,16 +476,17 @@ try {
             New-Item -ItemType Directory -Path $rbExtractDir -Force | Out-Null
             $pRb = Start-Process -FilePath $7z -ArgumentList ('x "' + $rbPkg + '" -o"' + $rbExtractDir + '" -bso0 -bsp0 -y') -Wait -PassThru -NoNewWindow
             if ($pRb.ExitCode -ne 0) { throw ('Failed to extract Radobar release (code ' + $pRb.ExitCode + ')') }
-            $foundData = Get-ChildItem -Path $rbExtractDir -Directory -Recurse | Where-Object { $_.Name -eq 'Data' } | Select-Object -First 1
-            if (-not $foundData) {
+
+            $radobarSrcDir = Find-RadobarSourceRoot -extractRoot $rbExtractDir
+            if (-not $radobarSrcDir) {
                 throw 'Invalid Radobar release archive structure (Data folder not found)'
             }
-            $radobarSrcDir = $foundData.Parent.FullName
+
             $srcData = Join-Path $radobarSrcDir 'Data'
             $dstData = Join-Path $targetDir 'Data'
             New-Item -ItemType Directory -Path $dstData -Force | Out-Null
             $excludeDataFiles = @()
-            foreach ($userJson in @('ui_theme.json', 'ui_presets.json', 'radio_traffic.json', 'radio_names.json', 'playlist_last_tracks.json', 'playlist_locks.json', 'playlist_folders.json')) {
+            foreach ($userJson in @('ui_theme.json', 'ui_presets.json', 'eq_state.json', 'radio_traffic.json', 'radio_names.json', 'playlist_last_tracks.json', 'playlist_locks.json', 'playlist_folders.json')) {
                 if (Test-Path (Join-Path $dstData $userJson)) {
                     $excludeDataFiles += $userJson
                 }
@@ -524,7 +550,9 @@ try {
     if (-not $isAlreadyInstalled -and (Test-Path $fbExe)) {
         $myMusic = [Environment]::GetFolderPath('MyMusic')
         if ($myMusic -and (Test-Path $myMusic)) {
-            $ansLink = Read-Host ('Create Data\Music junction to (' + $myMusic + ')? (Y/n, default Y)')
+            Write-Host 'Note: a junction links Data\Music to this PC folder' -ForegroundColor DarkGray
+            Write-Host '      (files stay on this machine, not copied inside the portable folder).' -ForegroundColor DarkGray
+            $ansLink = Read-Host ('Link Data\Music to local Music folder (' + $myMusic + ')? (Y/n, default Y)')
             if ($ansLink.Trim() -notmatch '^(n|no|н|нет)$') {
                 $linkPath = Join-Path $targetDir 'Data\Music'
                 if (Test-Path $linkPath) { cmd /c ('rmdir "' + $linkPath + '"') 2>$null }

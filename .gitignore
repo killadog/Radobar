@@ -22,6 +22,8 @@
 !/Data/img/**
 !/Data/Langs/
 !/Data/Langs/**
+!/Data/EQ-Presets/
+!/Data/EQ-Presets/**
 !/Data/common.js
 !/Data/pl_modals.js
 !/Data/effects_engine.js
@@ -30,6 +32,8 @@
 !/Data/read_chapters.vbs
 !/Data/ui_presets.json
 !/Data/radio_names.json
+!/Data/eq_bridge.ps1
+!/Data/eq_launch.vbs
 
 # 5. Открываем папку Data/Radio_Covers, но оставляем в ней только .gitkeep
 !/Data/Radio_Covers/

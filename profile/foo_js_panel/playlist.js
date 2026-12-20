@@ -19,8 +19,6 @@ const PL_SETTINGS = {
     hoverBrightness: 0.5,
 
     maxLocalWidth: 800,
-    gradientCenterCol: 0xFFEBEBEF, // Цвет центра виньетки списка треков (0xAARRGGBB); края плавно уходят в цвет фона темы
-    gradientEdgeDepth: 0.58,       // Глубина затемнения краёв виньетки (доля от ширины/высоты панели: 0.1 – 1.0)
 
     scrollSpeed: 2.5,
     scrollSmooth: 0.20,
@@ -34,7 +32,7 @@ const PL_SETTINGS = {
     autoRepairPaths: true,
     resumeMinSec: 3,
     podcastBarHeight: 3,
-    podcastDimText: 0.45,
+    podcastDimText: 0.68,       // Яркость прослушанных выпусков подкастов: от 0.1 до 1.0
     missingDimText: 0.62,       // Яркость недоступных (пропавших) файлов: от 0.1 до 1.0
     metaDimText: 0.76,          // Яркость второстепенных тегов (альбом и год): от 0.1 до 1.0 (1.0 — как артист/трек)
     hoverMarquee: true,
@@ -155,7 +153,7 @@ function get_smooth_pill(w, h, radius, fillCol, borderCol, borderWidth) {
 function draw_smooth_pill(gr, x, y, w, h, radius, fillCol, borderCol, borderWidth) {
     if (w <= 0 || h <= 0)
         return;
-    gr.SetInterpolationMode(7);
+    gr.SetInterpolationMode(2);
     const bmp = get_smooth_pill(w, h, radius, fillCol, borderCol, borderWidth);
     gr.DrawImage(bmp, x, y, w, h, 0, 0, bmp.Width, bmp.Height);
 }
@@ -174,7 +172,6 @@ function rebuild_pl_fonts() {
 
 rebuild_pl_fonts();
 
-let bgCache = null, bgW = 0, bgH = 0;
 let imgCache = {}, pendingCovers = {}, stationNameCache = load_radio_names_map();
 
 function save_station_names_cache() {
@@ -230,16 +227,6 @@ function clear_img_cache() {
     pendingCovers = {};
 }
 
-function clear_bg_cache() {
-    if (bgCache && typeof bgCache.Dispose === "function") {
-        try {
-            bgCache.Dispose();
-        } catch (e) { }
-    }
-    bgCache = null;
-    bgW = 0;
-    bgH = 0;
-}
 
 let customLocks = load_playlist_locks();
 function is_pl_locked(idx) {
@@ -266,6 +253,7 @@ function get_row_h() {
 let allRows = new Array();
 let rows = new Array(), scrollY = 0, targetScrollY = 0, scrollTimer = null, lastScrollAnimTime = 0, anchor = -1, dropRow = -1, downAt = null;
 let hoverRow = -1;
+let plLastPaintReason = "init";
 
 function get_search_top_offset() {
     return (typeof plSearchOpen !== "undefined" && plSearchOpen) ? get_pl_search_rect(window.Width).topOffset : 0;
@@ -312,8 +300,10 @@ let plMarqueeDir = 1;
 let plMarqueePauseUntil = 0;
 let plMarqueeLastTick = 0;
 let plMarqueeTimer = null;
+let plMarqueeDelayTimer = null;
 let plMarqueeBmp = null;
 let plMarqueeBmpKey = "";
+
 
 function clear_pl_marquee_bmp() {
     if (plMarqueeBmp && typeof plMarqueeBmp.Dispose === "function") {
@@ -325,10 +315,13 @@ function clear_pl_marquee_bmp() {
     plMarqueeBmpKey = "";
 }
 
+let plFontSig = "";
+
 function draw_row_segments_line(gr, segments, fontObj, mainCol, subCol, x, y, maxW, rowH, useEllipsis) {
     let curX = x;
     const rightLimit = x + maxW;
     const flags = 0x4 | 0x20 | 0x800;
+    const curFontSig = (uiTheme.fontFamily || "") + "_" + (uiTheme.fontSize || 13);
     for (let s = 0; s < segments.length; s++) {
         const seg = segments.at(s);
         if (!seg || !seg.t)
@@ -337,7 +330,11 @@ function draw_row_segments_line(gr, segments, fontObj, mainCol, subCol, x, y, ma
         if (availW <= 0)
             break;
         const col = seg.col !== undefined ? seg.col : (seg.hi ? mainCol : subCol);
-        const segW = Math.ceil(gr.CalcTextWidth(seg.t, fontObj));
+        if (seg.w === undefined || seg.fSig !== curFontSig) {
+            seg.w = Math.ceil(gr.CalcTextWidth(seg.t, fontObj));
+            seg.fSig = curFontSig;
+        }
+        const segW = seg.w;
         if (!useEllipsis || curX + segW <= rightLimit) {
             gr.GdiDrawText(seg.t, fontObj, col, curX, y, Math.max(segW + 4, availW), rowH, flags);
             curX += segW;
@@ -371,6 +368,10 @@ function get_pl_marquee_bmp(text, segments, fontObj, mainCol, subCol, fullW, row
 }
 
 function stop_pl_marquee() {
+    if (plMarqueeDelayTimer) {
+        window.ClearTimeout(plMarqueeDelayTimer);
+        plMarqueeDelayTimer = null;
+    }
     if (plMarqueeTimer) {
         window.ClearInterval(plMarqueeTimer);
         plMarqueeTimer = null;
@@ -382,6 +383,7 @@ function stop_pl_marquee() {
     plMarqueeDir = 1;
     plMarqueePauseUntil = 0;
 }
+
 function repaint_pl_row(rowIdx) {
     if (rowIdx < 0)
         return;
@@ -416,41 +418,47 @@ function update_pl_marquee_target(rowIdx) {
     plMarqueeRow = rowIdx;
     plMarqueeOffset = 0;
     plMarqueeDir = 1;
-    plMarqueeLastTick = Date.now();
-    plMarqueePauseUntil = plMarqueeLastTick + 550;
-    plMarqueeTimer = window.SetInterval(function () {
-        const now = Date.now();
-        const dtSec = Math.max(0.005, Math.min(0.1, (now - plMarqueeLastTick) / 1000));
-        plMarqueeLastTick = now;
-        if (plMarqueeRow < 0 || plMarqueeRow !== hoverRow || dropRow >= 0 || sbDrag || is_any_modal_open()) {
-            const oldRow = plMarqueeRow;
-            stop_pl_marquee();
-            if (oldRow >= 0)
-                repaint_pl_row(oldRow);
+    plMarqueeDelayTimer = window.SetTimeout(function () {
+        plMarqueeDelayTimer = null;
+        if (plMarqueeRow !== rowIdx || hoverRow !== rowIdx || dropRow >= 0 || sbDrag || is_any_modal_open()) {
             return;
         }
-        if (plMarqueeMaxOffset <= 0)
-            return;
-        if (now < plMarqueePauseUntil)
-            return;
-        const speedPx = 62 * dtSec;
-        if (plMarqueeDir === 1) {
-            plMarqueeOffset += speedPx;
-            if (plMarqueeOffset >= plMarqueeMaxOffset) {
-                plMarqueeOffset = plMarqueeMaxOffset;
-                plMarqueeDir = -1;
-                plMarqueePauseUntil = now + 850;
+        plMarqueeLastTick = Date.now();
+        plMarqueePauseUntil = plMarqueeLastTick + 250;
+        plMarqueeTimer = window.SetInterval(function () {
+            const now = Date.now();
+            const dtSec = Math.max(0.005, Math.min(0.1, (now - plMarqueeLastTick) / 1000));
+            plMarqueeLastTick = now;
+            if (plMarqueeRow < 0 || plMarqueeRow !== hoverRow || dropRow >= 0 || sbDrag || is_any_modal_open()) {
+                const oldRow = plMarqueeRow;
+                stop_pl_marquee();
+                if (oldRow >= 0)
+                    repaint_pl_row(oldRow);
+                return;
             }
-        } else {
-            plMarqueeOffset -= speedPx * 1.4;
-            if (plMarqueeOffset <= 0) {
-                plMarqueeOffset = 0;
-                plMarqueeDir = 1;
-                plMarqueePauseUntil = now + 750;
+            if (plMarqueeMaxOffset <= 0)
+                return;
+            if (now < plMarqueePauseUntil)
+                return;
+            const speedPx = 62 * dtSec;
+            if (plMarqueeDir === 1) {
+                plMarqueeOffset += speedPx;
+                if (plMarqueeOffset >= plMarqueeMaxOffset) {
+                    plMarqueeOffset = plMarqueeMaxOffset;
+                    plMarqueeDir = -1;
+                    plMarqueePauseUntil = now + 850;
+                }
+            } else {
+                plMarqueeOffset -= speedPx * 1.4;
+                if (plMarqueeOffset <= 0) {
+                    plMarqueeOffset = 0;
+                    plMarqueeDir = 1;
+                    plMarqueePauseUntil = now + 750;
+                }
             }
-        }
-        repaint_pl_row(plMarqueeRow);
-    }, 20);
+            repaint_pl_row(plMarqueeRow);
+        }, 20);
+    }, 350);
 }
 
 let manualTrackSwitchTime = 0;
@@ -763,7 +771,7 @@ function try_restore_saved_position_for_now_playing() {
         const pod = get_podcast_item_progress(plName, curKey);
         if (!pod)
             return;
-        if (pod.completed || (pod.duration > 0 && pod.time >= pod.duration - 8)) {
+        if (pod.completed || (pod.duration > 20 && pod.time >= pod.duration - 15)) {
             remember_track(plIndex, itemIndex, 0, Math.floor(fb.PlaybackLength), false);
             return;
         }
@@ -1161,16 +1169,7 @@ function repair_all_playlists_paths() {
     }
     return totalFixed;
 }
-function dispose_bg_cache() {
-    if (bgCache) {
-        try {
-            bgCache.Dispose();
-        } catch (e) { }
-        bgCache = null;
-    }
-    bgW = 0;
-    bgH = 0;
-}
+
 function playlist() {
     return plman.ActivePlaylist;
 }
@@ -1222,54 +1221,48 @@ function row_at(y) {
 let lastSbWakeTime = 0;
 let lastHoverRepaintTime = 0;
 let hoverRepaintTimer = null;
+
+function start_sb_fade_timer() {
+    if (sbFadeTimer) return;
+    const step = PL_SETTINGS.sbFadeSpeed * 2.2;
+    sbFadeTimer = window.SetInterval(function () {
+        const diff = sbTargetOpacity - sbOpacity;
+        if (Math.abs(diff) <= step) {
+            sbOpacity = sbTargetOpacity;
+            window.ClearInterval(sbFadeTimer);
+            sbFadeTimer = null;
+        } else {
+            sbOpacity += diff > 0 ? step : -step;
+        }
+        const sbCur = get_scrollbar_rect();
+        if (sbCur && typeof window.RepaintRect === "function") {
+            window.RepaintRect(sbCur.x - 2, sbCur.y - 2, sbCur.w + 4, sbCur.h + 4);
+        } else {
+            window.Repaint();
+        }
+    }, 40);
+}
+
 function wake_scrollbar() {
     if (!PL_SETTINGS.sbAutoHide)
         return;
     sbTargetOpacity = 1.0;
-    if (!sbFadeTimer) {
-        sbFadeTimer = window.SetInterval(function () {
-            const diff = sbTargetOpacity - sbOpacity;
-            if (Math.abs(diff) <= PL_SETTINGS.sbFadeSpeed) {
-                sbOpacity = sbTargetOpacity;
-                window.ClearInterval(sbFadeTimer);
-                sbFadeTimer = null;
-            } else {
-                sbOpacity += diff > 0 ? PL_SETTINGS.sbFadeSpeed : -PL_SETTINGS.sbFadeSpeed;
-            }
-            const sbCur = get_scrollbar_rect();
-            if (sbCur && typeof window.RepaintRect === "function") {
-                window.RepaintRect(sbCur.x - 2, sbCur.y - 2, sbCur.w + 4, sbCur.h + 4);
-            } else {
-                window.Repaint();
-            }
-        }, 16);
+    if (sbOpacity < 0.99) {
+        start_sb_fade_timer();
     }
-    if (sbHideTimeout)
+    if (sbHideTimeout) {
         window.ClearTimeout(sbHideTimeout);
+        sbHideTimeout = null;
+    }
     if (!sbDrag && !sbHover) {
         sbHideTimeout = window.SetTimeout(function () {
+            sbHideTimeout = null;
             sbTargetOpacity = 0.0;
-            if (!sbFadeTimer) {
-                sbFadeTimer = window.SetInterval(function () {
-                    const diff = sbTargetOpacity - sbOpacity;
-                    if (Math.abs(diff) <= PL_SETTINGS.sbFadeSpeed) {
-                        sbOpacity = sbTargetOpacity;
-                        window.ClearInterval(sbFadeTimer);
-                        sbFadeTimer = null;
-                    } else {
-                        sbOpacity += diff > 0 ? PL_SETTINGS.sbFadeSpeed : -PL_SETTINGS.sbFadeSpeed;
-                    }
-                    const sbCur = get_scrollbar_rect();
-                    if (sbCur && typeof window.RepaintRect === "function") {
-                        window.RepaintRect(sbCur.x - 2, sbCur.y - 2, sbCur.w + 4, sbCur.h + 4);
-                    } else {
-                        window.Repaint();
-                    }
-                }, 16);
-            }
+            start_sb_fade_timer();
         }, PL_SETTINGS.sbHideDelayMs);
     }
 }
+
 function start_smooth_scroll() {
     wake_scrollbar();
     if (scrollTimer)
@@ -1388,36 +1381,14 @@ function update_current_track_position(forceSave, isCompleted) {
     const itemIndex = playing.PlaylistItemIndex;
     const plName = plman.GetPlaylistName(plIndex);
     const isPod = is_podcast_playlist(plName);
-    const completedFlag = Boolean(isCompleted || (isPod && totalSec > 15 && curSec >= totalSec - 8));
+    const completedFlag = Boolean(isCompleted || (isPod && totalSec > 20 && curSec >= totalSec - 15));
     if (completedFlag) {
         remember_track(plIndex, itemIndex, totalSec, totalSec, true);
     } else if (curSec >= PL_SETTINGS.resumeMinSec) {
         remember_track(plIndex, itemIndex, curSec, totalSec, false);
     }
 }
-function get_bg_image(w, h) {
-    if (bgCache && bgW === w && bgH === h)
-        return bgCache;
-    if (w <= 0 || h <= 0)
-        return null;
-    dispose_bg_cache();
-    const img = gdi.CreateImage(w, h);
-    const g = img.GetGraphics();
-    g.FillSolidRect(0, 0, w, h, PL_SETTINGS.gradientCenterCol);
-    const edgeSolid = uiTheme.bg >>> 0;
-    const edgeClear = (uiTheme.bg & 0x00FFFFFF) >>> 0;
-    const gw = Math.max(1, Math.round(w * PL_SETTINGS.gradientEdgeDepth));
-    const gh = Math.max(1, Math.round(h * PL_SETTINGS.gradientEdgeDepth));
-    g.FillGradRect(0, 0, gw, h, 0, edgeSolid, edgeClear);
-    g.FillGradRect(w - gw, 0, gw, h, 0, edgeClear, edgeSolid);
-    g.FillGradRect(0, 0, w, gh, 90, edgeSolid, edgeClear);
-    g.FillGradRect(0, h - gh, w, gh, 90, edgeClear, edgeSolid);
-    img.ReleaseGraphics(g);
-    bgCache = img;
-    bgW = w;
-    bgH = h;
-    return bgCache;
-}
+
 function get_center_bounds() {
     const w = window.Width;
     const sidePad = 4;
@@ -1476,7 +1447,7 @@ function getRadioThumb(rawTitle) {
     const now = Date.now();
     if (Object.prototype.hasOwnProperty.call(pendingCovers, key)) {
         const lastTry = Object.getOwnPropertyDescriptor(pendingCovers, key).value;
-        if (now - lastTry < 2000)
+        if (now - lastTry < 20000)
             return null;
     }
     Object.defineProperty(pendingCovers, key, {
@@ -1503,17 +1474,13 @@ function getRadioThumb(rawTitle) {
     return null;
 }
 
-function fetchTrackArt(trackHandle) {
-    const uid = 'art:' + trackHandle.Path.toLowerCase() + ':' + trackHandle.SubSong;
-    if (Object.prototype.hasOwnProperty.call(imgCache, uid))
-        return Object.getOwnPropertyDescriptor(imgCache, uid).value;
-    if (!Object.prototype.hasOwnProperty.call(pendingCovers, uid)) {
-        Object.defineProperty(pendingCovers, uid, {
-            value: true,
-            writable: true,
-            enumerable: true,
-            configurable: true
-        });
+function fetchTrackArt(trackHandle, preUid) {
+    const uid = preUid || ('art:' + trackHandle.Path.toLowerCase() + ':' + trackHandle.SubSong);
+    if (uid in imgCache) {
+        return imgCache[uid];
+    }
+    if (!(uid in pendingCovers)) {
+        pendingCovers[uid] = true;
         utils.GetAlbumArtAsync(window.ID, trackHandle, 0);
     }
     return null;
@@ -1522,26 +1489,18 @@ function on_get_album_art_done(trackHandle, artId, rawImg) {
     if (!trackHandle)
         return;
     const uid = 'art:' + trackHandle.Path.toLowerCase() + ':' + trackHandle.SubSong;
-    Reflect.deleteProperty(pendingCovers, uid);
-    if (Object.prototype.hasOwnProperty.call(imgCache, uid)) {
-        const oldImg = Object.getOwnPropertyDescriptor(imgCache, uid).value;
-        if (oldImg && typeof oldImg.Dispose === "function") {
-            try {
-                oldImg.Dispose();
-            } catch (e) { }
-        }
+    delete pendingCovers[uid];
+    const oldImg = imgCache[uid];
+    if (oldImg && typeof oldImg.Dispose === "function") {
+        try {
+            oldImg.Dispose();
+        } catch (e) { }
     }
-    const thumbImg = makeThumb(rawImg);
-    if (thumbImg) {
-        Object.defineProperty(imgCache, uid, {
-            value: thumbImg,
-            writable: true,
-            enumerable: true,
-            configurable: true
-        });
-    }
+    imgCache[uid] = makeThumb(rawImg);
+    clear_pl_row_bmp_cache();
     window.Repaint();
 }
+
 function build_local_row_segments(artStr, albStr, titStr, yrStr) {
     const segs = new Array();
     if (artStr) {
@@ -1607,6 +1566,7 @@ function refresh() {
             right: streamMode ? '' : right.at(idx),
             handle: track,
             key: normalize_track_key(track.Path, track.SubSong),
+            artUid: streamMode ? '' : ('art:' + link.toLowerCase() + ':' + track.SubSong),
             durationSec: Math.max(0, Math.floor(track.Length)),
             isRadio: streamMode,
             isMissing: fileMissing,
@@ -1633,18 +1593,47 @@ function clear_modal_backdrop_bmp() {
     modalBackdropKey = "";
 }
 
+const plRowBmpCache = {};
+const plRowBmpKeys = new Array();
+const MAX_PL_ROW_BMP_CACHE = 96;
+
+function clear_pl_row_bmp_cache() {
+    for (let i = 0; i < plRowBmpKeys.length; i++) {
+        const k = plRowBmpKeys[i];
+        const bmp = plRowBmpCache[k];
+        if (bmp && typeof bmp.Dispose === "function") {
+            try { bmp.Dispose(); } catch (e) { }
+        }
+        delete plRowBmpCache[k];
+    }
+    plRowBmpKeys.length = 0;
+}
+
+function put_pl_row_bmp(key, bmp) {
+    const idx = plRowBmpKeys.indexOf(key);
+    if (idx >= 0) {
+        plRowBmpKeys.splice(idx, 1);
+    } else if (plRowBmpKeys.length >= MAX_PL_ROW_BMP_CACHE) {
+        const oldest = plRowBmpKeys.shift();
+        if (oldest && plRowBmpCache[oldest]) {
+            try { plRowBmpCache[oldest].Dispose(); } catch (e) { }
+            delete plRowBmpCache[oldest];
+        }
+    }
+    plRowBmpCache[key] = bmp;
+    plRowBmpKeys.push(key);
+}
+
+
 function render_playlist_scene(gr, w, h, p, skipHover, skipMatteOverlay) {
-    const bg = get_bg_image(w, h);
-    if (bg) {
-        gr.DrawImage(bg, 0, 0, w, h, 0, 0, w, h);
+    if (!skipMatteOverlay) {
+        draw_matte_bg(gr, w, h, uiTheme);
     } else {
         gr.FillSolidRect(0, 0, w, h, uiTheme.bg);
     }
-    if (!skipMatteOverlay) {
-        draw_matte_overlay(gr, w, h, uiTheme);
-    }
     const baseTextCol = uiTheme.text;
     const hoverBgCol = get_hover_color(uiTheme.accent, PL_SETTINGS.hoverBrightness);
+    const selBgCol = get_hover_color(uiTheme.accent, Math.min(PL_SETTINGS.hoverBrightness, 0.30));
     if (p < 0 || !rows.length) {
         gr.GdiDrawText(p < 0 ? L("pl_no_playlist") : L("pl_empty"), font, baseTextCol, 0, 0, w, h, 0x1 | 0x4 | 0x20);
         return;
@@ -1680,7 +1669,18 @@ function render_playlist_scene(gr, w, h, p, skipHover, skipMatteOverlay) {
     const missTextCol = (0xFF000000 | (Math.round(bgR + (txR - bgR) * missK) << 16) | (Math.round(bgG + (txG - bgG) * missK) << 8) | Math.round(bgB + (txB - bgB) * missK)) >>> 0;
     const metaK = Math.max(0.1, Math.min(1.0, PL_SETTINGS.metaDimText !== undefined ? PL_SETTINGS.metaDimText : 0.76));
     const metaTextCol = (0xFF000000 | (Math.round(bgR + (txR - bgR) * metaK) << 16) | (Math.round(bgG + (txG - bgG) * metaK) << 8) | Math.round(bgB + (txB - bgB) * metaK)) >>> 0;
+    const themeSig = [
+        cw, curRowH, contentRightX - sx,
+        (uiTheme.bg >>> 0), (uiTheme.accent >>> 0), (uiTheme.text >>> 0), (uiTheme.selText >>> 0),
+        (uiTheme.fontFamily || ""), (uiTheme.fontSize || 13), PL_SETTINGS.hoverBrightness
+    ].join("_");
+
+    let dbgHitCnt = 0;
+    let dbgMissCnt = 0;
+    let dbgDynCnt = 0;
+
     for (let i = firstRow; i < rows.length; ++i) {
+
         const y = topOff + Math.round(i * curRowH - scrollY);
         if (y >= h)
             break;
@@ -1691,26 +1691,12 @@ function render_playlist_scene(gr, w, h, p, skipHover, skipMatteOverlay) {
             : plman.IsPlaylistItemSelected(p, realIdx);
         const isPlaying = (realIdx === activePlayIdx);
         const isHover = (!skipHover && i === hoverRow && dropRow < 0 && !sbDrag);
-        if (isPlaying) {
-            gr.FillSolidRect(sx, y, cw, curRowH, uiTheme.accent);
-        } else if ((selected || isHover) && PL_SETTINGS.hoverBrightness > 0) {
-            gr.FillSolidRect(sx, y, cw, curRowH, hoverBgCol);
-        }
-        if (realIdx === focus || (typeof plSearchOpen !== "undefined" && plSearchOpen && i === plSearchSelIdx)) {
-            gr.DrawRect(sx, y, cw - 1, curRowH - 1, 1, isPlaying ? 0xFF000000 : 0x99FFFFFF);
-        }
+        const isFocus = (realIdx === focus || (typeof plSearchOpen !== "undefined" && plSearchOpen && i === plSearchSelIdx));
 
-        if (isPlaying) {
-            draw_playing_indicator(gr, playColX, y, playColW, curRowH, uiTheme.selText, fb.IsPaused);
-        }
         const cachedStation = row.isRadio ? get_radio_station_entry(stationNameCache, row.handle.Path).name : "";
         const displayTitle = row.isRadio ? (cachedStation || row.left) : row.left;
-        const thumb = row.isMissing ? null : (row.isRadio ? getRadioThumb(displayTitle) : fetchTrackArt(row.handle));
-        if (thumb) {
-            const ix = coverX + Math.round((coverSize - thumb.Width) / 2);
-            const iy = y + coverPad + Math.round((coverSize - thumb.Height) / 2);
-            gr.DrawImage(thumb, ix, iy, thumb.Width, thumb.Height, 0, 0, thumb.Width, thumb.Height);
-        }
+        const thumb = row.isMissing ? null : (row.isRadio ? getRadioThumb(displayTitle) : fetchTrackArt(row.handle, row.artUid));
+
         let podRatio = 0;
         let podCompleted = false;
         let podTime = 0;
@@ -1726,7 +1712,7 @@ function render_playlist_scene(gr, w, h, p, skipHover, skipMatteOverlay) {
                 podTime = prog.time || 0;
                 if (prog.duration > 0)
                     podTotal = prog.duration;
-                podCompleted = Boolean(prog.completed || (podTotal > 15 && podTime >= podTotal - 8));
+                podCompleted = Boolean(prog.completed || (podTotal > 20 && podTime >= podTotal - 15));
                 if (podCompleted) {
                     podRatio = 1.0;
                 } else if (podTime > 0 && podTotal > 0) {
@@ -1734,25 +1720,120 @@ function render_playlist_scene(gr, w, h, p, skipHover, skipMatteOverlay) {
                 }
             }
         }
+
         const f = font;
-        const rowDimCol = podCompleted ? dimTextCol : (row.isMissing ? missTextCol : baseTextCol);
-        const textCol = isPlaying ? uiTheme.selText : rowDimCol;
-        const timeCol = isPlaying ? uiTheme.selText : rowDimCol;
+        const rowTitleText = row.isMissing ? ("× " + displayTitle) : displayTitle;
+        const curFSig = (uiTheme.fontFamily || "") + "_" + (uiTheme.fontSize || 13);
+        if (row.fullW === undefined || row.fullFSig !== curFSig || row.fullTitleCached !== rowTitleText) {
+            row.fullW = Math.ceil(gr.CalcTextWidth(rowTitleText, f));
+            row.fullFSig = curFSig;
+            row.fullTitleCached = rowTitleText;
+        }
+        const fullTitleW = row.fullW;
+
         let rightLabel = row.right;
         let rightAreaW = 62;
-        if (isPodPl && !row.isRadio && isHover) {
-            if (podCompleted) {
+        if (isPodPl && !row.isRadio) {
+            if (podCompleted && !isHover) {
                 rightLabel = L("pl_pod_completed");
                 rightAreaW = Math.ceil(gr.CalcTextWidth(rightLabel, f)) + 10;
-            } else if (podTotal > 0) {
+            } else if (isHover && !podCompleted && podTotal > 0) {
                 const remSec = Math.max(0, podTotal - podTime);
                 rightLabel = "-" + format_duration_sec(remSec);
                 rightAreaW = 72;
             }
         }
+
         const titleMaxW = rightLabel
             ? Math.max(20, contentRightX - textLeft - rightAreaW - 8)
             : Math.max(20, contentRightX - textLeft);
+
+        const isMarqueeActive = Boolean(!skipHover && (isHover || isPlaying) && i === plMarqueeRow && fullTitleW > titleMaxW);
+        const isDynamicRow = isPlaying || isMarqueeActive || (isPodPl && !row.isRadio && isHover && !podCompleted && podTotal > 0);
+
+        if (!isDynamicRow && cw > 0 && curRowH > 0) {
+            if ((selected || isHover) && PL_SETTINGS.hoverBrightness > 0) {
+                gr.FillSolidRect(sx, y, cw, curRowH, isHover ? hoverBgCol : selBgCol);
+            }
+            if (isFocus) {
+                gr.DrawRect(sx, y, cw - 1, curRowH - 1, 1, 0x99FFFFFF);
+            }
+
+            const podBarStep = (isPodPl && !row.isRadio && podRatio > 0) ? Math.round(fixedBarW * podRatio) : 0;
+            const rowKey = [
+                themeSig, row.key, rowTitleText, rightLabel,
+                thumb ? 1 : 0, row.isMissing ? 1 : 0, podCompleted ? 1 : 0, podBarStep
+            ].join("|");
+
+            let rBmp = plRowBmpCache[rowKey];
+            if (rBmp) {
+                dbgHitCnt++;
+            } else {
+                dbgMissCnt++;
+                rBmp = gdi.CreateImage(cw, curRowH);
+                const rg = rBmp.GetGraphics();
+
+                if (thumb) {
+                    const ix = (coverX - sx) + Math.round((coverSize - thumb.Width) / 2);
+                    const iy = coverPad + Math.round((coverSize - thumb.Height) / 2);
+                    rg.DrawImage(thumb, ix, iy, thumb.Width, thumb.Height, 0, 0, thumb.Width, thumb.Height);
+                }
+                if (podBarStep > 0) {
+                    const by = curRowH - barH - 2;
+                    const trackBg = uiTheme.sliderBg || 0xFF373A40;
+                    const fillCol = uiTheme.sliderFill || uiTheme.accent;
+                    rg.FillSolidRect(textLeft - sx, by, fixedBarW, barH, trackBg);
+                    rg.FillSolidRect(textLeft - sx, by, podBarStep, barH, fillCol);
+                }
+                const rowDimCol = podCompleted ? dimTextCol : (row.isMissing ? missTextCol : baseTextCol);
+                if (rightLabel) {
+                    rg.GdiDrawText(rightLabel, f, rowDimCol, (contentRightX - sx) - rightAreaW, 0, rightAreaW, curRowH, 0x2 | 0x4 | 0x20);
+                }
+                const subTextCol = (podCompleted || row.isMissing) ? rowDimCol : metaTextCol;
+                const isReddishBg = (bgR > 110 && (bgR - bgG) > 45 && (bgR - bgB) > 45);
+                const crossCol = isReddishBg ? 0xFFFFE04D : 0xFFFF4D4D;
+                const rowSegsList = row.isMissing
+                    ? Array.of({ t: "× ", hi: true, col: crossCol }).concat(
+                        (row.segments && row.segments.length > 0)
+                            ? row.segments
+                            : Array.of({ t: displayTitle, hi: false }))
+                    : row.segments;
+                const hasSegs = Boolean(!row.isRadio && rowSegsList && rowSegsList.length > 0);
+                if (hasSegs) {
+                    draw_row_segments_line(rg, rowSegsList, f, rowDimCol, subTextCol, textLeft - sx, 0, titleMaxW, curRowH, true);
+                } else {
+                    rg.GdiDrawText(rowTitleText, f, rowDimCol, textLeft - sx, 0, titleMaxW, curRowH, 0x4 | 0x20 | 0x8000);
+                }
+
+                rBmp.ReleaseGraphics(rg);
+                put_pl_row_bmp(rowKey, rBmp);
+            }
+            gr.SetInterpolationMode(0);
+            gr.DrawImage(rBmp, sx, y, cw, curRowH, 0, 0, cw, curRowH);
+            continue;
+        }
+
+        dbgDynCnt++;
+
+        if (isPlaying) {
+            gr.FillSolidRect(sx, y, cw, curRowH, uiTheme.accent);
+        } else if ((selected || isHover) && PL_SETTINGS.hoverBrightness > 0) {
+            gr.FillSolidRect(sx, y, cw, curRowH, isHover ? hoverBgCol : selBgCol);
+        }
+        if (isFocus) {
+            gr.DrawRect(sx, y, cw - 1, curRowH - 1, 1, isPlaying ? 0xFF000000 : 0x99FFFFFF);
+        }
+        if (isPlaying) {
+            draw_playing_indicator(gr, playColX, y, playColW, curRowH, uiTheme.selText, fb.IsPaused);
+        }
+        if (thumb) {
+            const ix = coverX + Math.round((coverSize - thumb.Width) / 2);
+            const iy = y + coverPad + Math.round((coverSize - thumb.Height) / 2);
+            gr.DrawImage(thumb, ix, iy, thumb.Width, thumb.Height, 0, 0, thumb.Width, thumb.Height);
+        }
+        const rowDimCol = podCompleted ? dimTextCol : (row.isMissing ? missTextCol : baseTextCol);
+        const textCol = isPlaying ? uiTheme.selText : rowDimCol;
+        const timeCol = isPlaying ? uiTheme.selText : rowDimCol;
         if (isPodPl && !row.isRadio && podRatio > 0) {
             const by = y + curRowH - barH - 2;
             const trackBg = isPlaying
@@ -1773,7 +1854,6 @@ function render_playlist_scene(gr, w, h, p, skipHover, skipMatteOverlay) {
         const subTextCol = isPlaying ? uiTheme.selText : ((podCompleted || row.isMissing) ? rowDimCol : metaTextCol);
         const isReddishBg = (bgR > 110 && (bgR - bgG) > 45 && (bgR - bgB) > 45);
         const crossCol = isPlaying ? uiTheme.selText : (isReddishBg ? 0xFFFFE04D : 0xFFFF4D4D);
-        const rowTitleText = row.isMissing ? ("× " + displayTitle) : displayTitle;
         const rowSegsList = row.isMissing
             ? Array.of({ t: "× ", hi: true, col: crossCol }).concat(
                 (row.segments && row.segments.length > 0)
@@ -1781,8 +1861,7 @@ function render_playlist_scene(gr, w, h, p, skipHover, skipMatteOverlay) {
                     : Array.of({ t: displayTitle, hi: false }))
             : row.segments;
         const hasSegs = Boolean(!row.isRadio && rowSegsList && rowSegsList.length > 0);
-        const fullTitleW = Math.ceil(gr.CalcTextWidth(rowTitleText, f));
-        if (!skipHover && (isHover || isPlaying) && i === plMarqueeRow && fullTitleW > titleMaxW) {
+        if (isMarqueeActive) {
             plMarqueeMaxOffset = fullTitleW - titleMaxW + 6;
             const shiftX = Math.max(0, Math.round(plMarqueeOffset));
             const bmp = get_pl_marquee_bmp(rowTitleText, hasSegs ? rowSegsList : null, f, textCol, subTextCol, fullTitleW, curRowH);
@@ -1803,7 +1882,12 @@ function render_playlist_scene(gr, w, h, p, skipHover, skipMatteOverlay) {
             }
         }
     }
+    if (typeof dbg_report_pl_cache === "function") {
+        dbg_report_pl_cache(dbgHitCnt, dbgMissCnt, dbgDynCnt, plRowBmpKeys.length, MAX_PL_ROW_BMP_CACHE, plLastPaintReason);
+        plLastPaintReason = "bg/timer";
+    }
     if (dropRow >= 0) {
+
         const dropY = Math.round(dropRow * curRowH - scrollY) - 1;
         gr.FillSolidRect(sx, dropY, cw, 2, 0xFFFFFFFF);
     }
@@ -1851,17 +1935,18 @@ function on_paint(gr) {
         gr.DrawImage(modalBackdropBmp, 0, 0, w, h, 0, 0, w, h);
         draw_matte_overlay(gr, w, h, uiTheme);
     } else {
+
         if (modalBackdropBmp) {
             clear_modal_backdrop_bmp();
         }
         render_playlist_scene(gr, w, h, p, false, false);
     }
+
     if (typeof draw_pl_search_bar === "function") draw_pl_search_bar(gr, w);
     draw_active_modal(gr, w, h);
     if (typeof dbg_paint_end === "function") dbg_paint_end();
     if (typeof draw_debug_hud === "function") draw_debug_hud(gr, w, h);
 }
-
 
 function on_mouse_lbtn_down(x, y) {
     if (typeof handle_debug_hud_click === "function" && handle_debug_hud_click(x, y))
@@ -1932,9 +2017,11 @@ function on_mouse_lbtn_up(x, y) {
     const isCtrl = utils.IsKeyPressed(VK_CONTROL);
     const p = playlist();
     if (downAt && r >= 0 && !isCtrl && !isShift) {
+        const targetRow = rows.at(r);
+        const realIdx = (targetRow && targetRow.realIdx !== undefined) ? targetRow.realIdx : r;
         plman.ClearPlaylistSelection(p);
-        plman.SetPlaylistSelectionSingle(p, r, true);
-        anchor = r;
+        plman.SetPlaylistSelectionSingle(p, realIdx, true);
+        anchor = realIdx;
         if (downAt.wasActive && downAt.row === r && !internalDrag && fb.IsPlaying) {
             fb.PlayOrPause();
         }
@@ -1975,11 +2062,13 @@ function on_mouse_rbtn_up(x, y) {
     if (p < 0)
         return true;
     const r = row_at(y);
-    if (r >= 0 && !plman.IsPlaylistItemSelected(p, r)) {
+    const rTarget = (r >= 0 && r < rows.length) ? rows.at(r) : null;
+    const realR = (rTarget && rTarget.realIdx !== undefined) ? rTarget.realIdx : r;
+    if (r >= 0 && !plman.IsPlaylistItemSelected(p, realR)) {
         plman.ClearPlaylistSelection(p);
-        plman.SetPlaylistSelectionSingle(p, r, true);
-        plman.SetPlaylistFocusItem(p, r);
-        anchor = r;
+        plman.SetPlaylistSelectionSingle(p, realR, true);
+        plman.SetPlaylistFocusItem(p, realR);
+        anchor = realR;
         window.Repaint();
     }
     const locked = is_pl_locked(p);
@@ -2044,9 +2133,9 @@ function on_mouse_rbtn_up(x, y) {
         ctx.BuildMenu(menu, 100);
     }
     const id = menu.TrackPopupMenu(x, y);
-    if (id === 1 && r >= 0) {
+    if (id === 1 && realR >= 0) {
         mark_manual_track_switch();
-        plman.ExecutePlaylistDefaultAction(p, r);
+        plman.ExecutePlaylistDefaultAction(p, realR);
     } else if (id === 2 && !locked) {
         request_remove_selected_tracks(p);
     } else if (id === 10 && !locked) {
@@ -2086,9 +2175,14 @@ function on_mouse_rbtn_up(x, y) {
     return true;
 }
 let internalDrag = false;
+let lastPlMouseMoveMs = 0;
 function on_mouse_move(x, y, mask) {
     if (handle_modal_move(x, y, mask))
         return;
+    const nowMs = Date.now();
+    if (!sbDrag && !downAt && (nowMs - lastPlMouseMoveMs) < 20)
+        return;
+    lastPlMouseMoveMs = nowMs;
     if (typeof plSearchOpen !== "undefined" && plSearchOpen) {
         const sr = get_pl_search_rect(window.Width);
         const cHov = (x >= sr.closeRect.x && x <= sr.closeRect.x + sr.closeRect.w &&
@@ -2098,9 +2192,8 @@ function on_mouse_move(x, y, mask) {
             window.RepaintRect(sr.x - 3, sr.y - 1, sr.w + 6, sr.h + 6);
         }
     }
-    const nowMove = Date.now();
-    if (sbOpacity < 0.99 || nowMove - lastSbWakeTime >= 250) {
-        lastSbWakeTime = nowMove;
+    if (sbOpacity < 0.99 || nowMs - lastSbWakeTime >= 450) {
+        lastSbWakeTime = nowMs;
         wake_scrollbar();
     }
     if (sbDrag) {
@@ -2116,22 +2209,26 @@ function on_mouse_move(x, y, mask) {
     const inCenter = (x >= sx && x <= sx + cw && !overSb);
     const newHover = inCenter ? row_at(y) : -1;
     if (overSb !== sbHover || newHover !== hoverRow) {
-        const oldHoverRow = hoverRow;
-        const sbChanged = (overSb !== sbHover);
         sbHover = overSb;
         hoverRow = newHover;
+        plLastPaintReason = "hover";
         update_pl_marquee_target(newHover);
-        if (sbChanged) {
+        if (nowMs - lastHoverRepaintTime >= 45) {
+            lastHoverRepaintTime = nowMs;
+            if (hoverRepaintTimer) {
+                window.ClearTimeout(hoverRepaintTimer);
+                hoverRepaintTimer = null;
+            }
             window.Repaint();
-        } else {
-            if (oldHoverRow >= 0) {
-                repaint_pl_row(oldHoverRow);
-            }
-            if (newHover >= 0) {
-                repaint_pl_row(newHover);
-            }
+        } else if (!hoverRepaintTimer) {
+            hoverRepaintTimer = window.SetTimeout(function () {
+                hoverRepaintTimer = null;
+                lastHoverRepaintTime = Date.now();
+                window.Repaint();
+            }, 45);
         }
     }
+
     if (!downAt || !(mask & 1) || Math.abs(x - downAt.x) + Math.abs(y - downAt.y) < 6)
         return;
     downAt = null;
@@ -2243,7 +2340,7 @@ function on_char(code) {
 }
 
 function on_key_down(vk) {
-    if (typeof dbg_log === "function") dbg_log("key vk: " + vk);
+    // if (typeof dbg_log === "function") dbg_log("key vk: " + vk);
     if (typeof handle_debug_hud_keydown === "function" && handle_debug_hud_keydown(vk))
         return true;
     if (handle_modal_key_down(vk))
@@ -2300,9 +2397,9 @@ function on_key_down(vk) {
 }
 function on_size() {
     get_panel_global_pos();
-    dispose_bg_cache();
     clamp_scroll();
 }
+
 function focus_playing_or_last_track(smooth) {
     const p = playlist();
     if (p < 0 || rows.length === 0)
@@ -2341,9 +2438,10 @@ function on_playlist_switch() {
     playlistLastTracks = load_playlist_last_tracks();
     refresh();
     window.SetTimeout(function () {
-        focus_playing_or_last_track(true);
+        focus_playing_or_last_track(false);
     }, 20);
 }
+
 function cleanup_deleted_playlists_from_json() {
     if (!playlistLastTracks || typeof playlistLastTracks !== "object")
         return;
@@ -2396,10 +2494,25 @@ function on_item_focus_change(p) {
     if (p === playlist())
         window.Repaint();
 }
+
 let lastPlayingPodName = "";
 let lastPlayingPodKey = "";
 let lastKnownPlaybackTime = 0;
 let lastKnownPlaybackLen = 0;
+
+function is_podcast_track_completed(podPlName, handle) {
+    if (!handle || is_http_url(handle.Path))
+        return true;
+    const k = normalize_track_key(handle.Path, handle.SubSong);
+    const prog = get_podcast_item_progress(podPlName, k);
+    if (!prog)
+        return false;
+    if (prog.completed === true)
+        return true;
+    const dur = prog.duration > 0 ? prog.duration : Math.max(0, Math.floor(handle.Length));
+    return Boolean(dur > 20 && (prog.time || 0) >= dur - 15);
+}
+
 function advance_podcast_to_next_item(podPlName, finishedKey) {
     if (!podPlName || !is_podcast_playlist(podPlName))
         return;
@@ -2413,6 +2526,8 @@ function advance_podcast_to_next_item(podPlName, finishedKey) {
     if (podPlIdx < 0)
         return;
     const list = plman.GetPlaylistItems(podPlIdx);
+    if (list.Count === 0)
+        return;
     let finishedIdx = -1;
     const normFinished = normalize_track_key(finishedKey);
     for (let k = 0; k < list.Count; k++) {
@@ -2422,8 +2537,23 @@ function advance_podcast_to_next_item(podPlName, finishedKey) {
             break;
         }
     }
-    if (finishedIdx >= 0 && finishedIdx + 1 < list.Count) {
-        const nextIdx = finishedIdx + 1;
+    let nextIdx = -1;
+    const startIdx = finishedIdx >= 0 ? finishedIdx + 1 : 0;
+    for (let i = startIdx; i < list.Count; i++) {
+        if (!is_podcast_track_completed(podPlName, list.Item(i))) {
+            nextIdx = i;
+            break;
+        }
+    }
+    if (nextIdx < 0 && finishedIdx > 0) {
+        for (let i = 0; i < finishedIdx; i++) {
+            if (!is_podcast_track_completed(podPlName, list.Item(i))) {
+                nextIdx = i;
+                break;
+            }
+        }
+    }
+    if (nextIdx >= 0 && nextIdx < list.Count) {
         const nextHandle = list.Item(nextIdx);
         const nextKey = normalize_track_key(nextHandle.Path, nextHandle.SubSong);
         const entry = get_pl_json_entry(podPlName);
@@ -2433,15 +2563,29 @@ function advance_podcast_to_next_item(podPlName, finishedKey) {
             window.SetProperty("LastTrack.Key", nextKey);
             save_playlist_last_tracks(playlistLastTracks);
         }
-        if (playlist() === podPlIdx && nextIdx < rows.length) {
+        const moveFocusToNextUnplayed = function () {
+            if (podPlIdx < 0 || podPlIdx >= plman.PlaylistCount)
+                return;
+            const curList = plman.GetPlaylistItems(podPlIdx);
+            if (nextIdx >= curList.Count)
+                return;
             plman.ClearPlaylistSelection(podPlIdx);
-            plman.SetPlaylistSelection(podPlIdx, Array.of(nextIdx), true);
+            plman.SetPlaylistSelectionSingle(podPlIdx, nextIdx, true);
             plman.SetPlaylistFocusItem(podPlIdx, nextIdx);
-            anchor = nextIdx;
-            scroll_row_to_center(nextIdx, true);
-        }
+            if (playlist() === podPlIdx) {
+                anchor = nextIdx;
+                if (nextIdx < rows.length) {
+                    scroll_row_to_center(nextIdx, false);
+                }
+                window.Repaint();
+            }
+        };
+        moveFocusToNextUnplayed();
+        window.SetTimeout(moveFocusToNextUnplayed, 60);
+        window.SetTimeout(moveFocusToNextUnplayed, 220);
     }
 }
+
 function on_playback_new_track() {
     lastTimeSaveSec = -1;
     lastKnownPlaybackTime = 0;
@@ -2488,18 +2632,6 @@ function on_playback_new_track() {
         }, 40);
         return;
     }
-    if (playingNow.IsValid) {
-        const pName = plman.GetPlaylistName(playingNow.PlaylistIndex);
-        if (is_podcast_playlist(pName)) {
-            const list = plman.GetPlaylistItems(playingNow.PlaylistIndex);
-            const h = playingNow.PlaylistItemIndex < list.Count ? list.Item(playingNow.PlaylistItemIndex) : null;
-            lastPlayingPodName = pName;
-            lastPlayingPodKey = h ? normalize_track_key(h.Path, h.SubSong) : "";
-        } else {
-            lastPlayingPodName = "";
-            lastPlayingPodKey = "";
-        }
-    }
     sync_stop_after_current_for_playing();
     update_eq_timer();
     refresh();
@@ -2510,6 +2642,16 @@ function on_playback_new_track() {
         if (playing.IsValid) {
             const playPl = playing.PlaylistIndex;
             const playIdx = playing.PlaylistItemIndex;
+            const pName = plman.GetPlaylistName(playPl);
+            if (is_podcast_playlist(pName)) {
+                const list = plman.GetPlaylistItems(playPl);
+                const h = playIdx < list.Count ? list.Item(playIdx) : null;
+                lastPlayingPodName = pName;
+                lastPlayingPodKey = h ? normalize_track_key(h.Path, h.SubSong) : "";
+            } else {
+                lastPlayingPodName = "";
+                lastPlayingPodKey = "";
+            }
             remember_track(playPl, playIdx);
             if (playPl === playlist()) {
                 plman.ClearPlaylistSelection(playPl);
@@ -2560,10 +2702,12 @@ function on_metadb_changed() {
 }
 function on_playback_stop(reason) {
     update_eq_timer();
-    const isEndReached = (reason === 1) ||
-        (lastKnownPlaybackLen > 15 && lastKnownPlaybackTime >= lastKnownPlaybackLen - 8);
+    const isPodCompleted = (lastPlayingPodName !== "" && is_podcast_playlist(lastPlayingPodName) && lastPlayingPodKey !== "")
+        ? Boolean(get_podcast_item_progress(lastPlayingPodName, lastPlayingPodKey) && get_podcast_item_progress(lastPlayingPodName, lastPlayingPodKey).completed)
+        : false;
+    const isEndReached = (reason === 1) || isPodCompleted ||
+        (lastKnownPlaybackLen > 20 && lastKnownPlaybackTime >= lastKnownPlaybackLen - 15);
     if (isEndReached) {
-        update_current_track_position(true, true);
         if (lastPlayingPodName !== "" && is_podcast_playlist(lastPlayingPodName)) {
             const finishedName = lastPlayingPodName;
             const finishedKey = lastPlayingPodKey;
@@ -2605,6 +2749,7 @@ function on_playback_stop(reason) {
 
     window.Repaint();
 }
+
 function on_colours_changed() {
     window.Repaint();
 }
@@ -2617,6 +2762,11 @@ function on_focus(is_focused) {
 function on_notify_data(name, info) {
     if (handle_panel_geom_notify(name, info))
         return;
+    if (name === "bg_master_tick") {
+        plLastPaintReason = "bg/timer";
+        window.Repaint();
+        return;
+    }
     if (handle_modal_notify(name, info))
         return;
     if (name === "ui_theme_changed") {
@@ -2635,11 +2785,11 @@ function on_notify_data(name, info) {
             }
             rebuild_pl_fonts();
             clear_pl_marquee_bmp();
+            clear_pl_row_bmp_cache();
             clear_img_cache();
             clear_smooth_pill_cache();
             clamp_scroll();
             reset_matte_cache();
-            dispose_bg_cache();
             window.Repaint();
         } catch (e) { }
     } else if (name === "open_playlist_search") {
@@ -2780,11 +2930,12 @@ function on_script_unload() {
         window.ClearTimeout(hoverRepaintTimer);
         hoverRepaintTimer = null;
     }
+
     stop_pl_marquee();
     dispose_modals_resources();
+    clear_pl_row_bmp_cache();
     clear_modal_backdrop_bmp();
     clear_img_cache();
-    clear_bg_cache();
     clear_smooth_pill_cache();
     reset_matte_cache(true);
 }

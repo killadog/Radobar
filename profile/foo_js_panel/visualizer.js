@@ -8,21 +8,22 @@ window.DefineScript('Visualizer', {
 });
 
 /* ============================================================================
-НАСТРОЙКИ ЖИВОГО ВИЗУАЛИЗАТОРА — можно менять значения ниже
+НАСТРОЙКИ ЖИВОГО ВИЗУАЛИЗАТОРА И ЭКВАЛАЙЗЕРА — можно менять значения ниже
 ============================================================================ */
 
 const VIS_SETTINGS = {
     mode: "spectrum",
 
-    specBarsCount: 12,
+    specBarsCount: 18,
     specSegments: 14,
-    specGapX: 3,
+    specGapX: 2,
     specGapY: 2,
     gainBoost: 1.0,
 
     showPeakCaps: true,
-    peakHoldFrames: 12,
-    peakFallSpeed: 0.022,
+    peakHoldFrames: 4,
+    peakFallSpeed: 0.032,
+
 
     bottomBrightness: 0.25,
     topBrightness: 1.0,
@@ -33,11 +34,59 @@ const VIS_SETTINGS = {
     showDbScale: true,
     dbTextWidth: 36,
 
+    eqSegments: 14,
+    eqGapX: 2,
+    eqGapY: 2,
+    eqBarBrightness: 0.55,
+
     useThemeAccent: true,
     customColor: 0xFFB0B5BC,
     fallSpeed: 0.135,
     fps: 25
 };
+
+/* ============================================================================
+   ВЕРТИКАЛЬНАЯ ПАНЕЛЬ СТАТУСА
+   ============================================================================ */
+const STATUS_BAR_W = 24;
+const STATUS_BTN_SIZE = 20;
+const STATUS_BTN_PAD = 4;
+
+let stHoverId = "";
+let stPressedId = "";
+let stHoverLevels = { pause: 0.0, eq: 0.0, text: 0.0 };
+let stAnimTimer = null;
+let lastStAnimMs = 0;
+
+function ensure_status_anim() {
+    if (stAnimTimer) return;
+    lastStAnimMs = Date.now();
+    stAnimTimer = window.SetInterval(function () {
+        const now = Date.now();
+        const dtScale = Math.max(0.25, Math.min(4.0, (now - lastStAnimMs) / 16.0));
+        lastStAnimMs = now;
+        let activeCount = 0;
+        const step = 0.14 * dtScale;
+        const ids = ["pause", "eq", "text"];
+        for (let i = 0; i < ids.length; i++) {
+            const id = ids[i];
+            const target = (stHoverId === id) ? 1.0 : 0.0;
+            const cur = stHoverLevels[id] || 0.0;
+            const diff = target - cur;
+            if (Math.abs(diff) <= step) {
+                stHoverLevels[id] = target;
+            } else {
+                stHoverLevels[id] = cur + (diff > 0 ? step : -step);
+                activeCount++;
+            }
+        }
+        window.Repaint();
+        if (activeCount === 0) {
+            window.ClearInterval(stAnimTimer);
+            stAnimTimer = null;
+        }
+    }, 16);
+}
 
 function at(arr, idx) {
     if (!arr || idx < 0 || idx >= arr.length)
@@ -58,6 +107,273 @@ try {
     visDiagStatus = L("vis_err_ver");
 }
 
+/* ============================================================================
+   18-ПОЛОСНЫЙ ЭКВАЛАЙЗЕР И ПРЕСЕТЫ (Data\EQ-Presets\*.feq)
+   ============================================================================ */
+const EQ_FREQS = new Array("55", "77", "110", "156", "220", "311", "440", "622", "880", "1.2k", "1.8k", "2.5k", "3.5k", "5k", "7k", "10k", "14k", "20k");
+const EQ_BANDS_COUNT = 18;
+const EQ_PRESETS_DIR = ROOT_DIR + "Data" + BS + "EQ-Presets" + BS;
+const EQ_STATE_FILE = ROOT_DIR + "Data" + BS + "eq_state.json";
+const EQ_LAUNCH_VBS = ROOT_DIR + "Data" + BS + "eq_launch.vbs";
+const EQ_BRIDGE_PS1 = ROOT_DIR + "Data" + BS + "eq_bridge.ps1";
+const EQ_CMD_FILE = SYS_TEMP_DIR + "radobar_eq_cmd.txt";
+
+let eqModeActive = false;
+let eqEnabled = true;
+let eqBands = new Array(18).fill(0);
+let eqActivePresetName = "";
+let eqDragBand = -1;
+let eqHoverBand = -1;
+let eqMouseX = -1;
+let eqMouseY = -1;
+let eqBridgeStarted = false;
+let eqWindowInitialized = false;
+let eqSyncTimer = null;
+let eqDragPending = false;
+let eqDragPendingTimer = null;
+
+function parse_feq_file(fullPath) {
+    try {
+        if (!utils.IsFile(fullPath))
+            return null;
+        const raw = String(utils.ReadTextFile(fullPath) || "").replace(/^\uFEFF/, "");
+        const lines = raw.split("\n");
+        const vals = new Array();
+        for (let i = 0; i < lines.length; i++) {
+            const s = lines[i].replace("\r", "").trim().replace(",", ".");
+            if (s === "")
+                continue;
+            const num = parseFloat(s);
+            if (!isNaN(num)) {
+                vals.push(Math.max(-20, Math.min(20, num)));
+            }
+            if (vals.length >= EQ_BANDS_COUNT)
+                break;
+        }
+        if (vals.length !== EQ_BANDS_COUNT)
+            return null;
+        return vals;
+    } catch (e) { }
+    return null;
+}
+
+function write_feq_file(fullPath, bandsArr) {
+    try {
+        const fso = new ActiveXObject("Scripting.FileSystemObject");
+        if (!fso.FolderExists(EQ_PRESETS_DIR)) {
+            fso.CreateFolder(EQ_PRESETS_DIR);
+        }
+        const lines = new Array();
+        for (let i = 0; i < EQ_BANDS_COUNT; i++) {
+            const v = Math.max(-20, Math.min(20, Number(bandsArr[i]) || 0));
+            lines.push(String(Math.round(v)));
+        }
+        utils.WriteTextFile(fullPath, lines.join("\r\n") + "\r\n");
+        return true;
+    } catch (e) { }
+    return false;
+}
+
+function sanitize_eq_preset_filename(rawName) {
+    const clean = String(rawName || "")
+        .split(BS).join("_")
+        .split("/").join("_")
+        .replace(/[:*?"<>|]/g, "_")
+        .replace(/\.feq$/i, "")
+        .trim();
+    return clean;
+}
+
+function scan_eq_presets() {
+    const found = new Array();
+    try {
+        const fso = new ActiveXObject("Scripting.FileSystemObject");
+        if (fso.FolderExists(EQ_PRESETS_DIR)) {
+            const folder = fso.GetFolder(EQ_PRESETS_DIR);
+            const fc = new Enumerator(folder.Files);
+            for (; !fc.atEnd(); fc.moveNext()) {
+                const f = fc.item();
+                if (!f)
+                    continue;
+                const fname = String(f.Name || "");
+                if (fname.toLowerCase().endsWith(".feq")) {
+                    const vals = parse_feq_file(String(f.Path));
+                    if (vals) {
+                        found.push({
+                            name: fname.slice(0, -4),
+                            file: fname,
+                            path: String(f.Path),
+                            vals: vals
+                        });
+                    }
+                }
+            }
+        }
+    } catch (e) { }
+    found.sort(function (a, b) {
+        const la = a.name.toLowerCase();
+        const lb = b.name.toLowerCase();
+        if (la < lb) return -1;
+        if (la > lb) return 1;
+        if (a.name < b.name) return -1;
+        if (a.name > b.name) return 1;
+        return 0;
+    });
+    return found;
+}
+
+function is_same_eq_bands(b1, b2) {
+    if (!b1 || !b2 || b1.length < EQ_BANDS_COUNT || b2.length < EQ_BANDS_COUNT)
+        return false;
+    for (let i = 0; i < EQ_BANDS_COUNT; i++) {
+        if (Math.abs((Number(b1[i]) || 0) - (Number(b2[i]) || 0)) > 0.25)
+            return false;
+    }
+    return true;
+}
+
+function load_eq_state() {
+    let loadedFromFile = false;
+    try {
+        if (utils.IsFile(EQ_STATE_FILE)) {
+            const data = JSON.parse(utils.ReadTextFile(EQ_STATE_FILE));
+            if (data && typeof data === "object") {
+                if (typeof data.enabled === "boolean")
+                    eqEnabled = data.enabled;
+                if (typeof data.presetName === "string")
+                    eqActivePresetName = data.presetName;
+                if (Array.isArray(data.bands) && data.bands.length === EQ_BANDS_COUNT) {
+                    for (let i = 0; i < EQ_BANDS_COUNT; i++) {
+                        eqBands[i] = Math.max(-20, Math.min(20, Number(data.bands[i]) || 0));
+                    }
+                    loadedFromFile = true;
+                }
+            }
+        }
+    } catch (e) { }
+
+    if (!loadedFromFile) {
+        const defaultBassVals = parse_feq_file(EQ_PRESETS_DIR + "bass.feq") ||
+            [7, 6, 5, 4, 2, 0, -3, -5, -5, -4, -2, 0, 2, 4, 5, 6, 7, 7];
+        eqEnabled = true;
+        eqActivePresetName = "bass";
+        for (let i = 0; i < EQ_BANDS_COUNT; i++) {
+            eqBands[i] = Math.max(-20, Math.min(20, Number(defaultBassVals[i]) || 0));
+        }
+        save_eq_state();
+    }
+    window.NotifyOthers("eq_bands_changed", eqBands.some(b => Math.abs(b) > 0.1) ? "1" : "0");
+}
+
+
+function save_eq_state() {
+    try {
+        utils.WriteTextFile(EQ_STATE_FILE, JSON.stringify({
+            enabled: eqEnabled,
+            presetName: eqActivePresetName,
+            bands: eqBands
+        }, null, 2));
+    } catch (e) { }
+}
+
+function ensure_eq_bridge_and_sync(openEqWindowIfNeeded) {
+    const strVals = new Array();
+    for (let i = 0; i < EQ_BANDS_COUNT; i++) {
+        const val = eqEnabled ? Number(eqBands[i] || 0) : 0;
+        strVals.push(val.toFixed(1));
+    }
+    const payload = (eqEnabled ? "1" : "0") + "|" + strVals.join(",");
+
+    try {
+        utils.WriteTextFile(EQ_CMD_FILE, payload);
+    } catch (e) { }
+
+    let justLaunchedBridge = false;
+    if (!eqBridgeStarted && utils.IsFile(EQ_BRIDGE_PS1) && utils.IsFile(EQ_LAUNCH_VBS)) {
+        eqBridgeStarted = true;
+        justLaunchedBridge = true;
+        try {
+            const wsh = new ActiveXObject("WScript.Shell");
+            const sl = String.fromCharCode(47);
+            const cmd = 'wscript.exe ' + sl + sl + 'B ' + sl + sl + 'Nologo "' + EQ_LAUNCH_VBS + '" "' + EQ_BRIDGE_PS1 + '" "' + EQ_CMD_FILE + '"';
+            wsh.Run(cmd, 0, false);
+        } catch (e) {
+            eqBridgeStarted = false;
+            justLaunchedBridge = false;
+        }
+    }
+    if (openEqWindowIfNeeded) {
+        eqWindowInitialized = true;
+        if (justLaunchedBridge) {
+            window.SetTimeout(function () {
+                try {
+                    fb.RunMainMenuCommand("View/DSP/Equalizer");
+                } catch (e) { }
+            }, 1400);
+        } else {
+            try {
+                fb.RunMainMenuCommand("View/DSP/Equalizer");
+            } catch (e) { }
+        }
+    }
+
+}
+
+function schedule_eq_sync(openEqWin) {
+    if (eqSyncTimer) {
+        window.ClearTimeout(eqSyncTimer);
+        eqSyncTimer = null;
+    }
+    eqSyncTimer = window.SetTimeout(function () {
+        eqSyncTimer = null;
+        ensure_eq_bridge_and_sync(Boolean(openEqWin));
+        save_eq_state();
+        window.NotifyOthers("eq_bands_changed", eqBands.some(b => Math.abs(b) > 0.1) ? "1" : "0");
+    }, 25);
+}
+
+
+
+function broadcast_eq_presets_modal() {
+    const list = scan_eq_presets();
+    isModalOpenInPlaylist = true;
+    window.NotifyOthers("open_eq_presets", JSON.stringify({
+        enabled: eqEnabled,
+        activeName: eqActivePresetName,
+        bands: eqBands,
+        presets: list
+    }));
+}
+
+function toggle_eq_mode(forceState) {
+    const next = (forceState !== undefined) ? Boolean(forceState) : !eqModeActive;
+    if (eqModeActive === next)
+        return;
+    eqModeActive = next;
+    eqDragBand = -1;
+    eqHoverBand = -1;
+    if (eqModeActive) {
+        ensure_eq_bridge_and_sync(!eqWindowInitialized);
+    }
+    window.NotifyOthers("eq_mode_changed", eqModeActive ? "1" : "0");
+    if (is_vis_timer_needed()) {
+        start_vis_timer();
+    }
+    window.Repaint();
+}
+
+load_eq_state();
+if (eqEnabled && eqBands.some(b => Math.abs(b) > 0.1)) {
+    window.SetTimeout(function () {
+        if (!eqWindowInitialized) {
+            ensure_eq_bridge_and_sync(true);
+        }
+    }, 600);
+}
+
+/* ============================================================================
+   FFT И ВИЗУАЛИЗАТОР
+   ============================================================================ */
 const FFT_SIZE = 256;
 const FFT_HALF = 128;
 const fftWindow = new Float32Array(FFT_SIZE);
@@ -94,7 +410,6 @@ function compute_fft_magnitudes(rawSamples) {
     const pairs = Math.floor(total / 2);
     const step = Math.max(1, Math.floor(pairs / FFT_SIZE));
     const startPair = Math.max(0, pairs - FFT_SIZE * step);
-
     for (let i = 0; i < FFT_SIZE; i++) {
         const pIdx = startPair + i * step;
         let mono = 0;
@@ -107,7 +422,6 @@ function compute_fft_magnitudes(rawSamples) {
         fftReal[rev] = mono * fftWindow.at(i);
         fftImag[rev] = 0;
     }
-
     for (let size = 2; size <= FFT_SIZE; size <<= 1) {
         const half = size >> 1;
         const tabStep = FFT_SIZE / size;
@@ -129,7 +443,6 @@ function compute_fft_magnitudes(rawSamples) {
             }
         }
     }
-
     const invNorm = 2.0 / FFT_SIZE;
     for (let b = 1; b < FFT_HALF; b++) {
         const re = fftReal.at(b);
@@ -138,23 +451,18 @@ function compute_fft_magnitudes(rawSamples) {
     }
     return true;
 }
-
 function get_gradient_seg_color(baseCol, ratio, alpha) {
     const r0 = (baseCol >> 16) & 0xFF;
     const g0 = (baseCol >> 8) & 0xFF;
     const b0 = baseCol & 0xFF;
-
     const hl = Math.pow(ratio, 2.2) * Math.max(0, Math.min(1, VIS_SETTINGS.peakHighlight));
     const r = Math.round(r0 + (255 - r0) * hl);
     const g = Math.round(g0 + (255 - g0) * hl);
     const b = Math.round(b0 + (255 - b0) * hl);
-
     return ((alpha << 24) | (r << 16) | (g << 8) | b) >>> 0;
 }
-
 let cachedBarBmp = null;
 let cachedBarKey = "";
-
 function clear_vis_bar_cache() {
     if (cachedBarBmp && typeof cachedBarBmp.Dispose === "function") {
         try {
@@ -164,58 +472,22 @@ function clear_vis_bar_cache() {
     cachedBarBmp = null;
     cachedBarKey = "";
 }
-
-const visPauseCircleCache = {};
-function clear_vis_pause_cache() {
-    for (const k in visPauseCircleCache) {
-        if (Object.prototype.hasOwnProperty.call(visPauseCircleCache, k)) {
-            const bmp = Object.getOwnPropertyDescriptor(visPauseCircleCache, k).value;
+const stBtnBitmapCache = {};
+function clear_status_btn_cache() {
+    for (const k in stBtnBitmapCache) {
+        if (Object.prototype.hasOwnProperty.call(stBtnBitmapCache, k)) {
+            const bmp = Object.getOwnPropertyDescriptor(stBtnBitmapCache, k).value;
             if (bmp && typeof bmp.Dispose === "function") {
-                try {
-                    bmp.Dispose();
-                } catch (e) { }
+                try { bmp.Dispose(); } catch (e) { }
             }
-            Reflect.deleteProperty(visPauseCircleCache, k);
+            Reflect.deleteProperty(stBtnBitmapCache, k);
         }
     }
-}
-
-function get_vis_pause_circle(size, bgCol, borderCol) {
-    const key = size + "_" + (bgCol >>> 0) + "_" + (borderCol >>> 0);
-    let cached = Object.prototype.hasOwnProperty.call(visPauseCircleCache, key)
-        ? Object.getOwnPropertyDescriptor(visPauseCircleCache, key).value
-        : null;
-    if (!cached) {
-        const scale = 4;
-        const big = size * scale;
-        const bmp = gdi.CreateImage(big, big);
-        const g = bmp.GetGraphics();
-        g.SetSmoothingMode(4);
-        const shift = -2;
-        const bw = 1.5 * scale;
-        const outerD = big - 4;
-        g.FillEllipse(2 + shift, 2 + shift, outerD, outerD, borderCol);
-        const innerD = outerD - bw * 2;
-        if (innerD > 0) {
-            g.FillEllipse(2 + bw + shift, 2 + bw + shift, innerD, innerD, bgCol);
-        }
-        bmp.ReleaseGraphics(g);
-        Object.defineProperty(visPauseCircleCache, key, {
-            value: bmp,
-            writable: true,
-            enumerable: true,
-            configurable: true
-        });
-        cached = bmp;
-    }
-    return cached;
 }
 
 function blend_vis_col(c1, c2, t) {
-    if (t <= 0.01)
-        return c1;
-    if (t >= 0.99)
-        return c2;
+    if (t <= 0.01) return c1;
+    if (t >= 0.99) return c2;
     const a1 = (c1 >>> 24) & 0xFF, r1 = (c1 >>> 16) & 0xFF, g1 = (c1 >>> 8) & 0xFF, b1 = c1 & 0xFF;
     const a2 = (c2 >>> 24) & 0xFF, r2 = (c2 >>> 16) & 0xFF, g2 = (c2 >>> 8) & 0xFF, b2 = c2 & 0xFF;
     return (((Math.round(a1 + (a2 - a1) * t) << 24) |
@@ -224,68 +496,157 @@ function blend_vis_col(c1, c2, t) {
         Math.round(b1 + (b2 - b1) * t)) >>> 0);
 }
 
-let visPauseHover = false;
-let visPausePressed = false;
-let visPauseHoverT = 0.0;
-let visPauseAnimTimer = null;
-
-function ensure_vis_pause_anim() {
-    if (visPauseAnimTimer)
-        return;
-    visPauseAnimTimer = window.SetInterval(function () {
-        const target = visPauseHover ? 1.0 : 0.0;
-        const diff = target - visPauseHoverT;
-        if (Math.abs(diff) <= 0.14) {
-            visPauseHoverT = target;
-            window.ClearInterval(visPauseAnimTimer);
-            visPauseAnimTimer = null;
-        } else {
-            visPauseHoverT += diff > 0 ? 0.14 : -0.14;
+function get_smooth_status_circle(size, bgCol, borderCol) {
+    const key = "c_" + size + "_" + (bgCol >>> 0) + "_" + (borderCol >>> 0);
+    if (!stBtnBitmapCache[key]) {
+        const scale = 4;
+        const big = size * scale;
+        const bmp = gdi.CreateImage(big, big);
+        const g = bmp.GetGraphics();
+        g.SetSmoothingMode(4);
+        const shift = -2;
+        const bw = 1.0 * scale;
+        const outerD = big - 4;
+        g.FillEllipse(2 + shift, 2 + shift, outerD, outerD, borderCol);
+        const innerD = outerD - bw * 2;
+        if (innerD > 0) {
+            g.FillEllipse(2 + bw + shift, 2 + bw + shift, innerD, innerD, bgCol);
         }
-        window.Repaint();
-    }, 16);
+        bmp.ReleaseGraphics(g);
+        stBtnBitmapCache[key] = bmp;
+    }
+    return stBtnBitmapCache[key];
 }
 
-function get_vis_pause_rect(w, h) {
-    const rowH = Math.floor((h - 14) / 3);
-    const baseD3 = Math.max(22, Math.min(32, rowH - 6));
-    const size = Math.max(18, Math.round(baseD3 * 0.75));
-    const y = 5 + Math.floor((rowH - size) / 2);
-    const x = w - size - 6;
-    return {
-        x: x,
-        y: y,
-        w: size,
-        h: size,
-        cx: x + size / 2,
-        cy: y + size / 2,
-        r: size / 2
-    };
+function get_smooth_status_icon(type, size, iconCol) {
+    const key = "i_" + type + "_" + size + "_" + (iconCol >>> 0);
+    if (!stBtnBitmapCache[key]) {
+        const scale = 4;
+        const big = size * scale;
+        const bmp = gdi.CreateImage(big, big);
+        const g = bmp.GetGraphics();
+        g.SetSmoothingMode(4);
+        const shift = -2;
+        const cx = big * 0.5 + shift;
+        const cy = big * 0.5 + shift;
+
+        if (type === "pause") {
+            const barW = 1.2 * scale;
+            const barH = 7.4 * scale;
+            const gap = 2.6 * scale;
+            const topY = cy - barH * 0.5;
+            g.FillSolidRect(cx - gap * 0.5 - barW, topY, barW, barH, iconCol);
+            g.FillSolidRect(cx + gap * 0.5, topY, barW, barH, iconCol);
+        } else if (type === "eq") {
+            const barW = 1.0 * scale;
+            const gap = 2.0 * scale;
+            const totalW = barW * 3 + gap * 2;
+            const sx = cx - totalW * 0.5;
+            const baseY = Math.round((cy + 4.0 * scale) / scale) * scale + shift;
+            const h1 = 4.0 * scale;
+            const h2 = 8.0 * scale;
+            const h3 = 5.0 * scale;
+            g.FillSolidRect(sx, baseY - h1, barW, h1, iconCol);
+            g.FillSolidRect(sx + barW + gap, baseY - h2, barW, h2, iconCol);
+            g.FillSolidRect(sx + (barW + gap) * 2, baseY - h3, barW, h3, iconCol);
+        }
+        bmp.ReleaseGraphics(g);
+        stBtnBitmapCache[key] = bmp;
+    }
+    return stBtnBitmapCache[key];
 }
 
-function hit_vis_pause_btn(x, y) {
-    if (!visPaused)
-        return false;
-    const b = get_vis_pause_rect(window.Width, window.Height);
-    const dx = x - b.cx;
-    const dy = y - b.cy;
-    return (dx * dx + dy * dy <= b.r * b.r);
+function draw_styled_status_btn(gr, type, rect, isActive, hoverT, isPressed) {
+    const pScale = isPressed ? 0.91 : 1.0;
+    const t = hoverT * (isPressed ? 0.65 : 1.0);
+    const bw = Math.round(rect.w * pScale);
+    const bh = Math.round(rect.h * pScale);
+    const bx = rect.x + Math.floor((rect.w - bw) / 2);
+    const by = rect.y + Math.floor((rect.h - bh) / 2) + (isPressed ? 1 : 0);
+
+    const idleBg = 0xFF222428;
+    const idleBorder = 0xFF555A64;
+    const hoverBg = 0xFFE6E9EF;
+    const activeBg = 0xFF343840;
+    const activeHoverBg = 0xFFD8DCE3;
+
+    const bgCol = isActive
+        ? blend_vis_col(activeBg, activeHoverBg, t)
+        : blend_vis_col(idleBg, hoverBg, t);
+    const borderCol = isActive
+        ? uiTheme.accent
+        : blend_vis_col(idleBorder, uiTheme.accent, t);
+
+    gr.SetInterpolationMode(7);
+    const circleBmp = get_smooth_status_circle(bw, bgCol, borderCol);
+    gr.DrawImage(circleBmp, bx, by, bw, bh, 0, 0, circleBmp.Width, circleBmp.Height);
+
+    const idleIconCol = 0xFFC4C8D0;
+    const hoverIconCol = 0xFF1E2024;
+    if (t > 0.01) {
+        const hAlpha = Math.round(255 * Math.min(1, t));
+        const bAlpha = 255 - hAlpha;
+        if (bAlpha > 0) {
+            const bIcon = get_smooth_status_icon(type, bw, idleIconCol);
+            gr.DrawImage(bIcon, bx, by, bw, bh, 0, 0, bIcon.Width, bIcon.Height, 0, bAlpha);
+        }
+        const hIcon = get_smooth_status_icon(type, bw, hoverIconCol);
+        gr.DrawImage(hIcon, bx, by, bw, bh, 0, 0, hIcon.Width, hIcon.Height, 0, hAlpha);
+    } else {
+        const bIcon = get_smooth_status_icon(type, bw, idleIconCol);
+        gr.DrawImage(bIcon, bx, by, bw, bh, 0, 0, bIcon.Width, bIcon.Height, 0, 255);
+    }
 }
 
+function get_status_pause_rect() {
+    const sz = STATUS_BTN_SIZE;
+    const x = Math.floor((STATUS_BAR_W - sz) / 2); // 2 px слева и справа
+    const y = x; // 2 px сверху (как с боков)
+    return { x: x, y: y, w: sz, h: sz, cx: x + sz / 2, cy: y + sz / 2, r: sz / 2 };
+}
+
+function get_status_eq_rect() {
+    const sz = STATUS_BTN_SIZE;
+    const x = Math.floor((STATUS_BAR_W - sz) / 2); // 2 px слева и справа
+    const y = window.Height - sz - x; // 2 px снизу (как с боков)
+    return { x: x, y: y, w: sz, h: sz, cx: x + sz / 2, cy: y + sz / 2, r: sz / 2 };
+}
+
+function get_status_text_rect() {
+    const sidePad = Math.floor((STATUS_BAR_W - STATUS_BTN_SIZE) / 2); // 2 px
+    const topMargin = sidePad + STATUS_BTN_SIZE + 4; // 26 px
+    const botMargin = sidePad + STATUS_BTN_SIZE + 4; // 26 px
+    const areaH = Math.max(16, window.Height - topMargin - botMargin);
+    return { x: 0, y: topMargin, w: STATUS_BAR_W, h: areaH };
+}
+
+function hit_status_bar_element(x, y) {
+    if (x < 0 || x > STATUS_BAR_W) return "";
+    if (!eqModeActive) {
+        const p = get_status_pause_rect();
+        const pdx = x - p.cx, pdy = y - p.cy;
+        if (pdx * pdx + pdy * pdy <= (p.r + 2) * (p.r + 2)) return "pause";
+    }
+    const e = get_status_eq_rect();
+    const edx = x - e.cx, edy = y - e.cy;
+    if (edx * edx + edy * edy <= (e.r + 2) * (e.r + 2)) return "eq";
+
+    const tr = get_status_text_rect();
+    if (y >= tr.y && y <= tr.y + tr.h) return "text";
+    return "";
+}
 
 function get_cached_spectrum_bar(barW, h, segs, segH, gapY, col) {
-    const key = barW + "x" + h + "_" + segs + "_" + segH + "_" + gapY + "_" + (col >>> 0);
+    const key = barW + "x" + h + "-" + segs + "-" + segH + "-" + gapY + "-" + (col >>> 0);
     if (cachedBarBmp && cachedBarKey === key) {
         return cachedBarBmp;
     }
     clear_vis_bar_cache();
     cachedBarKey = key;
-
     const bmp = gdi.CreateImage(barW, h);
     const g = bmp.GetGraphics();
     const minBr = Math.max(0.0, Math.min(1.0, VIS_SETTINGS.bottomBrightness));
     const maxBr = Math.max(minBr, Math.min(1.0, VIS_SETTINGS.topBrightness));
-
     for (let s = 0; s < segs; s++) {
         const sy = h - (s + 1) * segH - s * gapY;
         if (sy < 0)
@@ -296,24 +657,186 @@ function get_cached_spectrum_bar(barW, h, segs, segH, gapY, col) {
         const segCol = get_gradient_seg_color(col, ratio, alpha);
         g.FillSolidRect(0, sy, barW, segH, segCol);
     }
-
     bmp.ReleaseGraphics(g);
     cachedBarBmp = bmp;
     return bmp;
 }
-
 const fontDb = gdi.Font("Segoe UI", 9, 0);
 
+const fontStatus = gdi.Font("Segoe UI", 12, 0);
+
+let stTickerOffset = 0;
+let stTickerSpan = 0;
+let stTickerLastTick = 0;
+let stTickerTimer = null;
+let stTickerExitMode = false;
+let stTickerHidden = false;
+let stTickerEntryMode = false;
+
+let stStaticBmp = null;
+let stStaticKey = "";
+let stLoopBmp = null;
+let stLoopKey = "";
+let stMeasuredText = "";
+let stMeasuredW = 0;
+
+function clear_status_marquee_bmps() {
+    if (stStaticBmp && typeof stStaticBmp.Dispose === "function") {
+        try { stStaticBmp.Dispose(); } catch (e) { }
+    }
+    stStaticBmp = null;
+    stStaticKey = "";
+
+    if (stLoopBmp && typeof stLoopBmp.Dispose === "function") {
+        try { stLoopBmp.Dispose(); } catch (e) { }
+    }
+    stLoopBmp = null;
+    stLoopKey = "";
+}
+
+function get_status_word_bmp(text, col, sw, fullW) {
+    const wordLen = Math.max(1, fullW + 4);
+    const key = text + "|" + (col >>> 0) + "|" + sw + "x" + wordLen;
+    if (stLoopBmp && stLoopKey === key) return stLoopBmp;
+    if (stLoopBmp && typeof stLoopBmp.Dispose === "function") {
+        try { stLoopBmp.Dispose(); } catch (e) { }
+    }
+    stLoopKey = key;
+
+    const bmp = gdi.CreateImage(wordLen, sw);
+    const g = bmp.GetGraphics();
+    const flags = DT_LEFT | DT_VCENTER | DT_SINGLELINE | 0x00000800;
+    g.GdiDrawText(text, fontStatus, col, 0, 0, wordLen, sw, flags);
+    bmp.ReleaseGraphics(g);
+
+    // 3 = 270° (низ букв вправо, читается сверху вниз)
+    bmp.RotateFlip(3);
+    stLoopBmp = bmp;
+    return stLoopBmp;
+}
+
+function draw_clipped_status_word(gr, bmp, x, drawY, topClip, botClip, sw) {
+    if (!bmp) return;
+    const h = bmp.Height;
+    const visTop = Math.max(topClip, drawY);
+    const visBot = Math.min(botClip, drawY + h);
+    const visH = visBot - visTop;
+    if (visH <= 0) return;
+    const srcY = visTop - drawY;
+    gr.SetInterpolationMode(0);
+    gr.DrawImage(bmp, x, visTop, sw, visH, 0, srcY, sw, visH);
+}
+
+function stop_status_marquee() {
+    if (stTickerTimer) {
+        window.ClearInterval(stTickerTimer);
+        stTickerTimer = null;
+    }
+    stTickerOffset = 0;
+    stTickerSpan = 0;
+    stTickerExitMode = false;
+    stTickerHidden = false;
+    stTickerEntryMode = false;
+}
+
+function step_status_marquee(now) {
+    if (stTickerSpan <= 0) {
+        if (stTickerTimer) {
+            window.ClearInterval(stTickerTimer);
+            stTickerTimer = null;
+        }
+        return false;
+    }
+    const tr = get_status_text_rect();
+    const wordLen = stMeasuredW + 4;
+    const wantPaused = Boolean(visPaused || !fb.IsPlaying || fb.IsPaused);
+
+    if (wantPaused) {
+        if (stTickerHidden) {
+            stTickerLastTick = now;
+            return false;
+        }
+        stTickerExitMode = true;
+    } else if (stTickerExitMode || stTickerHidden) {
+        if (stTickerHidden) {
+            // Старт строго от верхнего края области (сразу под кнопкой паузы)
+            stTickerOffset = -wordLen;
+        }
+        stTickerExitMode = false;
+        stTickerHidden = false;
+    }
+
+    if (stTickerLastTick === 0) {
+        stTickerLastTick = now;
+        return false;
+    }
+    const dtSec = Math.max(0.005, Math.min(0.1, (now - stTickerLastTick) / 1000));
+    stTickerLastTick = now;
+    stTickerOffset += 28 * dtSec;
+
+    if (stTickerExitMode) {
+        // На паузе: текущее слово плавно уползает вниз до нижней границы и скрывается
+        if (stTickerOffset >= tr.h) {
+            stTickerOffset = tr.h;
+            stTickerHidden = true;
+        }
+        return true;
+    }
+
+    // Обычный бесконечный цикл сверху вниз
+    if (stTickerOffset >= stTickerSpan) {
+        stTickerOffset -= stTickerSpan;
+    }
+    return true;
+}
+
+function ensure_status_marquee() {
+    if (visTimer) {
+        if (stTickerTimer) {
+            window.ClearInterval(stTickerTimer);
+            stTickerTimer = null;
+        }
+        return;
+    }
+    if (stTickerTimer) return;
+    stTickerLastTick = Date.now();
+    stTickerTimer = window.SetInterval(function () {
+        if (typeof window !== "undefined" && !window.IsVisible) {
+            stTickerLastTick = Date.now();
+            return;
+        }
+        if (visTimer || stTickerSpan <= 0) {
+            window.ClearInterval(stTickerTimer);
+            stTickerTimer = null;
+            return;
+        }
+        if (step_status_marquee(Date.now())) {
+            const tr = get_status_text_rect();
+            if (typeof window.RepaintRect === "function") {
+                window.RepaintRect(0, tr.y, STATUS_BAR_W, tr.h);
+            } else {
+                window.Repaint();
+            }
+        }
+    }, 40);
+}
+
+let fontEqInfo = gdi.Font("Segoe UI", 11, 0);
+function rebuild_vis_fonts() {
+    const fam = (uiTheme && uiTheme.fontFamily) ? uiTheme.fontFamily : "Segoe UI";
+    const sz = (uiTheme && typeof uiTheme.fontSize === "number") ? uiTheme.fontSize : 13;
+    fontEqInfo = gdi.Font(fam, Math.max(9, sz - 2), 0);
+}
+
 let uiTheme = load_theme();
+rebuild_vis_fonts();
 if (typeof set_active_language === "function") {
     set_active_language(uiTheme.lang || "en");
 }
 let isModalOpenInPlaylist = false;
-
 if (uiTheme.visMode === "spectrum" || uiTheme.visMode === "meter" || uiTheme.visMode === "both") {
     VIS_SETTINGS.mode = uiTheme.visMode;
 }
-
 function set_vis_mode(newMode) {
     VIS_SETTINGS.mode = newMode;
     uiTheme.visMode = newMode;
@@ -329,6 +852,8 @@ let smoothMeter = new Array(VIS_SETTINGS.meterBarsCount).fill(0);
 let agcRefAmp = 0.08;
 let visTimer = null;
 let visPaused = false;
+let visAppFocused = true;
+
 function db_to_norm(db) {
     if (db <= -60.0 || isNaN(db))
         return 0.0;
@@ -449,65 +974,92 @@ function build_live_frame() {
         bands: bandsNormBuf
     };
 }
-
 let lastBgMasterTickMs = 0;
 let bgMasterFrameSeq = 0;
 let lastBandsNotifyMs = 0;
-let lastVisUpdateMs = 0;
+let lastVisFrameMs = 0;
 
-function is_vis_timer_needed() {
-    const audioPlaying = fb.IsPlaying && !fb.IsPaused;
-    const visActive = audioPlaying && !visPaused;
-    if (visActive)
-        return true;
+function is_bg_effect_animated() {
     const effInst = (typeof get_cached_effect_inst === "function" && uiTheme)
         ? get_cached_effect_inst(uiTheme.effect, false)
         : null;
     return Boolean(effInst && effInst.isAnimated);
 }
-
+function tick_bg_master_if_needed(now, audioPlaying, prebuiltFrame) {
+    if (!is_bg_effect_animated())
+        return;
+    const bgInterval = audioPlaying ? 85 : 65;
+    if (now - lastBgMasterTickMs < bgInterval)
+        return;
+    lastBgMasterTickMs = now;
+    bgMasterFrameSeq++;
+    const frame = prebuiltFrame !== undefined ? prebuiltFrame : (audioPlaying ? build_live_frame() : null);
+    let bandsPayload = "0|0|0";
+    if (frame) {
+        const bLow = (frame.bands.at(0) + frame.bands.at(1) + frame.bands.at(2) + frame.bands.at(3)) / 4.0;
+        const bMid = (frame.bands.at(6) + frame.bands.at(7) + frame.bands.at(8) + frame.bands.at(9) + frame.bands.at(10)) / 5.0;
+        const bHigh = (frame.bands.at(13) + frame.bands.at(14) + frame.bands.at(15) + frame.bands.at(16)) / 4.0;
+        bandsPayload = bLow.toFixed(2) + "|" + bMid.toFixed(2) + "|" + bHigh.toFixed(2);
+        if (typeof LIVE_AUDIO_STATE !== "undefined") {
+            LIVE_AUDIO_STATE.bass = bLow;
+            LIVE_AUDIO_STATE.mid = bMid;
+            LIVE_AUDIO_STATE.high = bHigh;
+        }
+    } else if (typeof LIVE_AUDIO_STATE !== "undefined") {
+        LIVE_AUDIO_STATE.bass = 0;
+        LIVE_AUDIO_STATE.mid = 0;
+        LIVE_AUDIO_STATE.high = 0;
+    }
+    window.NotifyOthers("bg_master_tick", bgMasterFrameSeq + "|" + bandsPayload);
+}
+function is_vis_timer_needed() {
+    const audioPlaying = fb.IsPlaying && !fb.IsPaused;
+    const visActive = audioPlaying && !visPaused && !eqModeActive;
+    if (visActive)
+        return true;
+    return is_bg_effect_animated();
+}
 function update_animation() {
     if (typeof window !== "undefined" && !window.IsVisible) {
         return;
     }
     const now = Date.now();
-    lastVisUpdateMs = now;
+    const marqueeMoved = (stTickerSpan > 0 && !stTickerHidden);
     const audioPlaying = fb.IsPlaying && !fb.IsPaused;
-    const visActive = audioPlaying && !visPaused;
-    const effInst = (typeof get_cached_effect_inst === "function" && uiTheme)
-        ? get_cached_effect_inst(uiTheme.effect, false)
-        : null;
-    const isBgAnimated = Boolean(effInst && effInst.isAnimated);
-    const frame = audioPlaying ? build_live_frame() : null;
 
+    const visActive = audioPlaying && !visPaused && !eqModeActive;
+    const isBgAnimated = is_bg_effect_animated();
+    const frame = audioPlaying ? build_live_frame() : null;
     if (isBgAnimated) {
-        const bgInterval = audioPlaying ? 85 : 65;
-        if (now - lastBgMasterTickMs >= bgInterval) {
-            lastBgMasterTickMs = now;
-            bgMasterFrameSeq++;
-            if (frame) {
-                const bLow = (frame.bands.at(0) + frame.bands.at(1) + frame.bands.at(2)) / 3.0;
-                const bMid = (frame.bands.at(4) + frame.bands.at(5) + frame.bands.at(6) + frame.bands.at(7)) / 4.0;
-                const bHigh = (frame.bands.at(9) + frame.bands.at(10) + frame.bands.at(11)) / 3.0;
-                window.NotifyOthers("live_audio_bands", bLow.toFixed(3) + "|" + bMid.toFixed(3) + "|" + bHigh.toFixed(3));
-            } else if (now - lastBandsNotifyMs >= 200) {
-                lastBandsNotifyMs = now;
-                window.NotifyOthers("live_audio_bands", "0|0|0");
-            }
-            window.NotifyOthers("bg_master_tick", String(bgMasterFrameSeq));
-        }
+        tick_bg_master_if_needed(now, audioPlaying, frame);
     }
 
-    if (!visActive) {
-        const barsMoving = decay_bars();
-        if (barsMoving) {
+    if (eqModeActive) {
+
+        if (isBgAnimated) {
             window.Repaint();
-        } else if (!isBgAnimated && visTimer) {
+        } else if (visTimer) {
             window.ClearInterval(visTimer);
             visTimer = null;
         }
         return;
     }
+    if (!visActive) {
+        const barsMoving = decay_bars();
+        if (barsMoving || marqueeMoved || isBgAnimated) {
+            window.Repaint();
+        } else if (visTimer) {
+            window.ClearInterval(visTimer);
+            visTimer = null;
+        }
+        return;
+    }
+
+    const frameIntervalMs = 1000 / Math.max(10, VIS_SETTINGS.fps || 25);
+    const dtScale = lastVisFrameMs > 0
+        ? Math.max(0.5, Math.min(4.5, (now - lastVisFrameMs) / frameIntervalMs))
+        : 1.0;
+    lastVisFrameMs = now;
     const boost = VIS_SETTINGS.gainBoost || 1.0;
     if (!frame) {
         decay_bars();
@@ -521,7 +1073,7 @@ function update_animation() {
         if (target >= curVal) {
             smoothSpec[b] = curVal + (target - curVal) * 0.78;
         } else {
-            smoothSpec[b] = Math.max(0, curVal - VIS_SETTINGS.fallSpeed);
+            smoothSpec[b] = Math.max(0, curVal - VIS_SETTINGS.fallSpeed * dtScale);
         }
         const curPeak = at(peakSpec, b);
         const curHold = at(peakHoldCounters, b);
@@ -531,7 +1083,7 @@ function update_animation() {
         } else if (curHold > 0) {
             peakHoldCounters[b] = curHold - 1;
         } else {
-            peakSpec[b] = Math.max(smoothSpec.at(b), curPeak - VIS_SETTINGS.peakFallSpeed);
+            peakSpec[b] = Math.max(smoothSpec.at(b), curPeak - VIS_SETTINGS.peakFallSpeed * dtScale);
         }
     }
     for (let m = 0; m < VIS_SETTINGS.meterBarsCount; m++) {
@@ -546,7 +1098,7 @@ function update_animation() {
         if (target >= curM) {
             smoothMeter[m] = curM + (target - curM) * 0.78;
         } else {
-            smoothMeter[m] = Math.max(0, curM - VIS_SETTINGS.fallSpeed * 0.9);
+            smoothMeter[m] = Math.max(0, curM - VIS_SETTINGS.fallSpeed * 0.9 * dtScale);
         }
     }
     window.Repaint();
@@ -555,6 +1107,117 @@ function start_vis_timer() {
     if (visTimer)
         return;
     visTimer = window.SetInterval(update_animation, Math.round(1000 / VIS_SETTINGS.fps));
+}
+function get_eq_layout(w, h) {
+    const pad = 3;
+    const x = pad;
+    const y = pad + 2;
+    const areaW = Math.max(10, w - STATUS_BAR_W - pad * 2);
+    const areaH = Math.max(10, h - y - pad);
+    const gapX = VIS_SETTINGS.eqGapX;
+    const barW = Math.max(2, Math.floor((areaW - (EQ_BANDS_COUNT - 1) * gapX) / EQ_BANDS_COUNT));
+    const totalW = EQ_BANDS_COUNT * barW + (EQ_BANDS_COUNT - 1) * gapX;
+    const startX = STATUS_BAR_W + pad + Math.floor((areaW - totalW) / 2);
+    return {
+        pad: pad,
+        startX: startX,
+        y: y,
+        totalW: totalW,
+        areaH: areaH,
+        barW: barW,
+        gapX: gapX
+    };
+}
+function draw_equalizer_ui(gr, w, h, activeCol) {
+    const m = get_eq_layout(w, h);
+    const txtRgb = uiTheme.text & 0x00FFFFFF;
+    const mutedCol = ((145 << 24) | txtRgb) >>> 0;
+    const rawSliderRgb = (uiTheme.sliderBg !== undefined ? uiTheme.sliderBg : txtRgb) & 0x00FFFFFF;
+    const trackCol = ((36 << 24) | rawSliderRgb) >>> 0;
+    const normalHoverCol = get_hover_color(activeCol, VIS_SETTINGS.eqBarBrightness);
+    const barBaseRgb = eqEnabled ? (normalHoverCol & 0x00FFFFFF) : txtRgb;
+    const barBaseAlpha = eqEnabled ? ((normalHoverCol >>> 24) || 140) : 95;
+    const midY = m.y + Math.round(m.areaH / 2);
+    gr.FillSolidRect(m.startX - 2, midY, m.totalW + 4, 1, ((55 << 24) | txtRgb) >>> 0);
+    const focusBand = eqDragBand >= 0 ? eqDragBand : eqHoverBand;
+    for (let i = 0; i < EQ_BANDS_COUNT; i++) {
+        const bx = m.startX + i * (m.barW + m.gapX);
+        const db = Number(eqBands[i] || 0);
+        const norm = Math.max(-20, Math.min(20, db));
+        const isFocus = (i === focusBand);
+        gr.FillSolidRect(bx, m.y, m.barW, m.areaH, isFocus ? (((65 << 24) | txtRgb) >>> 0) : trackCol);
+
+        const fillRatio = (norm + 20) / 40;
+        const fillH = Math.max(0, Math.round(fillRatio * m.areaH));
+        const fillY = m.y + m.areaH - fillH;
+        const segH = 1;
+        const gapY = 1;
+        const totalSeg = Math.max(0, Math.round(fillRatio * (m.areaH / (segH + gapY))));
+        const accentCol = activeCol;
+        for (let s = 0; s < totalSeg; s++) {
+            const sy = m.y + m.areaH - (s + 1) * (segH + gapY) + gapY;
+            if (sy < m.y) break;
+            gr.FillSolidRect(bx, sy, m.barW, segH, accentCol);
+        }
+        const knobY = Math.round(m.y + m.areaH - fillH - 3);
+        const knobCol = isFocus ? 0xFFFFFFFF : (eqEnabled ? activeCol : mutedCol);
+        gr.FillSolidRect(bx, knobY, m.barW, 3, knobCol);
+    }
+    draw_eq_tooltip(gr, w, h, activeCol);
+}
+
+function draw_eq_tooltip(gr, w, h, activeCol) {
+    const bandIdx = eqDragBand >= 0 ? eqDragBand : eqHoverBand;
+    if (bandIdx < 0 || bandIdx >= EQ_BANDS_COUNT || eqMouseX < 0 || eqMouseY < 0)
+        return;
+
+    const rawFreq = String(EQ_FREQS[bandIdx] || "");
+    const freqStr = rawFreq.endsWith("k")
+        ? (rawFreq.slice(0, -1) + " " + L("unit_khz"))
+        : (rawFreq + " " + L("unit_hz"));
+
+    const dbVal = Number(eqBands[bandIdx] || 0);
+    const dbFormatted = (Math.abs(dbVal) < 0.05)
+        ? "0"
+        : ((dbVal > 0 ? "+" : "") + (Number.isInteger(dbVal) ? String(dbVal) : dbVal.toFixed(1)));
+    const label = freqStr + ": " + dbFormatted + " " + L("unit_db");
+
+    const padX = 6;
+    const boxH = 18;
+    const textW = Math.ceil(gr.CalcTextWidth(label, fontEqInfo));
+    const boxW = textW + padX * 2;
+
+    let tx = eqMouseX + 12;
+    if (tx + boxW > w - 4) {
+        tx = Math.max(STATUS_BAR_W + 4, eqMouseX - boxW - 10);
+    }
+    let ty = eqMouseY - boxH - 6;
+    if (ty < 3) {
+        ty = Math.min(h - boxH - 3, eqMouseY + 14);
+    }
+
+    const bgCol = ((235 << 24) | (uiTheme.bg & 0x00FFFFFF)) >>> 0;
+    gr.FillSolidRect(tx, ty, boxW, boxH, bgCol);
+    gr.DrawRect(tx, ty, boxW - 1, boxH - 1, 1, activeCol);
+    gr.GdiDrawText(label, fontEqInfo, uiTheme.text, tx + padX, ty, textW, boxH, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+}
+
+function update_eq_from_mouse(x, y, forceSingleBand) {
+    const m = get_eq_layout(window.Width, window.Height);
+    const step = m.barW + m.gapX;
+    let bIdx = Math.floor((x - m.startX) / step);
+    bIdx = Math.max(0, Math.min(EQ_BANDS_COUNT - 1, bIdx));
+    if (forceSingleBand && eqDragBand >= 0) {
+        bIdx = eqDragBand;
+    }
+    const ratio = Math.max(0, Math.min(1, 1.0 - (y - m.y) / m.areaH));
+    const rawDb = -20 + ratio * 40;
+    const snappedDb = Math.abs(rawDb) < 0.7 ? 0 : Math.round(rawDb * 2) / 2;
+    eqBands[bIdx] = snappedDb;
+    eqActivePresetName = "";
+    eqHoverBand = bIdx;
+    schedule_eq_sync(false);
+    window.Repaint();
 }
 function draw_spectrum(gr, x, y, w, h, col) {
     const bars = VIS_SETTINGS.specBarsCount;
@@ -575,11 +1238,12 @@ function draw_spectrum(gr, x, y, w, h, col) {
             gr.DrawImage(barBmp, bx, y + srcY, barW, litH, 0, srcY, barW, litH);
         }
         if (VIS_SETTINGS.showPeakCaps && pkVal > 0.03) {
+            const capH = Math.max(1, Math.round(segH / 3));
             const peakY = y + h - Math.min(h, Math.round(pkVal * h));
-            const capY = Math.max(y, Math.min(y + h - segH, peakY));
+            const capY = Math.max(y, Math.min(y + h - capH, peakY));
             if (capY < y + h - litH - 1) {
-                const capCol = get_gradient_seg_color(col, Math.min(1.0, pkVal + 0.25), 245);
-                gr.FillSolidRect(bx, capY, barW, segH, capCol);
+                const capCol = get_gradient_seg_color(col, pkVal * 0.75, 145);
+                gr.FillSolidRect(bx, capY, barW, capH, capCol);
             }
         }
     }
@@ -614,6 +1278,82 @@ function draw_meter(gr, x, y, w, h, col) {
         }
     }
 }
+
+/* ============================================================================
+   ВЕРТИКАЛЬНАЯ ПАНЕЛЬ СТАТУСА
+   ============================================================================ */
+function draw_status_bar(gr, activeCol, txtRgb) {
+    const sw = STATUS_BAR_W;
+    const darkBg = (typeof is_dark_color === "function") ? is_dark_color(uiTheme.bg) : true;
+    const tr = get_status_text_rect();
+
+    /* ---- ВЕРХ: кнопка паузы (только в режиме визуализатора) ---- */
+
+    if (!eqModeActive) {
+        const pRect = get_status_pause_rect();
+        draw_styled_status_btn(gr, "pause", pRect, visPaused, stHoverLevels.pause || 0, stPressedId === "pause");
+    }
+
+    /* ---- СЕРЕДИНА: вертикальный текст (всегда ползёт, кликабелен -> пресеты) ---- */
+    let statusText = eqActivePresetName;
+    if (!statusText && (eqModeActive || eqBands.some(b => Math.abs(b) > 0.1))) {
+        statusText = "EQ";
+    }
+    if (statusText) {
+        step_status_marquee(Date.now());
+        const baseTextCol = darkBg
+            ? (eqEnabled ? RGB(205, 208, 214) : RGB(105, 108, 114))
+            : (eqEnabled ? RGB(45, 48, 54) : RGB(140, 145, 152));
+        const hoverTextCol = darkBg
+            ? (eqEnabled ? RGB(255, 255, 255) : RGB(165, 168, 174))
+            : (eqEnabled ? RGB(0, 0, 0) : RGB(90, 95, 102));
+        const statusCol = blend_vis_col(baseTextCol, hoverTextCol, stHoverLevels.text || 0);
+
+        const topMargin = tr.y;
+        const areaH = tr.h;
+        if (stMeasuredText !== statusText) {
+            stMeasuredText = statusText;
+            stMeasuredW = Math.ceil(gr.CalcTextWidth(statusText, fontStatus));
+        }
+        const fullTextW = stMeasuredW;
+
+        const loopGap = 24;
+        const wordLen = fullTextW + 4;
+        const nextSpan = Math.max(areaH, wordLen + loopGap);
+        if (stTickerSpan !== nextSpan) {
+            stTickerSpan = nextSpan;
+            const wantPausedNow = Boolean(visPaused || !fb.IsPlaying || fb.IsPaused);
+            if (wantPausedNow) {
+                stTickerOffset = areaH;
+                stTickerExitMode = true;
+                stTickerHidden = true;
+            } else {
+                stTickerOffset = -wordLen;
+                stTickerExitMode = false;
+                stTickerHidden = false;
+            }
+        }
+        ensure_status_marquee();
+
+        if (!stTickerHidden) {
+            const wordBmp = get_status_word_bmp(statusText, statusCol, sw, fullTextW);
+            const curY = topMargin + Math.round(stTickerOffset);
+            const botClip = topMargin + areaH;
+            draw_clipped_status_word(gr, wordBmp, 0, curY, topMargin, botClip, sw);
+            if (!stTickerExitMode) {
+                // Вторая копия идёт следом сверху для бесшовного цикла
+                draw_clipped_status_word(gr, wordBmp, 0, curY - stTickerSpan, topMargin, botClip, sw);
+            }
+        }
+    } else if (stTickerSpan > 0) {
+        stop_status_marquee();
+    }
+
+    /* ---- НИЗ: кнопка вкл/выкл EQ ---- */
+    const eRect = get_status_eq_rect();
+    draw_styled_status_btn(gr, "eq", eRect, eqEnabled, stHoverLevels.eq || 0, stPressedId === "eq");
+}
+
 function on_paint(gr) {
     if (typeof dbg_paint_start === "function") dbg_paint_start();
     const w = window.Width,
@@ -622,104 +1362,234 @@ function on_paint(gr) {
         if (typeof dbg_paint_end === "function") dbg_paint_end();
         return;
     }
+    if (eqModeActive) {
+        tick_bg_master_if_needed(Date.now(), fb.IsPlaying && !fb.IsPaused, undefined);
+    }
     draw_matte_bg(gr, w, h, uiTheme);
-    const pad = 6;
-    const innerW = Math.max(10, w - pad * 2);
-    const innerH = Math.max(10, h - pad * 2);
+
     const activeCol = VIS_SETTINGS.useThemeAccent ? uiTheme.accent : VIS_SETTINGS.customColor;
+    const txtRgb = uiTheme.text & 0x00FFFFFF;
+
+    /* ---- Рисуем вертикальную панель статуса ---- */
+    draw_status_bar(gr, activeCol, txtRgb);
+
+    const pad = 3;
+    const innerW = Math.max(10, w - STATUS_BAR_W - pad * 2);
+    const innerH = Math.max(10, h - pad * 2);
+
+    if (eqModeActive) {
+        draw_equalizer_ui(gr, w, h, activeCol);
+        if (typeof dbg_paint_end === "function") dbg_paint_end();
+        return;
+    }
+
     if (VIS_SETTINGS.mode === "spectrum") {
-        draw_spectrum(gr, pad, pad, innerW, innerH, activeCol);
+        draw_spectrum(gr, STATUS_BAR_W + pad, pad, innerW, innerH, activeCol);
     } else if (VIS_SETTINGS.mode === "meter") {
-        draw_meter(gr, pad, pad, innerW, innerH, activeCol);
+        draw_meter(gr, STATUS_BAR_W + pad, pad, innerW, innerH, activeCol);
     } else {
-        const splitX = Math.round(w * 0.45);
+        const splitX = STATUS_BAR_W + pad + Math.round((innerW - pad) * 0.45);
         gr.FillSolidRect(splitX, 0, 2, h, RGBA(255, 255, 255, 35));
-        draw_spectrum(gr, pad, pad, Math.max(10, splitX - pad * 2), innerH, activeCol);
+        draw_spectrum(gr, STATUS_BAR_W + pad, pad, Math.max(10, splitX - STATUS_BAR_W - pad * 2), innerH, activeCol);
         draw_meter(gr, splitX + 2 + pad, pad, Math.max(10, w - splitX - 2 - pad * 2), innerH, activeCol);
     }
-    if (visPaused) {
-        const b = get_vis_pause_rect(w, h);
-        const pScale = visPausePressed ? 0.90 : 1.0;
-        const t = visPauseHoverT * (visPausePressed ? 0.65 : 1.0);
-        const bw = Math.round(b.w * pScale);
-        const bh = Math.round(b.h * pScale);
-        const bx = b.x + Math.floor((b.w - bw) / 2);
-        const by = b.y + Math.floor((b.h - bh) / 2) + (visPausePressed ? 1 : 0);
 
-        const bgCol = blend_vis_col(0xFF343840, 0xFFD8DCE3, t);
-        gr.SetInterpolationMode(7);
-        const cBmp = get_vis_pause_circle(bw, bgCol, uiTheme.accent);
-        gr.DrawImage(cBmp, bx, by, bw, bh, 0, 0, cBmp.Width, cBmp.Height);
-
-        const barCol = blend_vis_col(0xFFC4C8D0, 0xFF1E2024, t);
-        const barW = 2;
-        const barH = 8;
-        const gap = 3;
-        const totalBarsW = barW * 2 + gap;
-        const barsX = bx + Math.floor((bw - totalBarsW) / 2);
-        const barsY = by + Math.floor((bh - barH) / 2);
-        gr.FillSolidRect(barsX, barsY, barW, barH, barCol);
-        gr.FillSolidRect(barsX + barW + gap, barsY, barW, barH, barCol);
-    }
+    /* ---- Диагностика (если audioWiz не инициализирован) ---- */
     if (fb.IsPlaying && !fb.IsPaused && visDiagStatus) {
-        gr.GdiDrawText(visDiagStatus, fontDb, RGBA(255, 255, 255, 110), 6, 4, w - 12, 16, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        gr.GdiDrawText(visDiagStatus, fontDb, RGBA(255, 255, 255, 110), STATUS_BAR_W + 6, 4, w - 12, 16, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     }
     if (typeof dbg_paint_end === "function") dbg_paint_end();
 }
 function on_mouse_lbtn_down(x, y) {
-    if (hit_vis_pause_btn(x, y)) {
-        visPausePressed = true;
+    const stHit = hit_status_bar_element(x, y);
+    if (stHit === "pause") {
+        stPressedId = "pause";
+        visPaused = !visPaused;
+        if (!visPaused || is_vis_timer_needed()) {
+            start_vis_timer();
+        }
         window.Repaint();
         return;
     }
+    if (stHit === "eq") {
+        stPressedId = "eq";
+        eqEnabled = !eqEnabled;
+        schedule_eq_sync(eqEnabled && !eqWindowInitialized);
+        window.Repaint();
+        return;
+    }
+    if (stHit === "text") {
+        broadcast_eq_presets_modal();
+        return;
+    }
+    if (x <= STATUS_BAR_W) {
+        return;
+    }
+    if (eqModeActive) {
+        const m = get_eq_layout(window.Width, window.Height);
+        if (y >= m.y - 4 && y <= m.y + m.areaH + 4 && x >= m.startX - 4 && x <= m.startX + m.totalW + 4) {
+            eqDragPending = true;
+            if (eqDragPendingTimer) {
+                window.ClearTimeout(eqDragPendingTimer);
+                eqDragPendingTimer = null;
+            }
+            eqDragPendingTimer = window.SetTimeout(function () {
+                eqDragPending = false;
+                const m2 = get_eq_layout(window.Width, window.Height);
+                const step = m2.barW + m2.gapX;
+                eqDragBand = Math.max(0, Math.min(EQ_BANDS_COUNT - 1, Math.floor((x - m2.startX) / step)));
+                update_eq_from_mouse(x, y, false);
+            }, 200);
+        }
+        return;
+    }
     visPaused = !visPaused;
-    if (!visPaused) {
-        visPauseHover = false;
-        visPausePressed = false;
-        visPauseHoverT = 0.0;
+    if (!visPaused || is_vis_timer_needed()) {
         start_vis_timer();
     }
     window.Repaint();
 }
-function on_mouse_move(x, y) {
-    const overBtn = hit_vis_pause_btn(x, y);
-    if (visPausePressed && !overBtn) {
-        visPausePressed = false;
+
+function on_mouse_lbtn_dblclk(x, y) {
+    if (x <= STATUS_BAR_W) {
+        return;
+    }
+    if (eqModeActive) {
+        if (eqDragPendingTimer) {
+            window.ClearTimeout(eqDragPendingTimer);
+            eqDragPendingTimer = null;
+        }
+        eqDragPending = false;
+        eqDragBand = -1;
+        toggle_eq_mode(false);
+        return;
+    }
+    visPaused = false;
+    toggle_eq_mode(true);
+}
+
+let lastVisMouseMoveMs = 0;
+function on_mouse_move(x, y, mask) {
+    const nowMs = Date.now();
+    if (eqDragBand < 0 && (nowMs - lastVisMouseMoveMs) < 16) {
+        return;
+    }
+    lastVisMouseMoveMs = nowMs;
+    const nextStHover = hit_status_bar_element(x, y);
+    if (stPressedId !== "" && nextStHover !== stPressedId) {
+        stPressedId = "";
         window.Repaint();
     }
-    if (overBtn !== visPauseHover) {
-        visPauseHover = overBtn;
-        ensure_vis_pause_anim();
+    if (nextStHover !== stHoverId) {
+        stHoverId = nextStHover;
+        ensure_status_anim();
+    }
+    if (eqModeActive) {
+        eqMouseX = x;
+        eqMouseY = y;
+        if (eqDragPending) return;
+        const m = get_eq_layout(window.Width, window.Height);
+        if (eqDragBand >= 0 && (mask & 1)) {
+            update_eq_from_mouse(x, y, false);
+            return;
+        }
+        let nextHov = -1;
+        if (y >= m.y - 4 && y <= m.y + m.areaH + 4 && x >= m.startX && x <= m.startX + m.totalW) {
+            const step = m.barW + m.gapX;
+            nextHov = Math.max(0, Math.min(EQ_BANDS_COUNT - 1, Math.floor((x - m.startX) / step)));
+        }
+        if (nextHov !== eqHoverBand || nextHov >= 0) {
+            eqHoverBand = nextHov;
+            window.Repaint();
+        }
     }
 }
+
 function on_mouse_lbtn_up(x, y) {
-    if (visPausePressed) {
-        const wasOver = hit_vis_pause_btn(x, y);
-        visPausePressed = false;
-        if (wasOver) {
-            visPaused = false;
-            visPauseHover = false;
-            visPauseHoverT = 0.0;
-            start_vis_timer();
-        }
+    if (stPressedId !== "") {
+        stPressedId = "";
         window.Repaint();
+    }
+    if (eqDragPending) {
+        if (eqDragPendingTimer) {
+            window.ClearTimeout(eqDragPendingTimer);
+            eqDragPendingTimer = null;
+        }
+        eqDragPending = false;
+    }
+    if (eqModeActive) {
+        eqDragBand = -1;
     }
 }
 
 function on_mouse_leave() {
-    if (visPauseHover) {
-        visPauseHover = false;
-        ensure_vis_pause_anim();
+    if (stHoverId !== "") {
+        stHoverId = "";
+        ensure_status_anim();
     }
-    visPausePressed = false;
+    stPressedId = "";
+    if (eqDragPending) {
+        if (eqDragPendingTimer) {
+            window.ClearTimeout(eqDragPendingTimer);
+            eqDragPendingTimer = null;
+        }
+        eqDragPending = false;
+    }
+    eqMouseX = -1;
+    eqMouseY = -1;
+    if (eqHoverBand !== -1) {
+        eqHoverBand = -1;
+        window.Repaint();
+    }
+}
+
+function on_mouse_wheel(step) {
+    if (eqModeActive && eqHoverBand >= 0 && eqHoverBand < EQ_BANDS_COUNT) {
+        const cur = Number(eqBands[eqHoverBand] || 0);
+        eqBands[eqHoverBand] = Math.max(-20, Math.min(20, cur + (step > 0 ? 1 : -1)));
+        eqActivePresetName = "";
+        schedule_eq_sync(false);
+        window.Repaint();
+    }
 }
 function on_mouse_rbtn_up(x, y) {
     if (utils.IsKeyPressed(VK_SHIFT))
         return false;
     const menu = window.CreatePopupMenu();
+    if (eqModeActive) {
+        menu.AppendMenuItem(0, 14, L("eq_ctx_presets_modal"));
+        menu.AppendMenuItem(0, 15, L("eq_ctx_save_preset"));
+        menu.AppendMenuSeparator();
+        menu.AppendMenuItem(0, 11, L("eq_ctx_reset"));
+        menu.AppendMenuSeparator();
+        menu.AppendMenuItem(0, 13, L("eq_ctx_back_vis"));
+        const idx = menu.TrackPopupMenu(x, y);
+        if (idx === 14) {
+            broadcast_eq_presets_modal();
+        } else if (idx === 15) {
+            isModalOpenInPlaylist = true;
+            window.NotifyOthers("open_input_dialog", JSON.stringify({
+                id: "vis_save_eq_preset",
+                title: L("eq_save_title"),
+                prompt: L("eq_save_prompt"),
+                value: eqActivePresetName || "Custom EQ"
+            }));
+        } else if (idx === 11) {
+            for (let b = 0; b < EQ_BANDS_COUNT; b++) eqBands[b] = 0;
+            eqActivePresetName = "";
+            schedule_eq_sync(!eqWindowInitialized);
+            window.Repaint();
+        } else if (idx === 13) {
+            toggle_eq_mode(false);
+        }
+        return true;
+    }
+
     menu.AppendMenuItem(VIS_SETTINGS.mode === "spectrum" ? 0x0008 : 0, 1, L("vis_spectrum"));
     menu.AppendMenuItem(VIS_SETTINGS.mode === "meter" ? 0x0008 : 0, 2, L("vis_meter"));
     menu.AppendMenuItem(VIS_SETTINGS.mode === "both" ? 0x0008 : 0, 3, L("vis_both"));
+    menu.AppendMenuSeparator();
+    menu.AppendMenuItem(0, 4, L("eq_ctx_open_eq"));
     const idx = menu.TrackPopupMenu(x, y);
     if (idx === 1) {
         set_vis_mode("spectrum");
@@ -727,32 +1597,139 @@ function on_mouse_rbtn_up(x, y) {
         set_vis_mode("meter");
     } else if (idx === 3) {
         set_vis_mode("both");
+    } else if (idx === 4) {
+        visPaused = false;
+        toggle_eq_mode(true);
     }
     return true;
 }
 function on_notify_data(name, info) {
-    if (name === "vis_starve_kick") {
-        if (typeof dbg_count_notify === "function") {
-            dbg_count_notify();
-        }
-        if ((Date.now() - lastVisUpdateMs) >= 45 && is_vis_timer_needed()) {
-            update_animation();
-        }
-        return;
-    }
     if (handle_panel_geom_notify(name, info))
         return;
+    if (name === "toggle_vis_eq_mode") {
+        broadcast_eq_presets_modal();
+        return;
+    }
+    if (name === "input_dialog_result") {
+        try {
+            const res = JSON.parse(info);
+            if (res && res.id === "vis_save_eq_preset") {
+                const base = sanitize_eq_preset_filename(res.value);
+                if (base) {
+                    let finalName = base;
+                    let cnt = 2;
+                    while (utils.IsFile(EQ_PRESETS_DIR + finalName + ".feq")) {
+                        finalName = base + " (" + cnt + ")";
+                        cnt++;
+                    }
+                    if (write_feq_file(EQ_PRESETS_DIR + finalName + ".feq", eqBands)) {
+                        eqActivePresetName = finalName;
+                        save_eq_state();
+                        window.Repaint();
+                    }
+                }
+            }
+        } catch (e) { }
+        return;
+    }
 
 
+    if (name === "apply_eq_preset_data") {
+        try {
+            const payload = JSON.parse(info);
+            if (payload) {
+                if (typeof payload.enabled === "boolean") {
+                    eqEnabled = payload.enabled;
+                }
+                if (Array.isArray(payload.bands) && payload.bands.length === EQ_BANDS_COUNT) {
+                    for (let b = 0; b < EQ_BANDS_COUNT; b++) {
+                        eqBands[b] = Math.max(-20, Math.min(20, Number(payload.bands[b]) || 0));
+                    }
+                }
+                if (payload.name !== undefined) {
+                    eqActivePresetName = String(payload.name || "");
+                }
+                schedule_eq_sync(!eqWindowInitialized);
+                window.Repaint();
+            }
+        } catch (e) { }
+        return;
+    }
+    if (name === "eq_preset_file_action") {
+        try {
+            const act = JSON.parse(info);
+            if (!act || !act.op)
+                return;
+            if (act.op === "save_new") {
+                const base = sanitize_eq_preset_filename(act.name) || "Preset";
+                let finalName = base;
+                let cnt = 2;
+                while (utils.IsFile(EQ_PRESETS_DIR + finalName + ".feq")) {
+                    finalName = base + " (" + cnt + ")";
+                    cnt++;
+                }
+                if (write_feq_file(EQ_PRESETS_DIR + finalName + ".feq", eqBands)) {
+                    eqActivePresetName = finalName;
+                    save_eq_state();
+                    window.Repaint();
+                }
+                broadcast_eq_presets_modal();
+            } else if (act.op === "overwrite" && act.name) {
+                const clean = sanitize_eq_preset_filename(act.name);
+                if (clean && write_feq_file(EQ_PRESETS_DIR + clean + ".feq", eqBands)) {
+                    eqActivePresetName = clean;
+                    save_eq_state();
+                    window.Repaint();
+                }
+                broadcast_eq_presets_modal();
+            } else if (act.op === "delete" && act.name) {
+                const clean = sanitize_eq_preset_filename(act.name);
+                const targetPath = EQ_PRESETS_DIR + clean + ".feq";
+                try {
+                    const fso = new ActiveXObject("Scripting.FileSystemObject");
+                    if (fso.FileExists(targetPath)) {
+                        fso.DeleteFile(targetPath, true);
+                    }
+                } catch (e) { }
+                if (eqActivePresetName === clean) {
+                    eqActivePresetName = "";
+                    save_eq_state();
+                    window.Repaint();
+                }
+                broadcast_eq_presets_modal();
+            } else if (act.op === "rename" && act.oldName && act.newName) {
+                const oldClean = sanitize_eq_preset_filename(act.oldName);
+                const newClean = sanitize_eq_preset_filename(act.newName);
+                if (oldClean && newClean && oldClean !== newClean) {
+                    const oldPath = EQ_PRESETS_DIR + oldClean + ".feq";
+                    const newPath = EQ_PRESETS_DIR + newClean + ".feq";
+                    try {
+                        const fso = new ActiveXObject("Scripting.FileSystemObject");
+                        if (fso.FileExists(oldPath) && !fso.FileExists(newPath)) {
+                            fso.MoveFile(oldPath, newPath);
+                            if (eqActivePresetName === oldClean) {
+                                eqActivePresetName = newClean;
+                                save_eq_state();
+                                window.Repaint();
+                            }
+                        }
+                    } catch (e) { }
+                }
+                broadcast_eq_presets_modal();
+            }
+        } catch (e) { }
+        return;
+    }
     if (name === "modal_closed") {
         isModalOpenInPlaylist = false;
         return;
     }
-    if (name === "modal_opened" || name === "open_theme_presets" || name === "open_font_settings" || name === "open_effect_settings" || name === "open_input_dialog" || name === "open_confirm_dialog") {
+    if (name === "modal_opened" || name === "open_theme_presets" || name === "open_font_settings" || name === "open_effect_settings" || name === "open_eq_presets" || name === "open_input_dialog" || name === "open_confirm_dialog") {
         isModalOpenInPlaylist = true;
         return;
     }
     if (name === "ui_theme_changed") {
+        rebuild_vis_fonts();
         try {
             const parsed = JSON.parse(info);
             uiTheme = Object.assign(uiTheme, parsed);
@@ -767,7 +1744,7 @@ function on_notify_data(name, info) {
                 set_active_language(uiTheme.lang);
             }
             clear_vis_bar_cache();
-            clear_vis_pause_cache();
+            clear_status_btn_cache();
             reset_matte_cache();
             if (is_vis_timer_needed()) {
                 start_vis_timer();
@@ -783,15 +1760,18 @@ function on_playback_new_track() {
     }
 }
 function on_playback_pause(state) {
-    if (!state) {
+    if (is_vis_timer_needed()) {
+        start_vis_timer();
+    }
+    window.Repaint();
+}
+function on_playback_stop(reason) {
+    if (is_vis_timer_needed()) {
         start_vis_timer();
     }
     window.Repaint();
 }
 
-function on_playback_stop(reason) {
-    window.Repaint();
-}
 function on_drag_enter(action) {
     action.Effect = 0;
 }
@@ -803,19 +1783,15 @@ function on_size() {
     clear_vis_bar_cache();
     window.Repaint();
 }
-
 function on_char(code) {
     if (forward_modal_char(code, isModalOpenInPlaylist))
         return true;
 }
-
 function on_key_down(vk) {
     if (forward_modal_keydown(vk, isModalOpenInPlaylist))
         return true;
     return handle_common_keydown(vk);
 }
-
-
 function on_focus(is_focused) {
     if (is_focused && is_vis_timer_needed()) {
         start_vis_timer();
@@ -826,18 +1802,24 @@ function on_focus(is_focused) {
 if (is_vis_timer_needed()) {
     start_vis_timer();
 }
-
 function on_script_unload() {
     if (visTimer) {
         window.ClearInterval(visTimer);
         visTimer = null;
     }
-    if (visPauseAnimTimer) {
-        window.ClearInterval(visPauseAnimTimer);
-        visPauseAnimTimer = null;
+    if (stAnimTimer) {
+        window.ClearInterval(stAnimTimer);
+        stAnimTimer = null;
+    }
+    if (eqSyncTimer) {
+        window.ClearTimeout(eqSyncTimer);
+        eqSyncTimer = null;
     }
     clear_vis_bar_cache();
-    clear_vis_pause_cache();
+    clear_status_btn_cache();
+
     audioWiz = null;
     reset_matte_cache(true);
+    stop_status_marquee();
+    clear_status_marquee_bmps();
 }

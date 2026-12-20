@@ -1,5 +1,5 @@
-// @name.ru: Аудио-горизонт (живой звук)
-// @name.en: Audio Horizon (live audio)
+// @name.ru: Звуковая волна (анимация)
+// @name.en: Sound Wave (animated)
 // @animated: true
 
 function swGetAuroraStrip(acRgb) {
@@ -55,7 +55,6 @@ function swRender(gr, w, h, theme) {
     const accentCol = (theme && theme.accent !== undefined) ? (theme.accent >>> 0) : 0xFFFF8C00;
     const acRgb = accentCol & 0x00FFFFFF;
 
-    // Чистый глубокий фон перекрывает штатный серый градиент в центре плейлиста
     gr.FillSolidRect(0, 0, w, h, bgCol);
 
     const strip = swGetAuroraStrip(acRgb);
@@ -82,8 +81,13 @@ function swRender(gr, w, h, theme) {
     const colStep = isPreviewBox ? 10 : 22;
     const startCol = Math.floor(offX / colStep) - 1;
     const endCol = Math.floor((offX + w) / colStep) + 1;
+    const invSceneW = 1.0 / Math.max(1, sceneW);
+    const freq1 = isPreviewBox ? 0.018 : 0.007;
+    const freq2 = isPreviewBox ? 0.036 : 0.015;
+    const maxSwing = isPreviewBox ? 56 : Math.round(sceneH * 0.68);
+    const drawW = colStep + 6;
 
-    gr.SetInterpolationMode(7);
+    gr.SetInterpolationMode(2);
 
     for (let col = startCol; col <= endCol; col++) {
         const gx = col * colStep;
@@ -91,7 +95,7 @@ function swRender(gr, w, h, theme) {
         if (lx + colStep < 0 || lx > w)
             continue;
 
-        const normX = Math.max(0, Math.min(1, gx / Math.max(1, sceneW)));
+        const normX = Math.max(0, Math.min(1, gx * invSceneW));
         const wBass = Math.max(0, 1.0 - normX * 1.35);
         const wHigh = Math.max(0, (normX - 0.25) * 1.35);
         const wMid = 1.0 - Math.abs(normX - 0.5) * 1.4;
@@ -102,25 +106,24 @@ function swRender(gr, w, h, theme) {
             high * (0.25 + wHigh * 0.75)
         );
 
-        const wave1 = Math.sin(gx * (isPreviewBox ? 0.018 : 0.007) + t) * 0.5 + 0.5;
-        const wave2 = Math.cos(gx * (isPreviewBox ? 0.036 : 0.015) - t * 1.3) * 0.5 + 0.5;
+        const wave1 = Math.sin(gx * freq1 + t) * 0.5 + 0.5;
+        const wave2 = Math.cos(gx * freq2 - t * 1.3) * 0.5 + 0.5;
         const ripple = 0.45 + 0.55 * (wave1 * 0.6 + wave2 * 0.4);
 
         const idleH = isPreviewBox ? (12 + ripple * 10) : (26 + ripple * 24);
-        const maxSwing = isPreviewBox ? 56 : Math.round(sceneH * 0.68);
-        const beamH = Math.round(idleH + bandVal * ripple * maxSwing);
-        const shiftY = Math.round((wave1 - 0.5) * (isPreviewBox ? 10 : (24 + bass * 55)));
+        const beamH = (idleH + bandVal * ripple * maxSwing) | 0;
+        const shiftY = ((wave1 - 0.5) * (isPreviewBox ? 10 : (24 + bass * 55))) | 0;
 
-        const dstY = Math.round(horizonY + shiftY - beamH * 0.5 - offY);
+        const dstY = (horizonY + shiftY - (beamH >> 1) - offY) | 0;
         if (dstY + beamH < 0 || dstY > h)
             continue;
 
         const baseA = 42 + bandVal * 135;
-        const alpha = Math.min(225, Math.round(baseA * (0.65 + ripple * 0.35)));
+        const alpha = Math.min(225, (baseA * (0.65 + ripple * 0.35)) | 0);
         if (alpha <= 3)
             continue;
 
-        gr.DrawImage(strip, lx - 3, dstY, colStep + 6, beamH, 2, 0, 12, 256, 0, alpha);
+        gr.DrawImage(strip, lx - 3, dstY, drawW, beamH, 2, 0, 12, 256, 0, alpha);
     }
 }
 

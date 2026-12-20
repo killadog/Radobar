@@ -17,11 +17,53 @@ function draw_modal_cross(gr, cx, cy, halfSize, lw, col) {
     gr.DrawLine(cx + halfSize, cy - halfSize, cx - halfSize, cy + halfSize, lw, col);
 }
 
-function draw_modal_check(gr, cx, cy, size, lw, col) {
-    gr.SetSmoothingMode(4);
-    gr.DrawLine(cx - size * 0.55, cy, cx - size * 0.1, cy + size * 0.45, lw, col);
-    gr.DrawLine(cx - size * 0.1, cy + size * 0.45, cx + size * 0.6, cy - size * 0.45, lw, col);
+const modalCheckCache = {};
+
+function get_smooth_modal_check(size, col) {
+    const s = Math.max(8, Math.round(size));
+    const c = col >>> 0;
+    const key = s + "-" + c;
+    if (!Object.prototype.hasOwnProperty.call(modalCheckCache, key)) {
+        const scale = 4;
+        const big = s * scale;
+        const bmp = gdi.CreateImage(big, big);
+        const g = bmp.GetGraphics();
+        g.SetSmoothingMode(4);
+        const cx = big * 0.5;
+        const cy = big * 0.5;
+        const k = big * 0.105;
+        g.FillPolygon(c, 0, [
+            cx - 4.2 * k, cy - 0.1 * k,
+            cx - 3.1 * k, cy - 1.2 * k,
+            cx - 1.0 * k, cy + 0.9 * k,
+            cx + 3.5 * k, cy - 3.6 * k,
+            cx + 4.6 * k, cy - 2.5 * k,
+            cx - 1.0 * k, cy + 3.1 * k
+        ]);
+        bmp.ReleaseGraphics(g);
+        Object.defineProperty(modalCheckCache, key, {
+            value: bmp,
+            writable: true,
+            enumerable: true,
+            configurable: true
+        });
+    }
+    return Object.getOwnPropertyDescriptor(modalCheckCache, key).value;
 }
+
+function draw_modal_check_smooth(gr, cx, cy, size, col) {
+    const box = Math.max(10, Math.round(size * 1.4));
+    const bmp = get_smooth_modal_check(box, col);
+    if (bmp) {
+        gr.SetInterpolationMode(7);
+        gr.DrawImage(bmp, Math.round(cx - box / 2), Math.round(cy - box / 2), box, box, 0, 0, bmp.Width, bmp.Height);
+    }
+}
+
+function draw_modal_check(gr, cx, cy, size, lw, col) {
+    draw_modal_check_smooth(gr, cx, cy, size, col);
+}
+
 
 function draw_modal_arrow(gr, cx, cy, halfW, halfH, isUp, col) {
     gr.SetSmoothingMode(4);
@@ -54,6 +96,7 @@ let confirmYesHover = false;
 let confirmNoHover = false;
 let confirmCloseHover = false;
 let confirmLocalCallback = null;
+let confirmCancelCallback = null;
 
 /* ============================================================================
    1.5. УНИВЕРСАЛЬНОЕ МОДАЛЬНОЕ ОКНО ВВОДА ТЕКСТА (INPUT DIALOG)
@@ -73,6 +116,7 @@ let inputOkHover = false;
 let inputCancelHover = false;
 let inputCloseHover = false;
 let inputLocalCallback = null;
+let inputCancelCallback = null;
 let inputCaretTimer = null;
 let inputCaretVisible = true;
 
@@ -165,7 +209,7 @@ function get_char_index_at_rel_x(relX) {
 }
 
 function is_any_modal_open() {
-    return Boolean(presetModalOpen || chapModalOpen || fontModalOpen || effectModalOpen || confirmModalOpen || inputModalOpen);
+    return Boolean(presetModalOpen || chapModalOpen || fontModalOpen || effectModalOpen || confirmModalOpen || inputModalOpen || eqPresetModalOpen);
 }
 
 function stop_input_caret_timer() {
@@ -188,12 +232,13 @@ function start_input_caret_timer() {
     }, 520);
 }
 
-function open_input_dialog(opts, localCallback) {
+function open_input_dialog(opts, localCallback, cancelCallback) {
     confirmModalOpen = false;
     presetModalOpen = false;
     chapModalOpen = false;
     fontModalOpen = false;
     effectModalOpen = false;
+    eqPresetModalOpen = false;
     if (typeof update_effect_preview_timer === "function") {
         update_effect_preview_timer();
     }
@@ -214,6 +259,7 @@ function open_input_dialog(opts, localCallback) {
     inputCancelHover = false;
     inputCloseHover = false;
     inputLocalCallback = (typeof localCallback === "function") ? localCallback : null;
+    inputCancelCallback = (typeof cancelCallback === "function") ? cancelCallback : null;
     inputModalOpen = true;
     start_input_caret_timer();
     window.NotifyOthers("modal_opened", "");
@@ -225,11 +271,13 @@ function close_input_dialog(accepted) {
     const val = inputDialogText;
     const meta = inputDialogMeta;
     const cb = inputLocalCallback;
+    const cancelCb = inputCancelCallback;
     inputModalOpen = false;
     inputMouseSelecting = false;
     inputDialogId = "";
     inputDialogMeta = null;
     inputLocalCallback = null;
+    inputCancelCallback = null;
     stop_input_caret_timer();
 
     window.NotifyOthers("modal_closed", "");
@@ -244,6 +292,8 @@ function close_input_dialog(accepted) {
                 meta: meta
             }));
         }
+    } else if (cancelCb) {
+        cancelCb();
     }
 }
 
@@ -315,7 +365,6 @@ function draw_input_modal(gr, w, h) {
     const modalBg = ((bgAlpha << 24) | (uiTheme.bg & 0x00FFFFFF)) >>> 0;
     const txtRgb = uiTheme.text & 0x00FFFFFF;
     const subtleFill = ((28 << 24) | txtRgb) >>> 0;
-    const boxFill = ((20 << 24) | txtRgb) >>> 0;
     const dividerCol = ((45 << 24) | txtRgb) >>> 0;
 
     draw_smooth_pill(gr, m.x - 4, m.y - 2, m.w + 8, m.h + 8, 8, 0x55000000);
@@ -402,13 +451,14 @@ function handle_modal_char(code) {
     return true;
 }
 
-function open_confirm_dialog(opts, localCallback) {
+function open_confirm_dialog(opts, localCallback, cancelCallback) {
     inputModalOpen = false;
     stop_input_caret_timer();
     presetModalOpen = false;
     chapModalOpen = false;
     fontModalOpen = false;
     effectModalOpen = false;
+    eqPresetModalOpen = false;
     if (typeof update_effect_preview_timer === "function") {
         update_effect_preview_timer();
     }
@@ -423,6 +473,7 @@ function open_confirm_dialog(opts, localCallback) {
     confirmNoHover = false;
     confirmCloseHover = false;
     confirmLocalCallback = (typeof localCallback === "function") ? localCallback : null;
+    confirmCancelCallback = (typeof cancelCallback === "function") ? cancelCallback : null;
     confirmModalOpen = true;
     window.NotifyOthers("modal_opened", "");
     window.Repaint();
@@ -430,9 +481,11 @@ function open_confirm_dialog(opts, localCallback) {
 function close_confirm_dialog(accepted) {
     const id = confirmDialogId;
     const cb = confirmLocalCallback;
+    const cancelCb = confirmCancelCallback;
     confirmModalOpen = false;
     confirmDialogId = "";
     confirmLocalCallback = null;
+    confirmCancelCallback = null;
     window.NotifyOthers("modal_closed", "");
     window.Repaint();
     if (accepted) {
@@ -441,8 +494,11 @@ function close_confirm_dialog(accepted) {
         } else if (id) {
             window.NotifyOthers("confirm_dialog_result", id);
         }
+    } else if (cancelCb) {
+        cancelCb();
     }
 }
+
 function get_confirm_modal_layout(w, h) {
     const headerH = 34;
     const footerH = 38;
@@ -494,31 +550,54 @@ function get_confirm_modal_layout(w, h) {
 function draw_confirm_modal(gr, w, h) {
     const m = get_confirm_modal_layout(w, h);
     gr.FillSolidRect(0, 0, w, h, 0x88000000);
-    const bgAlpha = Math.max(0, Math.min(255, PL_SETTINGS.presetBgAlpha));
-    const modalBg = ((bgAlpha << 24) | (uiTheme.bg & 0x00FFFFFF)) >>> 0;
+
+    const cKey = "confirm_" + m.w + "x" + m.h + "_" + confirmDialogTitle + "_" + confirmDialogMessage + "_" + get_modal_theme_sig();
     const txtRgb = uiTheme.text & 0x00FFFFFF;
     const subtleFill = ((28 << 24) | txtRgb) >>> 0;
-    const dividerCol = ((45 << 24) | txtRgb) >>> 0;
-    draw_smooth_pill(gr, m.x - 4, m.y - 2, m.w + 8, m.h + 8, 8, 0x55000000);
-    draw_smooth_pill(gr, m.x, m.y, m.w, m.h, 6, modalBg, uiTheme.accent, PL_SETTINGS.presetBorderWidth);
-    gr.GdiDrawText(confirmDialogTitle, fontPresetTitle, uiTheme.text, m.x + 14, m.y + 2, m.w - 50, m.headerH - 2, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-    gr.FillSolidRect(m.x + 12, m.y + m.headerH, m.w - 24, 1, dividerCol);
+
+    const bmpW = m.w + 8;
+    const bmpH = m.h + 8;
+    if (!modalBaseBmp || modalBaseKey !== cKey) {
+        clear_modal_base_bmp();
+        modalBaseKey = cKey;
+        const bmp = gdi.CreateImage(bmpW, bmpH);
+        const bg = bmp.GetGraphics();
+        const ox = m.x - 4;
+        const oy = m.y - 2;
+        const bgAlpha = Math.max(0, Math.min(255, PL_SETTINGS.presetBgAlpha));
+        const modalBg = ((bgAlpha << 24) | (uiTheme.bg & 0x00FFFFFF)) >>> 0;
+        const dividerCol = ((45 << 24) | txtRgb) >>> 0;
+
+        draw_smooth_pill(bg, 0, 0, bmpW, bmpH, 8, 0x55000000);
+        draw_smooth_pill(bg, m.x - ox, m.y - oy, m.w, m.h, 6, modalBg, uiTheme.accent, PL_SETTINGS.presetBorderWidth);
+        bg.GdiDrawText(confirmDialogTitle, fontPresetTitle, uiTheme.text, m.x - ox + 14, m.y - oy + 2, m.w - 50, m.headerH - 2, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        bg.FillSolidRect(m.x - ox + 12, m.y - oy + m.headerH, m.w - 24, 1, dividerCol);
+        bg.GdiDrawText(confirmDialogMessage, fontPreset, uiTheme.text, m.bodyRect.x - ox, m.bodyRect.y - oy, m.bodyRect.w, m.bodyRect.h, DT_LEFT | DT_VCENTER | DT_WORDBREAK);
+
+        bmp.ReleaseGraphics(bg);
+        modalBaseBmp = bmp;
+    }
+    gr.SetInterpolationMode(0);
+    gr.DrawImage(modalBaseBmp, m.x - 4, m.y - 2, bmpW, bmpH, 0, 0, bmpW, bmpH);
+
     if (confirmCloseHover) {
         draw_smooth_pill(gr, m.closeRect.x, m.closeRect.y, m.closeRect.w, m.closeRect.h, 4, subtleFill);
     }
     draw_modal_cross(gr, m.closeRect.x + m.closeRect.w / 2, m.closeRect.y + m.closeRect.h / 2, 4.5, 1.5, uiTheme.text);
-    gr.GdiDrawText(confirmDialogMessage, fontPreset, uiTheme.text, m.bodyRect.x, m.bodyRect.y, m.bodyRect.w, m.bodyRect.h, DT_LEFT | DT_VCENTER | DT_WORDBREAK);
+
     const yesActive = confirmYesHover || (confirmSelectedBtn === 0 && !confirmNoHover);
     const yesBg = yesActive ? uiTheme.accent : subtleFill;
     const yesTxt = yesActive ? uiTheme.selText : uiTheme.text;
     draw_smooth_pill(gr, m.yesRect.x, m.yesRect.y, m.yesRect.w, m.yesRect.h, 5, yesBg);
     gr.GdiDrawText(confirmYesLabel, fontPresetBold, yesTxt, m.yesRect.x + 4, m.yesRect.y, m.yesRect.w - 8, m.yesRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
     const noActive = confirmNoHover || (confirmSelectedBtn === 1 && !confirmYesHover);
     const noBg = noActive ? uiTheme.accent : subtleFill;
     const noTxt = noActive ? uiTheme.selText : uiTheme.text;
     draw_smooth_pill(gr, m.noRect.x, m.noRect.y, m.noRect.w, m.noRect.h, 5, noBg);
     gr.GdiDrawText(confirmNoLabel, fontPresetBold, noTxt, m.noRect.x + 4, m.noRect.y, m.noRect.w - 8, m.noRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 }
+
 /* ============================================================================
 2. МОДАЛЬНОЕ ОКНО ПРЕСЕТОВ ЦВЕТОВЫХ СХЕМ
 ============================================================================ */
@@ -634,7 +713,6 @@ function save_and_broadcast_theme() {
         utils.WriteTextFile(THEME_FILE, JSON.stringify(cleanTheme, null, 2));
     } catch (e) { }
     reset_matte_cache();
-    clear_bg_cache();
     clear_smooth_pill_cache();
     window.NotifyOthers("ui_theme_changed", JSON.stringify(uiTheme));
     window.Repaint();
@@ -836,11 +914,13 @@ function draw_preset_single_row(g, m, idx, isHover, subtleFill, subtleBorder, tx
     const swGap = 4;
     const isActive = is_same_theme(uiTheme, t);
 
+    g.SetSmoothingMode(4);
     if (isHover) {
-        draw_smooth_pill(g, rowLeft, ry + 2, pillW, pillH, 5, uiTheme.accent);
+        g.FillRoundRect(rowLeft, ry + 2, pillW, pillH, 5, 5, uiTheme.accent);
     } else if (isActive) {
-        draw_smooth_pill(g, rowLeft, ry + 2, pillW, pillH, 5, subtleFill);
+        g.FillRoundRect(rowLeft, ry + 2, pillW, pillH, 5, 5, subtleFill);
     }
+
     const rowTextCol = isHover ? uiTheme.selText : uiTheme.text;
     const checkW = 18;
     if (isActive) {
@@ -879,9 +959,7 @@ function draw_preset_modal(gr, w, h) {
     const subtleFill = ((28 << 24) | txtRgb) >>> 0;
     const subtleBorder = ((90 << 24) | txtRgb) >>> 0;
 
-    const bKey = "preset_shell_" + m.w + "x" + m.h + "_" + (presetSelectedIdx >= 0 ? 1 : 0) + "_" +
-        (presetCloseHover ? 1 : 0) + (presetSaveHover ? 1 : 0) + (presetOverwriteHover ? 1 : 0) + (presetMagicHover ? 1 : 0) +
-        "_" + get_modal_theme_sig();
+    const bKey = "preset_shell_" + m.w + "x" + m.h + "_" + get_modal_theme_sig();
 
     const bmpW = m.w + 8;
     const bmpH = m.h + 8;
@@ -892,52 +970,41 @@ function draw_preset_modal(gr, w, h) {
         const bg = bmp.GetGraphics();
         const ox = m.x - 4;
         const oy = m.y - 2;
-        const lm = Object.assign({}, m, {
-            x: m.x - ox,
-            y: m.y - oy,
-            listY: m.listY - oy,
-            contentRight: m.contentRight - ox,
-            sbRect: Object.assign({}, m.sbRect, { x: m.sbRect.x - ox, y: m.sbRect.y - oy, thumbY: m.sbRect.thumbY - oy }),
-            closeRect: Object.assign({}, m.closeRect, { x: m.closeRect.x - ox, y: m.closeRect.y - oy }),
-            saveRect: Object.assign({}, m.saveRect, { x: m.saveRect.x - ox, y: m.saveRect.y - oy }),
-            overwriteRect: Object.assign({}, m.overwriteRect, { x: m.overwriteRect.x - ox, y: m.overwriteRect.y - oy }),
-            magicRect: Object.assign({}, m.magicRect, { x: m.magicRect.x - ox, y: m.magicRect.y - oy })
-        });
-
         const bgAlpha = Math.max(0, Math.min(255, PL_SETTINGS.presetBgAlpha));
         const modalBg = ((bgAlpha << 24) | (uiTheme.bg & 0x00FFFFFF)) >>> 0;
         const dividerCol = ((45 << 24) | txtRgb) >>> 0;
 
-        draw_smooth_pill(bg, lm.x - 4, lm.y - 2, lm.w + 8, lm.h + 8, 8, 0x55000000);
-        draw_smooth_pill(bg, lm.x, lm.y, lm.w, lm.h, 6, modalBg, uiTheme.accent, PL_SETTINGS.presetBorderWidth);
-        bg.GdiDrawText(L("modal_presets_title"), fontPresetTitle, uiTheme.text, lm.x + 14, lm.y + 2, lm.w - 50, lm.headerH - 2, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-        bg.FillSolidRect(lm.x + 12, lm.y + lm.headerH, lm.w - 24, 1, dividerCol);
-        if (presetCloseHover) {
-            draw_smooth_pill(bg, lm.closeRect.x, lm.closeRect.y, lm.closeRect.w, lm.closeRect.h, 4, subtleFill);
-        }
-        draw_modal_cross(bg, lm.closeRect.x + lm.closeRect.w / 2, lm.closeRect.y + lm.closeRect.h / 2, 4.5, 1.5, uiTheme.text);
-
-        const saveBg = presetSaveHover ? uiTheme.accent : subtleFill;
-        const saveTxt = presetSaveHover ? uiTheme.selText : uiTheme.text;
-        draw_smooth_pill(bg, lm.saveRect.x, lm.saveRect.y, lm.saveRect.w, lm.saveRect.h, 5, saveBg);
-        bg.GdiDrawText(L("modal_presets_save"), fontPresetBold, saveTxt, lm.saveRect.x + 4, lm.saveRect.y, lm.saveRect.w - 8, lm.saveRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-
-        const canOverwrite = (presetSelectedIdx >= 0 && presetSelectedIdx < uiPresets.length);
-        const owBg = canOverwrite ? (presetOverwriteHover ? uiTheme.accent : subtleFill) : (((14 << 24) | txtRgb) >>> 0);
-        const owTxt = canOverwrite ? (presetOverwriteHover ? uiTheme.selText : uiTheme.text) : (((90 << 24) | txtRgb) >>> 0);
-        draw_smooth_pill(bg, lm.overwriteRect.x, lm.overwriteRect.y, lm.overwriteRect.w, lm.overwriteRect.h, 5, owBg);
-        bg.GdiDrawText(L("modal_presets_overwrite"), fontPresetBold, owTxt, lm.overwriteRect.x + 4, lm.overwriteRect.y, lm.overwriteRect.w - 8, lm.overwriteRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-
-        const magBg = presetMagicHover ? uiTheme.accent : subtleFill;
-        const magTxt = presetMagicHover ? uiTheme.selText : uiTheme.text;
-        draw_smooth_pill(bg, lm.magicRect.x, lm.magicRect.y, lm.magicRect.w, lm.magicRect.h, 5, magBg, uiTheme.accent, 1.0);
-        bg.GdiDrawText(L("modal_presets_magic"), fontPresetBold, magTxt, lm.magicRect.x + 4, lm.magicRect.y, lm.magicRect.w - 8, lm.magicRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        draw_smooth_pill(bg, 0, 0, bmpW, bmpH, 8, 0x55000000);
+        draw_smooth_pill(bg, m.x - ox, m.y - oy, m.w, m.h, 6, modalBg, uiTheme.accent, PL_SETTINGS.presetBorderWidth);
+        bg.GdiDrawText(L("modal_presets_title"), fontPresetTitle, uiTheme.text, m.x - ox + 14, m.y - oy + 2, m.w - 50, m.headerH - 2, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        bg.FillSolidRect(m.x - ox + 12, m.y - oy + m.headerH, m.w - 24, 1, dividerCol);
 
         bmp.ReleaseGraphics(bg);
         modalBaseBmp = bmp;
     }
-
+    gr.SetInterpolationMode(0);
     gr.DrawImage(modalBaseBmp, m.x - 4, m.y - 2, bmpW, bmpH, 0, 0, bmpW, bmpH);
+
+    if (presetCloseHover) {
+        draw_smooth_pill(gr, m.closeRect.x, m.closeRect.y, m.closeRect.w, m.closeRect.h, 4, subtleFill);
+    }
+    draw_modal_cross(gr, m.closeRect.x + m.closeRect.w / 2, m.closeRect.y + m.closeRect.h / 2, 4.5, 1.5, uiTheme.text);
+
+    const saveBg = presetSaveHover ? uiTheme.accent : subtleFill;
+    const saveTxt = presetSaveHover ? uiTheme.selText : uiTheme.text;
+    draw_smooth_pill(gr, m.saveRect.x, m.saveRect.y, m.saveRect.w, m.saveRect.h, 5, saveBg);
+    gr.GdiDrawText(L("modal_presets_save"), fontPresetBold, saveTxt, m.saveRect.x + 4, m.saveRect.y, m.saveRect.w - 8, m.saveRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+
+    const canOverwrite = (presetSelectedIdx >= 0 && presetSelectedIdx < uiPresets.length);
+    const owBg = canOverwrite ? (presetOverwriteHover ? uiTheme.accent : subtleFill) : (((14 << 24) | txtRgb) >>> 0);
+    const owTxt = canOverwrite ? (presetOverwriteHover ? uiTheme.selText : uiTheme.text) : (((90 << 24) | txtRgb) >>> 0);
+    draw_smooth_pill(gr, m.overwriteRect.x, m.overwriteRect.y, m.overwriteRect.w, m.overwriteRect.h, 5, owBg);
+    gr.GdiDrawText(L("modal_presets_overwrite"), fontPresetBold, owTxt, m.overwriteRect.x + 4, m.overwriteRect.y, m.overwriteRect.w - 8, m.overwriteRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+
+    const magBg = presetMagicHover ? uiTheme.accent : subtleFill;
+    const magTxt = presetMagicHover ? uiTheme.selText : uiTheme.text;
+    draw_smooth_pill(gr, m.magicRect.x, m.magicRect.y, m.magicRect.w, m.magicRect.h, 5, magBg, uiTheme.accent, 1.0);
+    gr.GdiDrawText(L("modal_presets_magic"), fontPresetBold, magTxt, m.magicRect.x + 4, m.magicRect.y, m.magicRect.w - 8, m.magicRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 
     for (let i = 0; i < m.visibleRows; i++) {
         const idx = presetScroll + i;
@@ -1097,29 +1164,50 @@ function draw_chap_modal(gr, w, h) {
     if (dimAlpha > 0) {
         gr.FillSolidRect(0, 0, w, h, ((dimAlpha << 24) | 0x000000) >>> 0);
     }
-    const bgAlpha = Math.max(0, Math.min(255, PL_SETTINGS.chapBgAlpha));
-    const modalBg = ((bgAlpha << 24) | (uiTheme.bg & 0x00FFFFFF)) >>> 0;
     const txtRgb = uiTheme.text & 0x00FFFFFF;
     const subtleFill = ((28 << 24) | txtRgb) >>> 0;
-    const dividerCol = ((45 << 24) | txtRgb) >>> 0;
     const mutedCol = ((165 << 24) | txtRgb) >>> 0;
-    draw_smooth_pill(gr, m.x - 4, m.y - 2, m.w + 8, m.h + 8, 8, 0x55000000);
-    draw_smooth_pill(gr, m.x, m.y, m.w, m.h, 6, modalBg, uiTheme.accent, PL_SETTINGS.chapBorderWidth);
     const headerTitle = chapEpisodeTitle
         ? L("modal_chapters_title_ep", chapList.length, chapEpisodeTitle)
         : L("modal_chapters_title", chapList.length);
-    gr.GdiDrawText(headerTitle, fontChapTitle, uiTheme.text, m.x + 14, m.y + 2, m.w - 50, m.headerH - 2, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-    gr.FillSolidRect(m.x + 12, m.y + m.headerH, m.w - 24, 1, dividerCol);
+
+    const chKey = "chap_shell_" + m.w + "x" + m.h + "_" + headerTitle + "_" + get_modal_theme_sig();
+    const bmpW = m.w + 8;
+    const bmpH = m.h + 8;
+    if (!modalBaseBmp || modalBaseKey !== chKey) {
+        clear_modal_base_bmp();
+        modalBaseKey = chKey;
+        const bmp = gdi.CreateImage(bmpW, bmpH);
+        const bg = bmp.GetGraphics();
+        const ox = m.x - 4;
+        const oy = m.y - 2;
+        const bgAlpha = Math.max(0, Math.min(255, PL_SETTINGS.chapBgAlpha));
+        const modalBg = ((bgAlpha << 24) | (uiTheme.bg & 0x00FFFFFF)) >>> 0;
+        const dividerCol = ((45 << 24) | txtRgb) >>> 0;
+
+        draw_smooth_pill(bg, 0, 0, bmpW, bmpH, 8, 0x55000000);
+        draw_smooth_pill(bg, m.x - ox, m.y - oy, m.w, m.h, 6, modalBg, uiTheme.accent, PL_SETTINGS.chapBorderWidth);
+        bg.GdiDrawText(headerTitle, fontChapTitle, uiTheme.text, m.x - ox + 14, m.y - oy + 2, m.w - 50, m.headerH - 2, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        bg.FillSolidRect(m.x - ox + 12, m.y - oy + m.headerH, m.w - 24, 1, dividerCol);
+
+        bmp.ReleaseGraphics(bg);
+        modalBaseBmp = bmp;
+    }
+    gr.SetInterpolationMode(0);
+    gr.DrawImage(modalBaseBmp, m.x - 4, m.y - 2, bmpW, bmpH, 0, 0, bmpW, bmpH);
+
     if (chapCloseHover) {
         draw_smooth_pill(gr, m.closeRect.x, m.closeRect.y, m.closeRect.w, m.closeRect.h, 4, subtleFill);
     }
     draw_modal_cross(gr, m.closeRect.x + m.closeRect.w / 2, m.closeRect.y + m.closeRect.h / 2, 4.5, 1.5, uiTheme.text);
+
     const activeIdx = get_active_chapter_index_for_modal();
     const rowLeft = m.x + 10;
     const rowRight = m.contentRight;
     const timeColW = PL_SETTINGS.chapTimeColWidth;
     const pillW = rowRight - rowLeft;
     const pillH = m.rowH - 4;
+    gr.SetSmoothingMode(4);
     for (let i = 0; i < m.visibleRows; i++) {
         const idx = chapScroll + i;
         if (idx >= chapList.length)
@@ -1129,9 +1217,9 @@ function draw_chap_modal(gr, w, h) {
         const isHover = (chapHoverIdx === idx);
         const isActive = (idx === activeIdx);
         if (isHover) {
-            draw_smooth_pill(gr, rowLeft, ry + 2, pillW, pillH, 5, uiTheme.accent);
+            gr.FillRoundRect(rowLeft, ry + 2, pillW, pillH, 5, 5, uiTheme.accent);
         } else if (isActive) {
-            draw_smooth_pill(gr, rowLeft, ry + 2, pillW, pillH, 5, subtleFill);
+            gr.FillRoundRect(rowLeft, ry + 2, pillW, pillH, 5, 5, subtleFill);
         }
         const checkW = 18;
         if (isActive) {
@@ -1147,6 +1235,7 @@ function draw_chap_modal(gr, w, h) {
         const titleCol = isHover ? uiTheme.selText : (isActive ? uiTheme.accent : uiTheme.text);
         gr.GdiDrawText(ch.title, (isHover || isActive) ? fontChapBold : fontChap, titleCol, titleX, ry, titleW, m.rowH, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     }
+
     if (m.hasSb) {
         const sb = m.sbRect;
         const trackCol = (uiTheme.sliderBg !== undefined) ? uiTheme.sliderBg : 0xFF373A40;
@@ -1170,6 +1259,9 @@ let fontApplyHover = false;
 let fontListScroll = 0;
 let fontUpHover = false;
 let fontDownHover = false;
+let fontSbDrag = false;
+let fontSbGrabOffset = 0;
+let fontSbHover = false;
 const fontPreviewItemCache = {};
 let prevFontCacheKey = "";
 let prevFontNormal = null;
@@ -1196,26 +1288,36 @@ function get_font_modal_layout(w, h) {
     const headerH = 34;
     const footerH = 36;
     const pad = 10;
-    const arrowH = 18;
     const rowH = 26;
-    const listRows = 7;
+    const listRows = 8;
     const listH = listRows * rowH;
-    const totalListH = listH + arrowH * 2;
+    const totalListH = listH;
     const previewH = 68;
     const mw = Math.min(PL_SETTINGS.fontModalWidth, Math.max(280, w - 32));
     const mh = headerH + pad + totalListH + pad + previewH + pad + footerH;
     const mx = Math.floor((w - mw) / 2);
     const my = Math.max(12, Math.floor((h - mh) / 2));
-    const topArrowY = my + headerH + pad;
-    const listY = topArrowY + arrowH;
-    const botArrowY = listY + listH;
+    const listY = my + headerH + pad;
     const sizeColW = 74;
     const famColW = mw - pad * 3 - sizeColW;
     const famX = mx + pad;
     const sizeX = famX + famColW + pad;
     const maxFamScroll = Math.max(0, PL_SETTINGS.fontList.length - listRows);
     fontListScroll = Math.max(0, Math.min(fontListScroll, maxFamScroll));
-    const previewY = botArrowY + arrowH + pad;
+    const hasSb = maxFamScroll > 0;
+    const sbW = 6;
+    const sbX = famX + famColW - sbW - 2;
+    const sbY = listY + 2;
+    const sbH = Math.max(20, listH - 4);
+    let thumbY = sbY;
+    let thumbH = sbH;
+    let maxThumbY = 0;
+    if (hasSb) {
+        thumbH = Math.max(20, Math.round(sbH * (listRows / PL_SETTINGS.fontList.length)));
+        maxThumbY = sbH - thumbH;
+        thumbY = sbY + Math.round((fontListScroll / maxFamScroll) * maxThumbY);
+    }
+    const previewY = listY + listH + pad;
     return {
         x: mx,
         y: my,
@@ -1223,19 +1325,20 @@ function get_font_modal_layout(w, h) {
         h: mh,
         headerH: headerH,
         footerH: footerH,
-        arrowH: arrowH,
         rowH: rowH,
-        topArrowY: topArrowY,
         listY: listY,
-        botArrowY: botArrowY,
         listH: listH,
         totalListH: totalListH,
         listRows: listRows,
         famX: famX,
         famW: famColW,
+        famContentW: hasSb ? (famColW - sbW - 6) : famColW,
         sizeX: sizeX,
         sizeW: sizeColW,
         maxFamScroll: maxFamScroll,
+        hasSb: hasSb,
+        sbRect: { x: sbX, y: sbY, w: sbW, h: sbH, thumbY: thumbY, thumbH: thumbH, maxThumbY: maxThumbY },
+
         previewRect: {
             x: mx + pad,
             y: previewY,
@@ -1256,30 +1359,42 @@ function get_font_modal_layout(w, h) {
         }
     };
 }
+function set_font_scroll_from_y(y, m) {
+    if (!m.hasSb || m.sbRect.maxThumbY <= 0) return;
+    const ratio = Math.max(0, Math.min(1, (y - m.sbRect.y - fontSbGrabOffset) / m.sbRect.maxThumbY));
+    fontListScroll = Math.round(ratio * m.maxFamScroll);
+    window.Repaint();
+}
+
 function draw_font_single_row(g, m, idx, isHover, subtleFill) {
     const fam = PL_SETTINGS.fontList.at(idx);
     const ry = m.listY + (idx - fontListScroll) * m.rowH;
     const isActive = (fam === fontSelectedFamily);
+    const rowW = m.famContentW || m.famW;
     if (isHover) {
-        g.FillRoundRect(m.famX, ry + 1, m.famW, m.rowH - 2, 4, 4, uiTheme.accent);
+        g.FillRoundRect(m.famX, ry + 1, rowW, m.rowH - 2, 4, 4, uiTheme.accent);
     } else if (isActive) {
-        g.FillRoundRect(m.famX, ry + 1, m.famW, m.rowH - 2, 4, 4, subtleFill);
+        g.FillRoundRect(m.famX, ry + 1, rowW, m.rowH - 2, 4, 4, subtleFill);
     }
     const col = isHover ? uiTheme.selText : (isActive ? uiTheme.accent : uiTheme.text);
     if (isActive) {
         draw_modal_check(g, m.famX + 12, ry + m.rowH / 2, 8, 1.8, col);
     }
-    g.GdiDrawText(fam, get_font_item_font(fam), isHover ? uiTheme.selText : uiTheme.text, m.famX + 22, ry, m.famW - 26, m.rowH, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    g.GdiDrawText(fam, get_font_item_font(fam), isHover ? uiTheme.selText : uiTheme.text, m.famX + 22, ry, rowW - 26, m.rowH, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 }
+
 
 function draw_font_modal(gr, w, h) {
     const m = get_font_modal_layout(w, h);
+    const dimAlpha = Math.max(0, Math.min(255, PL_SETTINGS.presetBackdropAlpha));
+    if (dimAlpha > 0) {
+        gr.FillSolidRect(0, 0, w, h, ((dimAlpha << 24) | 0x000000) >>> 0);
+    }
     const txtRgb = uiTheme.text & 0x00FFFFFF;
     const subtleFill = ((28 << 24) | txtRgb) >>> 0;
 
     const bKey = "font_shell_" + m.w + "x" + m.h + "_" + fontSelectedFamily + "_" + fontSelectedSize + "_" +
-        fontHoverSizeIdx + "_" + (fontCloseHover ? 1 : 0) + (fontApplyHover ? 1 : 0) +
-        "_" + get_modal_theme_sig();
+        fontHoverSizeIdx + "_" + get_modal_theme_sig();
 
     const bmpW = m.w + 8;
     const bmpH = m.h + 8;
@@ -1293,31 +1408,24 @@ function draw_font_modal(gr, w, h) {
         const lm = Object.assign({}, m, {
             x: m.x - ox,
             y: m.y - oy,
-            topArrowY: m.topArrowY - oy,
             listY: m.listY - oy,
-            botArrowY: m.botArrowY - oy,
             famX: m.famX - ox,
             sizeX: m.sizeX - ox,
-            previewRect: Object.assign({}, m.previewRect, { x: m.previewRect.x - ox, y: m.previewRect.y - oy }),
-            closeRect: Object.assign({}, m.closeRect, { x: m.closeRect.x - ox, y: m.closeRect.y - oy }),
-            applyRect: Object.assign({}, m.applyRect, { x: m.applyRect.x - ox, y: m.applyRect.y - oy })
+            previewRect: Object.assign({}, m.previewRect, { x: m.previewRect.x - ox, y: m.previewRect.y - oy })
         });
         const bgAlpha = Math.max(0, Math.min(255, PL_SETTINGS.presetBgAlpha));
         const modalBg = ((bgAlpha << 24) | (uiTheme.bg & 0x00FFFFFF)) >>> 0;
         const dividerCol = ((45 << 24) | txtRgb) >>> 0;
         draw_smooth_pill(bg, lm.x - 4, lm.y - 2, lm.w + 8, lm.h + 8, 8, 0x55000000);
+
         draw_smooth_pill(bg, lm.x, lm.y, lm.w, lm.h, 6, modalBg, uiTheme.accent, PL_SETTINGS.presetBorderWidth);
         bg.GdiDrawText(L("modal_font_title"), fontPresetTitle, uiTheme.text, lm.x + 14, lm.y + 2, lm.w - 50, lm.headerH - 2, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
         bg.FillSolidRect(lm.x + 12, lm.y + lm.headerH, lm.w - 24, 1, dividerCol);
-        if (fontCloseHover) {
-            draw_smooth_pill(bg, lm.closeRect.x, lm.closeRect.y, lm.closeRect.w, lm.closeRect.h, 4, subtleFill);
-        }
-        draw_modal_cross(bg, lm.closeRect.x + lm.closeRect.w / 2, lm.closeRect.y + lm.closeRect.h / 2, 4.5, 1.5, uiTheme.text);
         const szCount = PL_SETTINGS.fontSizes.length;
         const szRowH = Math.floor(lm.totalListH / szCount);
         for (let s = 0; s < szCount; s++) {
             const sz = PL_SETTINGS.fontSizes.at(s);
-            const sy = lm.topArrowY + s * szRowH;
+            const sy = lm.listY + s * szRowH;
             const isHover = (fontHoverSizeIdx === s);
             const isActive = (sz === fontSelectedSize);
             if (isHover) {
@@ -1338,39 +1446,38 @@ function draw_font_modal(gr, w, h) {
         const row2Y = pr.y + 3 + halfH;
         bg.GdiDrawText(PL_SETTINGS.fontPreviewRu, pFonts.normal, uiTheme.text, pr.x + 14, row2Y, pr.w - 64, halfH, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         bg.GdiDrawText("4:17", pFonts.normal, uiTheme.text, pr.x + pr.w - 56, row2Y, 42, halfH, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
-        const applyBg = fontApplyHover ? uiTheme.accent : subtleFill;
-        const applyTxt = fontApplyHover ? uiTheme.selText : uiTheme.text;
-        draw_smooth_pill(bg, lm.applyRect.x, lm.applyRect.y, lm.applyRect.w, lm.applyRect.h, 5, applyBg);
-        bg.GdiDrawText(L("modal_font_apply", fontSelectedFamily, fontSelectedSize), fontPresetBold, applyTxt, lm.applyRect.x, lm.applyRect.y, lm.applyRect.w, lm.applyRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         bmp.ReleaseGraphics(bg);
         modalBaseBmp = bmp;
     }
+    gr.SetInterpolationMode(0);
     gr.DrawImage(modalBaseBmp, m.x - 4, m.y - 2, bmpW, bmpH, 0, 0, bmpW, bmpH);
+
+    if (fontCloseHover) {
+        draw_smooth_pill(gr, m.closeRect.x, m.closeRect.y, m.closeRect.w, m.closeRect.h, 4, subtleFill);
+    }
+    draw_modal_cross(gr, m.closeRect.x + m.closeRect.w / 2, m.closeRect.y + m.closeRect.h / 2, 4.5, 1.5, uiTheme.text);
+
+    const applyBg = fontApplyHover ? uiTheme.accent : subtleFill;
+    const applyTxt = fontApplyHover ? uiTheme.selText : uiTheme.text;
+    draw_smooth_pill(gr, m.applyRect.x, m.applyRect.y, m.applyRect.w, m.applyRect.h, 5, applyBg);
+    gr.GdiDrawText(L("modal_font_apply", fontSelectedFamily, fontSelectedSize), fontPresetBold, applyTxt, m.applyRect.x + 4, m.applyRect.y, m.applyRect.w - 8, m.applyRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+
     for (let i = 0; i < m.listRows; i++) {
         const idx = fontListScroll + i;
         if (idx >= PL_SETTINGS.fontList.length) break;
         draw_font_single_row(gr, m, idx, fontHoverFamIdx === idx, subtleFill);
     }
-    const canUp = fontListScroll > 0;
-    const canDown = fontListScroll < m.maxFamScroll;
-    const bgR = (uiTheme.bg >> 16) & 0xFF, bgG = (uiTheme.bg >> 8) & 0xFF, bgB = (uiTheme.bg & 0xFF);
-    const txR = (uiTheme.text >> 16) & 0xFF, txG = (uiTheme.text >> 8) & 0xFF, txB = (uiTheme.text & 0xFF);
-    const disabledCol = (0xFF000000 |
-        (Math.round(bgR + (txR - bgR) * 0.25) << 16) |
-        (Math.round(bgG + (txG - bgG) * 0.25) << 8) |
-        Math.round(bgB + (txB - bgB) * 0.25)) >>> 0;
-    const arrowTriX = m.famX + 24;
-    if (canUp && fontUpHover) {
-        gr.FillRoundRect(m.famX, m.topArrowY + 1, m.famW, m.arrowH - 2, 4, 4, subtleFill);
+    if (m.hasSb) {
+        const sb = m.sbRect;
+        const trackCol = (uiTheme.sliderBg !== undefined) ? uiTheme.sliderBg : 0xFF373A40;
+        gr.FillRoundRect(sb.x, sb.y, sb.w, sb.h, 3, 3, trackCol);
+        const rawAccent = (uiTheme.accent || 0xFFFF8C00) >>> 0;
+        const thumbAlpha = (fontSbDrag || fontSbHover) ? 0xFF : 0xDD;
+        const thumbCol = ((thumbAlpha << 24) | (rawAccent & 0x00FFFFFF)) >>> 0;
+        gr.FillRoundRect(sb.x + 1, sb.thumbY + 1, Math.max(2, sb.w - 2), Math.max(12, sb.thumbH - 2), 2, 2, thumbCol);
     }
-    const upCol = !canUp ? disabledCol : (fontUpHover ? uiTheme.accent : uiTheme.text);
-    draw_modal_arrow(gr, arrowTriX + 5, m.topArrowY + m.arrowH / 2, 4.5, 3.0, true, upCol);
-    if (canDown && fontDownHover) {
-        gr.FillRoundRect(m.famX, m.botArrowY + 1, m.famW, m.arrowH - 2, 4, 4, subtleFill);
-    }
-    const downCol = !canDown ? disabledCol : (fontDownHover ? uiTheme.accent : uiTheme.text);
-    draw_modal_arrow(gr, arrowTriX + 5, m.botArrowY + m.arrowH / 2, 4.5, 3.0, false, downCol);
 }
+
 
 function apply_selected_font_settings() {
     uiTheme.fontFamily = fontSelectedFamily;
@@ -1397,6 +1504,9 @@ let effectApplyHover = false;
 let effectListScroll = 0;
 let effectUpHover = false;
 let effectDownHover = false;
+let effectSbDrag = false;
+let effectSbGrabOffset = 0;
+let effectSbHover = false;
 let effectPreviewBmp = null;
 let effectPreviewKey = "";
 function update_effect_preview_timer() {
@@ -1447,24 +1557,34 @@ function get_effect_modal_layout(w, h) {
     const headerH = 34;
     const footerH = 36;
     const pad = 10;
-    const arrowH = 18;
     const rowH = 26;
-    const listRows = 6;
+    const listRows = 7;
     const listH = listRows * rowH;
-    const totalListH = listH + arrowH * 2;
+    const totalListH = listH;
     const previewH = 74;
     const mw = Math.min(PL_SETTINGS.effectModalWidth, Math.max(280, w - 32));
     const mh = headerH + pad + totalListH + pad + previewH + pad + footerH;
     const mx = Math.floor((w - mw) / 2);
     const my = Math.max(12, Math.floor((h - mh) / 2));
-    const topArrowY = my + headerH + pad;
-    const listY = topArrowY + arrowH;
-    const botArrowY = listY + listH;
+    const listY = my + headerH + pad;
     const listX = mx + pad;
     const listW = mw - pad * 2;
     const maxScroll = Math.max(0, effectItemsList.length - listRows);
     effectListScroll = Math.max(0, Math.min(effectListScroll, maxScroll));
-    const previewY = botArrowY + arrowH + pad;
+    const hasSb = maxScroll > 0;
+    const sbW = 7;
+    const sbX = listX + listW - sbW - 2;
+    const sbY = listY + 2;
+    const sbH = Math.max(20, listH - 4);
+    let thumbY = sbY;
+    let thumbH = sbH;
+    let maxThumbY = 0;
+    if (hasSb) {
+        thumbH = Math.max(20, Math.round(sbH * (listRows / effectItemsList.length)));
+        maxThumbY = sbH - thumbH;
+        thumbY = sbY + Math.round((effectListScroll / maxScroll) * maxThumbY);
+    }
+    const previewY = listY + listH + pad;
     return {
         x: mx,
         y: my,
@@ -1472,17 +1592,17 @@ function get_effect_modal_layout(w, h) {
         h: mh,
         headerH: headerH,
         footerH: footerH,
-        arrowH: arrowH,
         rowH: rowH,
-        topArrowY: topArrowY,
         listY: listY,
-        botArrowY: botArrowY,
         listH: listH,
         totalListH: totalListH,
         listRows: listRows,
         listX: listX,
         listW: listW,
+        listContentW: hasSb ? (listW - sbW - 7) : listW,
         maxScroll: maxScroll,
+        hasSb: hasSb,
+        sbRect: { x: sbX, y: sbY, w: sbW, h: sbH, thumbY: thumbY, thumbH: thumbH, maxThumbY: maxThumbY },
         previewRect: {
             x: mx + pad,
             y: previewY,
@@ -1503,8 +1623,19 @@ function get_effect_modal_layout(w, h) {
         }
     };
 }
+function set_effect_scroll_from_y(y, m) {
+    if (!m.hasSb || m.sbRect.maxThumbY <= 0) return;
+    const ratio = Math.max(0, Math.min(1, (y - m.sbRect.y - effectSbGrabOffset) / m.sbRect.maxThumbY));
+    effectListScroll = Math.round(ratio * m.maxScroll);
+    window.Repaint();
+}
+
 function draw_effect_modal(gr, w, h) {
     const m = get_effect_modal_layout(w, h);
+    const dimAlpha = Math.max(0, Math.min(255, PL_SETTINGS.presetBackdropAlpha));
+    if (dimAlpha > 0) {
+        gr.FillSolidRect(0, 0, w, h, ((dimAlpha << 24) | 0x000000) >>> 0);
+    }
     const txtRgb = uiTheme.text & 0x00FFFFFF;
     const subtleFill = ((28 << 24) | txtRgb) >>> 0;
     const subtleBorder = ((70 << 24) | txtRgb) >>> 0;
@@ -1518,8 +1649,7 @@ function draw_effect_modal(gr, w, h) {
         }
     }
 
-    const bKey = "effect_shell_" + m.w + "x" + m.h + "_" + effectSelectedId + "_" + effectLastRenderMs + "_" +
-        (effectCloseHover ? 1 : 0) + (effectApplyHover ? 1 : 0) + "_" + get_modal_theme_sig();
+    const bKey = "effect_shell_" + m.w + "x" + m.h + "_" + effectSelectedId + "_" + effectLastRenderMs + "_" + get_modal_theme_sig();
 
     const bmpW = m.w + 8;
     const bmpH = m.h + 8;
@@ -1530,37 +1660,34 @@ function draw_effect_modal(gr, w, h) {
         const bg = bmp.GetGraphics();
         const ox = m.x - 4;
         const oy = m.y - 2;
-        const lm = Object.assign({}, m, {
-            x: m.x - ox,
-            y: m.y - oy,
-            closeRect: Object.assign({}, m.closeRect, { x: m.closeRect.x - ox, y: m.closeRect.y - oy }),
-            applyRect: Object.assign({}, m.applyRect, { x: m.applyRect.x - ox, y: m.applyRect.y - oy })
-        });
-
         const bgAlpha = Math.max(0, Math.min(255, PL_SETTINGS.presetBgAlpha));
         const modalBg = ((bgAlpha << 24) | (uiTheme.bg & 0x00FFFFFF)) >>> 0;
         const dividerCol = ((45 << 24) | txtRgb) >>> 0;
-        draw_smooth_pill(bg, lm.x - 4, lm.y - 2, lm.w + 8, lm.h + 8, 8, 0x55000000);
-        draw_smooth_pill(bg, lm.x, lm.y, lm.w, lm.h, 6, modalBg, uiTheme.accent, PL_SETTINGS.presetBorderWidth);
-        const effHeader = effectLastRenderMs >= 0 ? L("modal_effects_title_ms", effectLastRenderMs) : L("modal_effects_title");
-        bg.GdiDrawText(effHeader, fontPresetTitle, uiTheme.text, lm.x + 14, lm.y + 2, lm.w - 50, lm.headerH - 2, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-        bg.FillSolidRect(lm.x + 12, lm.y + lm.headerH, lm.w - 24, 1, dividerCol);
-        if (effectCloseHover) {
-            draw_smooth_pill(bg, lm.closeRect.x, lm.closeRect.y, lm.closeRect.w, lm.closeRect.h, 4, subtleFill);
-        }
-        draw_modal_cross(bg, lm.closeRect.x + lm.closeRect.w / 2, lm.closeRect.y + lm.closeRect.h / 2, 4.5, 1.5, uiTheme.text);
 
-        const applyBg = effectApplyHover ? uiTheme.accent : subtleFill;
-        const applyTxt = effectApplyHover ? uiTheme.selText : uiTheme.text;
-        draw_smooth_pill(bg, lm.applyRect.x, lm.applyRect.y, lm.applyRect.w, lm.applyRect.h, 5, applyBg);
-        bg.GdiDrawText(L("modal_effects_apply", selName), fontPresetBold, applyTxt, lm.applyRect.x, lm.applyRect.y, lm.applyRect.w, lm.applyRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        draw_smooth_pill(bg, 0, 0, bmpW, bmpH, 8, 0x55000000);
+        draw_smooth_pill(bg, m.x - ox, m.y - oy, m.w, m.h, 6, modalBg, uiTheme.accent, PL_SETTINGS.presetBorderWidth);
+        const effHeader = effectLastRenderMs >= 0 ? L("modal_effects_title_ms", effectLastRenderMs) : L("modal_effects_title");
+        bg.GdiDrawText(effHeader, fontPresetTitle, uiTheme.text, m.x - ox + 14, m.y - oy + 2, m.w - 50, m.headerH - 2, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        bg.FillSolidRect(m.x - ox + 12, m.y - oy + m.headerH, m.w - 24, 1, dividerCol);
 
         bmp.ReleaseGraphics(bg);
         modalBaseBmp = bmp;
     }
-
+    gr.SetInterpolationMode(0);
     gr.DrawImage(modalBaseBmp, m.x - 4, m.y - 2, bmpW, bmpH, 0, 0, bmpW, bmpH);
 
+    if (effectCloseHover) {
+        draw_smooth_pill(gr, m.closeRect.x, m.closeRect.y, m.closeRect.w, m.closeRect.h, 4, subtleFill);
+    }
+    draw_modal_cross(gr, m.closeRect.x + m.closeRect.w / 2, m.closeRect.y + m.closeRect.h / 2, 4.5, 1.5, uiTheme.text);
+
+    const applyBg = effectApplyHover ? uiTheme.accent : subtleFill;
+    const applyTxt = effectApplyHover ? uiTheme.selText : uiTheme.text;
+    draw_smooth_pill(gr, m.applyRect.x, m.applyRect.y, m.applyRect.w, m.applyRect.h, 5, applyBg);
+    gr.GdiDrawText(L("modal_effects_apply", selName), fontPresetBold, applyTxt, m.applyRect.x, m.applyRect.y, m.applyRect.w, m.applyRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+
+
+    const effRowW = m.listContentW || m.listW;
     for (let i = 0; i < m.listRows; i++) {
         const idx = effectListScroll + i;
         if (idx >= effectItemsList.length)
@@ -1570,9 +1697,9 @@ function draw_effect_modal(gr, w, h) {
         const isHover = (effectHoverIdx === idx);
         const isActive = (item.id.toLowerCase() === effectSelectedId.toLowerCase());
         if (isHover) {
-            gr.FillRoundRect(m.listX, ry + 1, m.listW, m.rowH - 2, 4, 4, uiTheme.accent);
+            gr.FillRoundRect(m.listX, ry + 1, effRowW, m.rowH - 2, 4, 4, uiTheme.accent);
         } else if (isActive) {
-            gr.FillRoundRect(m.listX, ry + 1, m.listW, m.rowH - 2, 4, 4, subtleFill);
+            gr.FillRoundRect(m.listX, ry + 1, effRowW, m.rowH - 2, 4, 4, subtleFill);
         }
         const col = isHover ? uiTheme.selText : (isActive ? uiTheme.accent : uiTheme.text);
         if (isActive) {
@@ -1582,37 +1709,23 @@ function draw_effect_modal(gr, w, h) {
         if (isHover && item.id && item.id !== "none") {
             fileTagW = Math.ceil(gr.CalcTextWidth(item.id, fontChapTime)) + 12;
             const tagCol = ((0xBB << 24) | (uiTheme.selText & 0x00FFFFFF)) >>> 0;
-            gr.GdiDrawText(item.id, fontChapTime, tagCol, m.listX + m.listW - fileTagW - 6, ry, fileTagW, m.rowH, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+            gr.GdiDrawText(item.id, fontChapTime, tagCol, m.listX + effRowW - fileTagW - 6, ry, fileTagW, m.rowH, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
         }
-        const nameMaxW = Math.max(20, m.listW - 34 - fileTagW);
+        const nameMaxW = Math.max(20, effRowW - 34 - fileTagW);
         gr.GdiDrawText(item.name, (isHover || isActive) ? fontPresetBold : fontPreset, isHover ? uiTheme.selText : uiTheme.text, m.listX + 26, ry, nameMaxW, m.rowH, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     }
-
-    const canUp = effectListScroll > 0;
-    const canDown = effectListScroll < m.maxScroll;
-    const bgR = (uiTheme.bg >> 16) & 0xFF,
-        bgG = (uiTheme.bg >> 8) & 0xFF,
-        bgB = (uiTheme.bg & 0xFF);
-    const txR = (uiTheme.text >> 16) & 0xFF,
-        txG = (uiTheme.text >> 8) & 0xFF,
-        txB = (uiTheme.text & 0xFF);
-    const disabledCol = (0xFF000000 |
-        (Math.round(bgR + (txR - bgR) * 0.25) << 16) |
-        (Math.round(bgG + (txG - bgG) * 0.25) << 8) |
-        Math.round(bgB + (txB - bgB) * 0.25)) >>> 0;
-    const arrowTriX = m.listX + 26;
-    if (canUp && effectUpHover) {
-        gr.FillRoundRect(m.listX, m.topArrowY + 1, m.listW, m.arrowH - 2, 4, 4, subtleFill);
+    if (m.hasSb) {
+        const sb = m.sbRect;
+        const trackCol = (uiTheme.sliderBg !== undefined) ? uiTheme.sliderBg : 0xFF373A40;
+        gr.FillRoundRect(sb.x, sb.y, sb.w, sb.h, 3, 3, trackCol);
+        const rawAccent = (uiTheme.accent || 0xFFFF8C00) >>> 0;
+        const thumbAlpha = (effectSbDrag || effectSbHover) ? 0xFF : 0xDD;
+        const thumbCol = ((thumbAlpha << 24) | (rawAccent & 0x00FFFFFF)) >>> 0;
+        gr.FillRoundRect(sb.x + 1, sb.thumbY + 1, Math.max(2, sb.w - 2), Math.max(12, sb.thumbH - 2), 2, 2, thumbCol);
     }
-    const upCol = !canUp ? disabledCol : (effectUpHover ? uiTheme.accent : uiTheme.text);
-    draw_modal_arrow(gr, arrowTriX + 5, m.topArrowY + m.arrowH / 2, 4.5, 3.0, true, upCol);
-    if (canDown && effectDownHover) {
-        gr.FillRoundRect(m.listX, m.botArrowY + 1, m.listW, m.arrowH - 2, 4, 4, subtleFill);
-    }
-    const downCol = !canDown ? disabledCol : (effectDownHover ? uiTheme.accent : uiTheme.text);
-    draw_modal_arrow(gr, arrowTriX + 5, m.botArrowY + m.arrowH / 2, 4.5, 3.0, false, downCol);
 
     const pr = m.previewRect;
+
     if (pr.w > 4 && pr.h > 4) {
         const inst = get_preview_effect_inst(effectSelectedId);
         const isAnimPreview = Boolean(inst && inst.isAnimated);
@@ -1664,6 +1777,361 @@ function apply_selected_effect_settings() {
         }
     }, 0);
 }
+
+/* ============================================================================
+5.5. МОДАЛЬНОЕ ОКНО ПРЕСЕТОВ ЭКВАЛАЙЗЕРА (Data\EQ-Presets\*.feq)
+============================================================================ */
+let eqPresetModalOpen = false;
+let eqPresetList = new Array();
+let eqPresetEnabled = true;
+let eqPresetActiveName = "";
+let eqPresetCurrentBands = new Array(18).fill(0);
+let eqPresetSelectedIdx = -1;
+let eqPresetHoverIdx = -1;
+let eqPresetDeleteHoverIdx = -1;
+let eqPresetSaveHover = false;
+let eqPresetOverwriteHover = false;
+let eqPresetResetHover = false;
+let eqPresetCloseHover = false;
+let eqPresetScroll = 0;
+let eqPresetSbDrag = false;
+let eqPresetSbGrabOffset = 0;
+let eqPresetSbHover = false;
+
+function is_same_eq_bands_modal(b1, b2) {
+    if (!b1 || !b2 || b1.length < 18 || b2.length < 18)
+        return false;
+    for (let i = 0; i < 18; i++) {
+        if (Math.abs((Number(b1[i]) || 0) - (Number(b2[i]) || 0)) > 0.25)
+            return false;
+    }
+    return true;
+}
+
+function apply_eq_preset_by_index(idx) {
+    if (idx < 0 || idx >= eqPresetList.length)
+        return;
+    const item = eqPresetList.at(idx);
+    eqPresetSelectedIdx = idx;
+    eqPresetActiveName = item.name;
+    eqPresetEnabled = true;
+    eqPresetCurrentBands = item.vals.slice();
+    window.NotifyOthers("apply_eq_preset_data", JSON.stringify({
+        name: item.name,
+        enabled: true,
+        bands: item.vals
+    }));
+    window.Repaint();
+}
+
+function open_rename_eq_preset_dialog(idx, currentName) {
+    open_input_dialog({
+        title: L("modal_rename_preset_title"),
+        prompt: L("modal_rename_preset_prompt"),
+        value: currentName,
+        meta: currentName
+    }, function (newName, oldName) {
+        const clean = String(newName || "").trim();
+        if (clean !== "" && oldName && clean !== oldName) {
+            window.NotifyOthers("eq_preset_file_action", JSON.stringify({
+                op: "rename",
+                oldName: oldName,
+                newName: clean
+            }));
+        } else {
+            eqPresetModalOpen = true;
+            window.NotifyOthers("modal_opened", "");
+            window.Repaint();
+        }
+    }, function () {
+        eqPresetModalOpen = true;
+        window.NotifyOthers("modal_opened", "");
+        window.Repaint();
+    });
+}
+
+function open_save_new_eq_preset_dialog() {
+    open_input_dialog({
+        title: L("eq_save_title"),
+        prompt: L("eq_save_prompt"),
+        value: eqPresetActiveName || "Custom EQ",
+        meta: null
+    }, function (newName) {
+        const clean = String(newName || "").trim();
+        if (clean !== "") {
+            window.NotifyOthers("eq_preset_file_action", JSON.stringify({
+                op: "save_new",
+                name: clean
+            }));
+        } else {
+            eqPresetModalOpen = true;
+            window.NotifyOthers("modal_opened", "");
+            window.Repaint();
+        }
+    }, function () {
+        eqPresetModalOpen = true;
+        window.NotifyOthers("modal_opened", "");
+        window.Repaint();
+    });
+}
+
+function get_eq_preset_modal_layout(w, h) {
+    const headerH = 34;
+    const footerH = 36;
+    const rowH = PL_SETTINGS.presetRowHeight;
+    const padY = 8;
+    const maxPanelW = Math.max(250, w - 32);
+    const mw = Math.min(PL_SETTINGS.presetModalWidth, maxPanelW);
+    const maxListH = Math.max(rowH * 3, h - headerH - footerH - padY * 2 - 32);
+    const maxRowsByHeight = Math.max(3, Math.floor(maxListH / rowH));
+    const targetRows = Math.max(4, Math.min(PL_SETTINGS.presetMaxVisibleRows, maxRowsByHeight));
+    const visibleRows = Math.min(Math.max(4, eqPresetList.length), targetRows);
+    const listH = visibleRows * rowH;
+    const mh = headerH + padY + listH + padY + footerH;
+    const mx = Math.floor((w - mw) / 2);
+    const my = Math.max(12, Math.floor((h - mh) / 2));
+    const maxScroll = Math.max(0, eqPresetList.length - visibleRows);
+    eqPresetScroll = Math.max(0, Math.min(eqPresetScroll, maxScroll));
+    const listY = my + headerH + padY;
+    const hasSb = maxScroll > 0;
+    const sbW = 8;
+    const sbX = mx + mw - sbW - 10;
+    const sbY = listY + 2;
+    const sbH = Math.max(20, listH - 4);
+    let thumbY = sbY;
+    let thumbH = sbH;
+    let maxThumbY = 0;
+    if (hasSb) {
+        thumbH = Math.max(20, Math.round(sbH * (visibleRows / eqPresetList.length)));
+        maxThumbY = sbH - thumbH;
+        thumbY = sbY + Math.round((eqPresetScroll / maxScroll) * maxThumbY);
+    }
+    const btnGap = 6;
+    const totalBtnW = mw - 24;
+    const resetBtnW = Math.max(66, Math.floor((totalBtnW - btnGap * 2) * 0.24));
+    const remBtnW = totalBtnW - btnGap * 2 - resetBtnW;
+    const saveBtnW = Math.floor(remBtnW * 0.56);
+    const owBtnW = remBtnW - saveBtnW;
+    const btnY = my + mh - footerH + 4;
+    const btnH = footerH - 10;
+    return {
+        x: mx,
+        y: my,
+        w: mw,
+        h: mh,
+        headerH: headerH,
+        footerH: footerH,
+        rowH: rowH,
+        listY: listY,
+        listH: listH,
+        visibleRows: visibleRows,
+        maxScroll: maxScroll,
+        hasSb: hasSb,
+        sbRect: {
+            x: sbX,
+            y: sbY,
+            w: sbW,
+            h: sbH,
+            thumbY: thumbY,
+            thumbH: thumbH,
+            maxThumbY: maxThumbY
+        },
+        contentRight: hasSb ? (sbX - 8) : (mx + mw - 10),
+        closeRect: {
+            x: mx + mw - 32,
+            y: my + 6,
+            w: 24,
+            h: 22
+        },
+        saveRect: {
+            x: mx + 12,
+            y: btnY,
+            w: saveBtnW,
+            h: btnH
+        },
+        overwriteRect: {
+            x: mx + 12 + saveBtnW + btnGap,
+            y: btnY,
+            w: owBtnW,
+            h: btnH
+        },
+        resetRect: {
+            x: mx + 12 + saveBtnW + btnGap + owBtnW + btnGap,
+            y: btnY,
+            w: resetBtnW,
+            h: btnH
+        }
+    };
+}
+
+function set_eq_preset_scroll_from_y(y, m) {
+    if (!m.hasSb || m.sbRect.maxThumbY <= 0)
+        return;
+    const ratio = Math.max(0, Math.min(1, (y - m.sbRect.y - eqPresetSbGrabOffset) / m.sbRect.maxThumbY));
+    eqPresetScroll = Math.round(ratio * m.maxScroll);
+    window.Repaint();
+}
+
+const eqMiniBarCache = {};
+
+function clear_eq_mini_bar_cache() {
+    for (const k in eqMiniBarCache) {
+        if (Object.prototype.hasOwnProperty.call(eqMiniBarCache, k)) {
+            const bmp = eqMiniBarCache[k];
+            if (bmp && typeof bmp.Dispose === "function") {
+                try { bmp.Dispose(); } catch (e) { }
+            }
+            delete eqMiniBarCache[k];
+        }
+    }
+}
+
+function get_eq_mini_bar_bmp(vals, barCol, midCol) {
+    const key = vals.join(",") + "|" + (barCol >>> 0) + "|" + (midCol >>> 0);
+    let bmp = eqMiniBarCache[key];
+    if (!bmp) {
+        const miniW = 54;
+        const miniH = 14;
+        bmp = gdi.CreateImage(miniW, miniH);
+        const mg = bmp.GetGraphics();
+        mg.FillSolidRect(0, Math.floor(miniH / 2), miniW, 1, midCol);
+        for (let b = 0; b < 18; b++) {
+            const v = Math.max(-20, Math.min(20, Number(vals[b]) || 0));
+            const norm = (v + 20) / 40;
+            const bh = Math.max(2, Math.round(norm * miniH));
+            mg.FillSolidRect(b * 3, miniH - bh, 2, bh, barCol);
+        }
+        bmp.ReleaseGraphics(mg);
+        eqMiniBarCache[key] = bmp;
+    }
+    return bmp;
+}
+
+function draw_eq_preset_single_row(g, m, idx, isHover, subtleFill, txtRgb) {
+    const p = eqPresetList.at(idx);
+    const ry = m.listY + (idx - eqPresetScroll) * m.rowH;
+    const rowLeft = m.x + 10;
+    const rowRight = m.contentRight;
+    const pillW = rowRight - rowLeft;
+    const pillH = m.rowH - 4;
+    const isActive = (eqPresetActiveName && eqPresetActiveName === p.name) ||
+        (!eqPresetActiveName && is_same_eq_bands_modal(eqPresetCurrentBands, p.vals));
+
+    g.SetSmoothingMode(4);
+    if (isHover) {
+        g.FillRoundRect(rowLeft, ry + 2, pillW, pillH, 5, 5, uiTheme.accent);
+    } else if (isActive) {
+        g.FillRoundRect(rowLeft, ry + 2, pillW, pillH, 5, 5, subtleFill);
+    }
+
+    const rowTextCol = isHover ? uiTheme.selText : uiTheme.text;
+    const checkW = 18;
+    if (isActive) {
+        const checkCol = isHover ? uiTheme.selText : uiTheme.accent;
+        draw_modal_check(g, rowLeft + 4 + checkW / 2, ry + m.rowH / 2, 8, 1.8, checkCol);
+    }
+
+    const miniW = 54;
+    const miniH = 14;
+    const miniX = rowLeft + 6 + checkW;
+    const miniY = ry + Math.floor((m.rowH - miniH) / 2);
+    const miniBarCol = isHover ? uiTheme.selText : uiTheme.accent;
+    const miniMidCol = isHover ? (((90 << 24) | (uiTheme.selText & 0x00FFFFFF)) >>> 0) : (((60 << 24) | txtRgb) >>> 0);
+    const miniBmp = get_eq_mini_bar_bmp(p.vals, miniBarCol, miniMidCol);
+    if (miniBmp) {
+        g.SetInterpolationMode(0);
+        g.DrawImage(miniBmp, miniX, miniY, miniW, miniH, 0, 0, miniW, miniH);
+    }
+
+    const delW = 24;
+    const textX = miniX + miniW + 10;
+    const textW = Math.max(20, rowRight - textX - delW - 4);
+    g.GdiDrawText(p.name, (isHover || isActive) ? fontPresetBold : fontPreset, rowTextCol, textX, ry, textW, m.rowH, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+
+    const delCol = (eqPresetDeleteHoverIdx === idx)
+        ? PL_SETTINGS.presetDeleteHoverCol
+        : (isHover ? uiTheme.selText : (((140 << 24) | txtRgb) >>> 0));
+    draw_modal_cross(g, rowRight - delW / 2, ry + m.rowH / 2, 4, 1.4, delCol);
+}
+
+function draw_eq_preset_modal(gr, w, h) {
+    const m = get_eq_preset_modal_layout(w, h);
+    const dimAlpha = Math.max(0, Math.min(255, PL_SETTINGS.presetBackdropAlpha));
+    if (dimAlpha > 0) {
+        gr.FillSolidRect(0, 0, w, h, ((dimAlpha << 24) | 0x000000) >>> 0);
+    }
+    const txtRgb = uiTheme.text & 0x00FFFFFF;
+    const subtleFill = ((28 << 24) | txtRgb) >>> 0;
+
+    const bKey = "eq_preset_shell_" + m.w + "x" + m.h + "_" + get_modal_theme_sig();
+
+    const bmpW = m.w + 8;
+    const bmpH = m.h + 8;
+    if (!modalBaseBmp || modalBaseKey !== bKey) {
+        clear_modal_base_bmp();
+        modalBaseKey = bKey;
+        const bmp = gdi.CreateImage(bmpW, bmpH);
+        const bg = bmp.GetGraphics();
+        const ox = m.x - 4;
+        const oy = m.y - 2;
+        const bgAlpha = Math.max(0, Math.min(255, PL_SETTINGS.presetBgAlpha));
+        const modalBg = ((bgAlpha << 24) | (uiTheme.bg & 0x00FFFFFF)) >>> 0;
+        const dividerCol = ((45 << 24) | txtRgb) >>> 0;
+
+        draw_smooth_pill(bg, 0, 0, bmpW, bmpH, 8, 0x55000000);
+        draw_smooth_pill(bg, m.x - ox, m.y - oy, m.w, m.h, 6, modalBg, uiTheme.accent, PL_SETTINGS.presetBorderWidth);
+        bg.GdiDrawText(L("modal_eq_presets_title"), fontPresetTitle, uiTheme.text, m.x - ox + 14, m.y - oy + 2, m.w - 50, m.headerH - 2, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        bg.FillSolidRect(m.x - ox + 12, m.y - oy + m.headerH, m.w - 24, 1, dividerCol);
+
+        bmp.ReleaseGraphics(bg);
+        modalBaseBmp = bmp;
+    }
+    gr.SetInterpolationMode(0);
+    gr.DrawImage(modalBaseBmp, m.x - 4, m.y - 2, bmpW, bmpH, 0, 0, bmpW, bmpH);
+
+    if (eqPresetCloseHover) {
+        draw_smooth_pill(gr, m.closeRect.x, m.closeRect.y, m.closeRect.w, m.closeRect.h, 4, subtleFill);
+    }
+    draw_modal_cross(gr, m.closeRect.x + m.closeRect.w / 2, m.closeRect.y + m.closeRect.h / 2, 4.5, 1.5, uiTheme.text);
+
+    const saveBg = eqPresetSaveHover ? uiTheme.accent : subtleFill;
+    const saveTxt = eqPresetSaveHover ? uiTheme.selText : uiTheme.text;
+    draw_smooth_pill(gr, m.saveRect.x, m.saveRect.y, m.saveRect.w, m.saveRect.h, 5, saveBg);
+    gr.GdiDrawText(L("modal_presets_save"), fontPresetBold, saveTxt, m.saveRect.x + 4, m.saveRect.y, m.saveRect.w - 8, m.saveRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+
+    const canOverwrite = (eqPresetSelectedIdx >= 0 && eqPresetSelectedIdx < eqPresetList.length);
+    const owBg = canOverwrite ? (eqPresetOverwriteHover ? uiTheme.accent : subtleFill) : (((14 << 24) | txtRgb) >>> 0);
+    const owTxt = canOverwrite ? (eqPresetOverwriteHover ? uiTheme.selText : uiTheme.text) : (((90 << 24) | txtRgb) >>> 0);
+    draw_smooth_pill(gr, m.overwriteRect.x, m.overwriteRect.y, m.overwriteRect.w, m.overwriteRect.h, 5, owBg);
+    gr.GdiDrawText(L("modal_presets_overwrite"), fontPresetBold, owTxt, m.overwriteRect.x + 4, m.overwriteRect.y, m.overwriteRect.w - 8, m.overwriteRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+
+    const rstBg = eqPresetResetHover ? uiTheme.accent : subtleFill;
+    const rstTxt = eqPresetResetHover ? uiTheme.selText : uiTheme.text;
+    draw_smooth_pill(gr, m.resetRect.x, m.resetRect.y, m.resetRect.w, m.resetRect.h, 5, rstBg);
+    gr.GdiDrawText(L("modal_eq_reset"), fontPresetBold, rstTxt, m.resetRect.x + 4, m.resetRect.y, m.resetRect.w - 8, m.resetRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+
+    if (eqPresetList.length === 0) {
+        const mutedCol = ((145 << 24) | txtRgb) >>> 0;
+        gr.GdiDrawText(L("modal_eq_empty"), fontPreset, mutedCol, m.x + 16, m.listY, m.w - 32, m.listH, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    } else {
+        for (let i = 0; i < m.visibleRows; i++) {
+            const idx = eqPresetScroll + i;
+            if (idx >= eqPresetList.length)
+                break;
+            const isRowHov = (eqPresetHoverIdx === idx || eqPresetSelectedIdx === idx);
+            draw_eq_preset_single_row(gr, m, idx, isRowHov, subtleFill, txtRgb);
+        }
+    }
+    if (m.hasSb) {
+        const sb = m.sbRect;
+        const trackCol = (uiTheme.sliderBg !== undefined) ? uiTheme.sliderBg : 0xFF373A40;
+        gr.FillRoundRect(sb.x, sb.y, sb.w, sb.h, 3, 3, trackCol);
+        const rawAccent = (uiTheme.accent || 0xFFFF8C00) >>> 0;
+        const thumbAlpha = (eqPresetSbDrag || eqPresetSbHover) ? 0xFF : 0xDD;
+        const thumbCol = ((thumbAlpha << 24) | (rawAccent & 0x00FFFFFF)) >>> 0;
+        gr.FillRoundRect(sb.x + 1, sb.thumbY + 1, Math.max(2, sb.w - 2), Math.max(12, sb.thumbH - 2), 2, 2, thumbCol);
+    }
+}
 /* ============================================================================
 6. ЕДИНЫЕ ОБРАБОТЧИКИ ВВОДА, УВЕДОМЛЕНИЙ И ОЧИСТКИ РЕСУРСОВ МОДАЛОК
 ============================================================================ */
@@ -1680,9 +2148,97 @@ function draw_active_modal(gr, w, h) {
         draw_font_modal(gr, w, h);
     } else if (effectModalOpen) {
         draw_effect_modal(gr, w, h);
+    } else if (eqPresetModalOpen) {
+        draw_eq_preset_modal(gr, w, h);
     }
 }
 function handle_modal_lbtn_down(x, y) {
+    if (eqPresetModalOpen) {
+        const m = get_eq_preset_modal_layout(window.Width, window.Height);
+        if (x < m.x || x > m.x + m.w || y < m.y || y > m.y + m.h) {
+            if (PL_SETTINGS.presetCloseOnOutsideClick) {
+                eqPresetModalOpen = false;
+                window.NotifyOthers("modal_closed", "");
+                window.Repaint();
+            }
+            return true;
+        }
+        if (x >= m.closeRect.x && x <= m.closeRect.x + m.closeRect.w &&
+            y >= m.closeRect.y && y <= m.closeRect.y + m.closeRect.h) {
+            eqPresetModalOpen = false;
+            window.NotifyOthers("modal_closed", "");
+            window.Repaint();
+            return true;
+        }
+        if (x >= m.saveRect.x && x <= m.saveRect.x + m.saveRect.w &&
+            y >= m.saveRect.y && y <= m.saveRect.y + m.saveRect.h) {
+            open_save_new_eq_preset_dialog();
+            return true;
+        }
+        if (x >= m.overwriteRect.x && x <= m.overwriteRect.x + m.overwriteRect.w &&
+            y >= m.overwriteRect.y && y <= m.overwriteRect.y + m.overwriteRect.h) {
+            if (eqPresetSelectedIdx >= 0 && eqPresetSelectedIdx < eqPresetList.length) {
+                const target = eqPresetList.at(eqPresetSelectedIdx);
+                window.NotifyOthers("eq_preset_file_action", JSON.stringify({
+                    op: "overwrite",
+                    name: target.name
+                }));
+            }
+            return true;
+        }
+        if (x >= m.resetRect.x && x <= m.resetRect.x + m.resetRect.w &&
+            y >= m.resetRect.y && y <= m.resetRect.y + m.resetRect.h) {
+            const zeros = new Array(18).fill(0);
+            eqPresetSelectedIdx = -1;
+            eqPresetActiveName = "";
+            eqPresetCurrentBands = zeros;
+            window.NotifyOthers("apply_eq_preset_data", JSON.stringify({
+                name: "",
+                enabled: true,
+                bands: zeros
+            }));
+            window.Repaint();
+            return true;
+        }
+        if (m.hasSb && x >= m.sbRect.x - 4 && x <= m.sbRect.x + m.sbRect.w + 4 &&
+            y >= m.sbRect.y && y <= m.sbRect.y + m.sbRect.h) {
+            eqPresetSbDrag = true;
+            if (y >= m.sbRect.thumbY && y <= m.sbRect.thumbY + m.sbRect.thumbH) {
+                eqPresetSbGrabOffset = y - m.sbRect.thumbY;
+            } else {
+                eqPresetSbGrabOffset = Math.round(m.sbRect.thumbH / 2);
+                set_eq_preset_scroll_from_y(y, m);
+            }
+            window.Repaint();
+            return true;
+        }
+        if (y >= m.listY && y < m.listY + m.visibleRows * m.rowH && x >= m.x + 10 && x < m.contentRight) {
+            const row = Math.floor((y - m.listY) / m.rowH);
+            const idx = eqPresetScroll + row;
+            if (idx >= 0 && idx < eqPresetList.length) {
+                const item = eqPresetList.at(idx);
+                if (x >= m.contentRight - 26) {
+                    const delName = item.name;
+                    open_confirm_dialog({
+                        title: L("eq_del_confirm_title"),
+                        message: L("eq_del_confirm_msg", delName)
+                    }, function () {
+                        window.NotifyOthers("eq_preset_file_action", JSON.stringify({
+                            op: "delete",
+                            name: delName
+                        }));
+                    }, function () {
+                        eqPresetModalOpen = true;
+                        window.NotifyOthers("modal_opened", "");
+                        window.Repaint();
+                    });
+                } else {
+                    apply_eq_preset_by_index(idx);
+                }
+            }
+        }
+        return true;
+    }
     if (inputModalOpen) {
         const m = get_input_modal_layout(window.Width, window.Height);
         if (x < m.x || x > m.x + m.w || y < m.y || y > m.y + m.h) {
@@ -1876,27 +2432,31 @@ function handle_modal_lbtn_down(x, y) {
             apply_selected_font_settings();
             return true;
         }
-        if (y >= m.topArrowY && y < m.botArrowY + m.arrowH) {
-            if (x >= m.famX && x <= m.famX + m.famW) {
-                if (y < m.listY && fontListScroll > 0) {
-                    fontListScroll--;
+        if (m.hasSb && x >= m.sbRect.x - 3 && x <= m.sbRect.x + m.sbRect.w + 3 &&
+            y >= m.sbRect.y && y <= m.sbRect.y + m.sbRect.h) {
+            fontSbDrag = true;
+            if (y >= m.sbRect.thumbY && y <= m.sbRect.thumbY + m.sbRect.thumbH) {
+                fontSbGrabOffset = y - m.sbRect.thumbY;
+            } else {
+                fontSbGrabOffset = Math.round(m.sbRect.thumbH / 2);
+                set_font_scroll_from_y(y, m);
+            }
+            window.Repaint();
+            return true;
+        }
+        if (y >= m.listY && y < m.listY + m.listH) {
+            if (x >= m.famX && x <= m.famX + (m.famContentW || m.famW)) {
+                const row = Math.floor((y - m.listY) / m.rowH);
+                const idx = fontListScroll + row;
+                if (idx >= 0 && idx < PL_SETTINGS.fontList.length) {
+                    fontSelectedFamily = PL_SETTINGS.fontList.at(idx);
                     window.Repaint();
-                } else if (y >= m.botArrowY && fontListScroll < m.maxFamScroll) {
-                    fontListScroll++;
-                    window.Repaint();
-                } else if (y >= m.listY && y < m.botArrowY) {
-                    const row = Math.floor((y - m.listY) / m.rowH);
-                    const idx = fontListScroll + row;
-                    if (idx >= 0 && idx < PL_SETTINGS.fontList.length) {
-                        fontSelectedFamily = PL_SETTINGS.fontList.at(idx);
-                        window.Repaint();
-                    }
                 }
                 return true;
             }
             if (x >= m.sizeX && x <= m.sizeX + m.sizeW) {
                 const szRowH = Math.floor(m.totalListH / PL_SETTINGS.fontSizes.length);
-                const sIdx = Math.floor((y - m.topArrowY) / szRowH);
+                const sIdx = Math.floor((y - m.listY) / szRowH);
                 if (sIdx >= 0 && sIdx < PL_SETTINGS.fontSizes.length) {
                     fontSelectedSize = PL_SETTINGS.fontSizes.at(sIdx);
                     window.Repaint();
@@ -1922,30 +2482,35 @@ function handle_modal_lbtn_down(x, y) {
             apply_selected_effect_settings();
             return true;
         }
-        if (y >= m.topArrowY && y < m.botArrowY + m.arrowH && x >= m.listX && x <= m.listX + m.listW) {
-            if (y < m.listY && effectListScroll > 0) {
-                effectListScroll--;
+        if (m.hasSb && x >= m.sbRect.x - 3 && x <= m.sbRect.x + m.sbRect.w + 3 &&
+            y >= m.sbRect.y && y <= m.sbRect.y + m.sbRect.h) {
+            effectSbDrag = true;
+            if (y >= m.sbRect.thumbY && y <= m.sbRect.thumbY + m.sbRect.thumbH) {
+                effectSbGrabOffset = y - m.sbRect.thumbY;
+            } else {
+                effectSbGrabOffset = Math.round(m.sbRect.thumbH / 2);
+                set_effect_scroll_from_y(y, m);
+            }
+            window.Repaint();
+            return true;
+        }
+        if (y >= m.listY && y < m.listY + m.listH && x >= m.listX && x <= m.listX + (m.listContentW || m.listW)) {
+            const row = Math.floor((y - m.listY) / m.rowH);
+            const idx = effectListScroll + row;
+            if (idx >= 0 && idx < effectItemsList.length) {
+                effectSelectedId = effectItemsList.at(idx).id;
+                effectPreviewSeed = Math.floor(Math.random() * 1000000);
+                update_effect_preview_timer();
+                const previewTheme = Object.assign({}, uiTheme, {
+                    effect: effectSelectedId,
+                    effectSeed: effectPreviewSeed
+                });
+                window.NotifyOthers("preload_effect", JSON.stringify(previewTheme));
                 window.Repaint();
-            } else if (y >= m.botArrowY && effectListScroll < m.maxScroll) {
-                effectListScroll++;
-                window.Repaint();
-            } else if (y >= m.listY && y < m.botArrowY) {
-                const row = Math.floor((y - m.listY) / m.rowH);
-                const idx = effectListScroll + row;
-                if (idx >= 0 && idx < effectItemsList.length) {
-                    effectSelectedId = effectItemsList.at(idx).id;
-                    effectPreviewSeed = Math.floor(Math.random() * 1000000);
-                    update_effect_preview_timer();
-                    const previewTheme = Object.assign({}, uiTheme, {
-                        effect: effectSelectedId,
-                        effectSeed: effectPreviewSeed
-                    });
-                    window.NotifyOthers("preload_effect", JSON.stringify(previewTheme));
-                    window.Repaint();
-                }
             }
             return true;
         }
+
         return true;
     }
     return false;
@@ -1973,7 +2538,25 @@ function handle_modal_lbtn_up() {
         }
         return true;
     }
-    if (fontModalOpen || effectModalOpen) {
+    if (fontModalOpen) {
+        if (fontSbDrag) {
+            fontSbDrag = false;
+            window.Repaint();
+        }
+        return true;
+    }
+    if (effectModalOpen) {
+        if (effectSbDrag) {
+            effectSbDrag = false;
+            window.Repaint();
+        }
+        return true;
+    }
+    if (eqPresetModalOpen) {
+        if (eqPresetSbDrag) {
+            eqPresetSbDrag = false;
+            window.Repaint();
+        }
         return true;
     }
     return false;
@@ -2003,6 +2586,17 @@ function handle_modal_lbtn_dblclk(x, y) {
         }
         return true;
     }
+    if (eqPresetModalOpen) {
+        const m = get_eq_preset_modal_layout(window.Width, window.Height);
+        if (y >= m.listY && y < m.listY + m.visibleRows * m.rowH && x >= m.x + 10 && x < m.contentRight - 26) {
+            const row = Math.floor((y - m.listY) / m.rowH);
+            const idx = eqPresetScroll + row;
+            if (idx >= 0 && idx < eqPresetList.length) {
+                open_rename_eq_preset_dialog(idx, eqPresetList.at(idx).name);
+            }
+        }
+        return true;
+    }
     return is_any_modal_open();
 }
 
@@ -2015,6 +2609,18 @@ function handle_modal_rbtn_up(x, y) {
             const idx = presetScroll + row;
             if (idx >= 0 && idx < uiPresets.length) {
                 presetSelectedIdx = idx;
+                window.Repaint();
+            }
+        }
+        return true;
+    }
+    if (eqPresetModalOpen) {
+        const m = get_eq_preset_modal_layout(window.Width, window.Height);
+        if (y >= m.listY && y < m.listY + m.visibleRows * m.rowH && x >= m.x + 10 && x < m.contentRight - 26) {
+            const row = Math.floor((y - m.listY) / m.rowH);
+            const idx = eqPresetScroll + row;
+            if (idx >= 0 && idx < eqPresetList.length) {
+                eqPresetSelectedIdx = idx;
                 window.Repaint();
             }
         }
@@ -2065,7 +2671,13 @@ function repaint_modal_list_rows(m, scrollPos, visRows, idx1, idx2) {
     }
 }
 
+let lastModalMoveMs = 0;
 function handle_modal_move(x, y, mask) {
+    const nowModalMs = Date.now();
+    if (!inputMouseSelecting && !presetSbDrag && !chapSbDrag && !eqPresetSbDrag && !fontSbDrag && !effectSbDrag && (nowModalMs - lastModalMoveMs) < 25) {
+        return true;
+    }
+    lastModalMoveMs = nowModalMs;
     if (inputModalOpen) {
         const m = get_input_modal_layout(window.Width, window.Height);
         if (inputMouseSelecting) {
@@ -2202,6 +2814,17 @@ function handle_modal_move(x, y, mask) {
     }
     if (fontModalOpen) {
         const m = get_font_modal_layout(window.Width, window.Height);
+        if (fontSbDrag) {
+            if (mask & 1) set_font_scroll_from_y(y, m);
+            else fontSbDrag = false;
+            return true;
+        }
+        const prevSbH = fontSbHover;
+        fontSbHover = (m.hasSb && x >= m.sbRect.x - 3 && x <= m.sbRect.x + m.sbRect.w + 3 &&
+            y >= m.sbRect.y && y <= m.sbRect.y + m.sbRect.h);
+        if (prevSbH !== fontSbHover) {
+            repaint_modal_rect(m);
+        }
         const prevFam = fontHoverFamIdx, prevSz = fontHoverSizeIdx, prevUp = fontUpHover, prevDn = fontDownHover;
         const prevClH = fontCloseHover, prevApH = fontApplyHover;
         fontCloseHover = (x >= m.closeRect.x && x <= m.closeRect.x + m.closeRect.w && y >= m.closeRect.y && y <= m.closeRect.y + m.closeRect.h);
@@ -2210,24 +2833,19 @@ function handle_modal_move(x, y, mask) {
         fontHoverSizeIdx = -1;
         fontUpHover = false;
         fontDownHover = false;
-        if (y >= m.topArrowY && y < m.botArrowY + m.arrowH) {
-            if (x >= m.famX && x <= m.famX + m.famW) {
-                if (y < m.listY) {
-                    fontUpHover = true;
-                } else if (y >= m.botArrowY) {
-                    fontDownHover = true;
-                } else {
-                    const idx = fontListScroll + Math.floor((y - m.listY) / m.rowH);
-                    if (idx >= 0 && idx < PL_SETTINGS.fontList.length)
-                        fontHoverFamIdx = idx;
-                }
+        if (!fontSbHover && y >= m.listY && y < m.listY + m.listH) {
+            if (x >= m.famX && x <= m.famX + (m.famContentW || m.famW)) {
+                const idx = fontListScroll + Math.floor((y - m.listY) / m.rowH);
+                if (idx >= 0 && idx < PL_SETTINGS.fontList.length)
+                    fontHoverFamIdx = idx;
             } else if (x >= m.sizeX && x <= m.sizeX + m.sizeW) {
                 const szRowH = Math.floor(m.totalListH / PL_SETTINGS.fontSizes.length);
-                const sIdx = Math.floor((y - m.topArrowY) / szRowH);
+                const sIdx = Math.floor((y - m.listY) / szRowH);
                 if (sIdx >= 0 && sIdx < PL_SETTINGS.fontSizes.length)
                     fontHoverSizeIdx = sIdx;
             }
         }
+
         if (prevSz !== fontHoverSizeIdx || prevUp !== fontUpHover || prevDn !== fontDownHover ||
             prevClH !== fontCloseHover || prevApH !== fontApplyHover) {
             repaint_modal_rect(m);
@@ -2238,6 +2856,17 @@ function handle_modal_move(x, y, mask) {
     }
     if (effectModalOpen) {
         const m = get_effect_modal_layout(window.Width, window.Height);
+        if (effectSbDrag) {
+            if (mask & 1) set_effect_scroll_from_y(y, m);
+            else effectSbDrag = false;
+            return true;
+        }
+        const prevSbH = effectSbHover;
+        effectSbHover = (m.hasSb && x >= m.sbRect.x - 3 && x <= m.sbRect.x + m.sbRect.w + 3 &&
+            y >= m.sbRect.y && y <= m.sbRect.y + m.sbRect.h);
+        if (prevSbH !== effectSbHover) {
+            repaint_modal_rect(m);
+        }
         const prevEff = effectHoverIdx, prevEffUp = effectUpHover, prevEffDn = effectDownHover;
         const prevClH = effectCloseHover, prevApH = effectApplyHover;
         effectCloseHover = (x >= m.closeRect.x && x <= m.closeRect.x + m.closeRect.w && y >= m.closeRect.y && y <= m.closeRect.y + m.closeRect.h);
@@ -2245,17 +2874,12 @@ function handle_modal_move(x, y, mask) {
         effectHoverIdx = -1;
         effectUpHover = false;
         effectDownHover = false;
-        if (y >= m.topArrowY && y < m.botArrowY + m.arrowH && x >= m.listX && x <= m.listX + m.listW) {
-            if (y < m.listY) {
-                effectUpHover = true;
-            } else if (y >= m.botArrowY) {
-                effectDownHover = true;
-            } else {
-                const idx = effectListScroll + Math.floor((y - m.listY) / m.rowH);
-                if (idx >= 0 && idx < effectItemsList.length)
-                    effectHoverIdx = idx;
-            }
+        if (!effectSbHover && y >= m.listY && y < m.listY + m.listH && x >= m.listX && x <= m.listX + (m.listContentW || m.listW)) {
+            const idx = effectListScroll + Math.floor((y - m.listY) / m.rowH);
+            if (idx >= 0 && idx < effectItemsList.length)
+                effectHoverIdx = idx;
         }
+
         if (prevEffUp !== effectUpHover || prevEffDn !== effectDownHover ||
             prevClH !== effectCloseHover || prevApH !== effectApplyHover) {
             repaint_modal_rect(m);
@@ -2264,7 +2888,48 @@ function handle_modal_move(x, y, mask) {
         }
         return true;
     }
-
+    if (eqPresetModalOpen) {
+        const m = get_eq_preset_modal_layout(window.Width, window.Height);
+        if (eqPresetSbDrag) {
+            if (mask & 1)
+                set_eq_preset_scroll_from_y(y, m);
+            else
+                eqPresetSbDrag = false;
+            return true;
+        }
+        const prevSbH = eqPresetSbHover, prevClH = eqPresetCloseHover, prevSvH = eqPresetSaveHover, prevOwH = eqPresetOverwriteHover, prevRsH = eqPresetResetHover;
+        eqPresetSbHover = (m.hasSb && x >= m.sbRect.x - 4 && x <= m.sbRect.x + m.sbRect.w + 4 &&
+            y >= m.sbRect.y && y <= m.sbRect.y + m.sbRect.h);
+        eqPresetCloseHover = (x >= m.closeRect.x && x <= m.closeRect.x + m.closeRect.w &&
+            y >= m.closeRect.y && y <= m.closeRect.y + m.closeRect.h);
+        eqPresetSaveHover = (x >= m.saveRect.x && x <= m.saveRect.x + m.saveRect.w &&
+            y >= m.saveRect.y && y <= m.saveRect.y + m.saveRect.h);
+        eqPresetOverwriteHover = (x >= m.overwriteRect.x && x <= m.overwriteRect.x + m.overwriteRect.w &&
+            y >= m.overwriteRect.y && y <= m.overwriteRect.y + m.overwriteRect.h);
+        eqPresetResetHover = (x >= m.resetRect.x && x <= m.resetRect.x + m.resetRect.w &&
+            y >= m.resetRect.y && y <= m.resetRect.y + m.resetRect.h);
+        const prevHov = eqPresetHoverIdx;
+        const prevDelHov = eqPresetDeleteHoverIdx;
+        eqPresetHoverIdx = -1;
+        eqPresetDeleteHoverIdx = -1;
+        if (!eqPresetSbHover && y >= m.listY && y < m.listY + m.visibleRows * m.rowH && x >= m.x + 10 && x < m.contentRight) {
+            const row = Math.floor((y - m.listY) / m.rowH);
+            const idx = eqPresetScroll + row;
+            if (idx >= 0 && idx < eqPresetList.length) {
+                eqPresetHoverIdx = idx;
+                if (x >= m.contentRight - 26) {
+                    eqPresetDeleteHoverIdx = idx;
+                }
+            }
+        }
+        const btnsChanged = (prevSbH !== eqPresetSbHover || prevClH !== eqPresetCloseHover || prevSvH !== eqPresetSaveHover || prevOwH !== eqPresetOverwriteHover || prevRsH !== eqPresetResetHover);
+        if (btnsChanged) {
+            repaint_modal_rect(m);
+        } else if (prevHov !== eqPresetHoverIdx || prevDelHov !== eqPresetDeleteHoverIdx) {
+            repaint_modal_list_rows(m, eqPresetScroll, m.visibleRows, prevHov, eqPresetHoverIdx);
+        }
+        return true;
+    }
     return false;
 }
 
@@ -2311,6 +2976,14 @@ function handle_modal_wheel(delta) {
         const m = get_effect_modal_layout(window.Width, window.Height);
         if (m.maxScroll > 0) {
             effectListScroll = Math.max(0, Math.min(m.maxScroll, effectListScroll - (delta > 0 ? 1 : -1)));
+            schedule_modal_wheel_repaint(m);
+        }
+        return true;
+    }
+    if (eqPresetModalOpen) {
+        const m = get_eq_preset_modal_layout(window.Width, window.Height);
+        if (m.hasSb) {
+            eqPresetScroll = Math.max(0, Math.min(m.maxScroll, eqPresetScroll - (delta > 0 ? 1 : -1)));
             schedule_modal_wheel_repaint(m);
         }
         return true;
@@ -2655,6 +3328,36 @@ function handle_modal_key_down(vk) {
         }
         return true;
     }
+    if (eqPresetModalOpen) {
+        if (vk === VK_SPACE)
+            return true;
+        if (vk === VK_ESCAPE) {
+            eqPresetModalOpen = false;
+            window.NotifyOthers("modal_closed", "");
+            window.Repaint();
+            return true;
+        }
+        if ((vk === VK_UP || vk === VK_DOWN) && eqPresetList.length > 0) {
+            const delta = (vk === VK_UP) ? -1 : 1;
+            let baseIdx = eqPresetSelectedIdx >= 0 ? eqPresetSelectedIdx : eqPresetHoverIdx;
+            const nextIdx = Math.max(0, Math.min(eqPresetList.length - 1, (baseIdx < 0 ? 0 : baseIdx + delta)));
+            eqPresetHoverIdx = nextIdx;
+            const m = get_eq_preset_modal_layout(window.Width, window.Height);
+            if (nextIdx < eqPresetScroll)
+                eqPresetScroll = nextIdx;
+            else if (nextIdx >= eqPresetScroll + m.visibleRows)
+                eqPresetScroll = nextIdx - m.visibleRows + 1;
+            apply_eq_preset_by_index(nextIdx);
+            return true;
+        }
+        if (vk === VK_RETURN) {
+            if (eqPresetSelectedIdx >= 0 && eqPresetSelectedIdx < eqPresetList.length) {
+                apply_eq_preset_by_index(eqPresetSelectedIdx);
+            }
+            return true;
+        }
+        return true;
+    }
     return false;
 }
 function handle_modal_notify(name, info) {
@@ -2791,6 +3494,39 @@ function handle_modal_notify(name, info) {
         } catch (e) { }
         return true;
     }
+    if (name === "open_eq_presets") {
+        try {
+            const payload = JSON.parse(info);
+            inputModalOpen = false;
+            stop_input_caret_timer();
+            confirmModalOpen = false;
+            presetModalOpen = false;
+            chapModalOpen = false;
+            fontModalOpen = false;
+            effectModalOpen = false;
+            clear_preview_effect_cache();
+            eqPresetList = Array.isArray(payload.presets) ? payload.presets : new Array();
+            eqPresetEnabled = Boolean(payload.enabled);
+            eqPresetActiveName = String(payload.activeName || "");
+            eqPresetCurrentBands = Array.isArray(payload.bands) ? payload.bands : new Array(18).fill(0);
+            eqPresetScroll = 0;
+            eqPresetSelectedIdx = -1;
+            eqPresetHoverIdx = -1;
+            eqPresetDeleteHoverIdx = -1;
+            for (let k = 0; k < eqPresetList.length; k++) {
+                const item = eqPresetList.at(k);
+                if ((eqPresetActiveName && item.name === eqPresetActiveName) ||
+                    (!eqPresetActiveName && is_same_eq_bands_modal(eqPresetCurrentBands, item.vals))) {
+                    eqPresetSelectedIdx = k;
+                    eqPresetScroll = Math.max(0, k - 2);
+                    break;
+                }
+            }
+            eqPresetModalOpen = true;
+            window.Repaint();
+        } catch (e) { }
+        return true;
+    }
     if (name === "modal_char") {
         if (is_any_modal_open()) {
             handle_modal_char(Number(info));
@@ -2853,6 +3589,7 @@ function open_playlist_search() {
         presetModalOpen = false;
         chapModalOpen = false;
         fontModalOpen = false;
+        eqPresetModalOpen = false;
         effectModalOpen = false;
         if (typeof update_effect_preview_timer === "function") {
             update_effect_preview_timer();
@@ -3137,7 +3874,18 @@ function dispose_modals_resources() {
             Reflect.deleteProperty(fontPreviewItemCache, k);
         }
     }
+    for (const k in modalCheckCache) {
+        if (Object.prototype.hasOwnProperty.call(modalCheckCache, k)) {
+            const bmp = Object.getOwnPropertyDescriptor(modalCheckCache, k).value;
+            if (bmp && typeof bmp.Dispose === "function") {
+                try {
+                    bmp.Dispose();
+                } catch (e) { }
+            }
+            Reflect.deleteProperty(modalCheckCache, k);
+        }
+    }
+    clear_eq_mini_bar_cache();
     clear_effect_preview_bmp();
     clear_modal_base_bmp();
 }
-

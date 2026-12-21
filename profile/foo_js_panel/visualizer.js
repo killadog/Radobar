@@ -1724,7 +1724,7 @@ function on_notify_data(name, info) {
         isModalOpenInPlaylist = false;
         return;
     }
-    if (name === "modal_opened" || name === "open_theme_presets" || name === "open_font_settings" || name === "open_effect_settings" || name === "open_eq_presets" || name === "open_input_dialog" || name === "open_confirm_dialog") {
+    if (name === "modal_opened" || name === "open_theme_presets" || name === "open_font_settings" || name === "open_effect_settings" || name === "open_eq_presets" || name === "open_input_dialog" || name === "open_confirm_dialog" || name === "open_track_info_modal") {
         isModalOpenInPlaylist = true;
         return;
     }

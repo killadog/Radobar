@@ -1524,7 +1524,7 @@ function on_notify_data(name, info) {
         } catch (e) { }
     } else if (name === "modal_closed") {
         isModalOpenInPlaylist = false;
-    } else if (name === "modal_opened" || name === "open_theme_presets" || name === "open_font_settings" || name === "open_effect_settings" || name === "open_input_dialog" || name === "open_confirm_dialog" || name === "open_eq_presets") {
+    } else if (name === "modal_opened" || name === "open_theme_presets" || name === "open_font_settings" || name === "open_effect_settings" || name === "open_input_dialog" || name === "open_confirm_dialog" || name === "open_eq_presets" || name === "open_track_info_modal") {
         isModalOpenInPlaylist = true;
     } else if (name === "confirm_dialog_result") {
         if (info === "pm_delete_playlist" && pendingDeletePlaylistIdx >= 0) {

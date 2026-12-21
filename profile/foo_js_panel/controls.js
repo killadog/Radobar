@@ -59,9 +59,25 @@ if (typeof set_active_language === "function") {
 let fontVol = gdi.Font(uiTheme.fontFamily || CTRL_SETTINGS.fontFamily, Math.max(9, (uiTheme.fontSize || 13) - 2), 0);
 const fontRepeatOne = gdi.Font("Segoe UI", 27, 1);
 
+function clear_ctrl_shape_caches() {
+    for (const k in circleCache) {
+        if (circleCache[k]) { try { circleCache[k].Dispose(); } catch (e) { } }
+        delete circleCache[k];
+    }
+    for (const k in gearCache) {
+        if (gearCache[k]) { try { gearCache[k].Dispose(); } catch (e) { } }
+        delete gearCache[k];
+    }
+    for (const k in repeatIconCache) {
+        if (repeatIconCache[k]) { try { repeatIconCache[k].Dispose(); } catch (e) { } }
+        delete repeatIconCache[k];
+    }
+}
+
 function rebuild_ctrl_fonts() {
     const fam = uiTheme.fontFamily || CTRL_SETTINGS.fontFamily;
     const baseSize = uiTheme.fontSize || 13;
+    if (fontVol && typeof fontVol.Dispose === "function") { try { fontVol.Dispose(); } catch (e) { } }
     fontVol = gdi.Font(fam, Math.max(9, baseSize - 2), 0);
 }
 
@@ -1109,13 +1125,14 @@ function on_notify_data(name, info) {
             if (typeof set_active_language === "function" && uiTheme.lang) {
                 set_active_language(uiTheme.lang);
             }
+            clear_ctrl_shape_caches();
             rebuild_ctrl_fonts();
             reset_matte_cache();
             window.Repaint();
         } catch (e) { }
     } else if (name === "modal_closed") {
         isModalOpenInPlaylist = false;
-    } else if (name === "modal_opened" || name === "open_podcast_chapters" || name === "open_eq_presets") {
+    } else if (name === "modal_opened" || name === "open_podcast_chapters" || name === "open_eq_presets" || name === "open_track_info_modal") {
         isModalOpenInPlaylist = true;
     } else if (name === "manual_track_switch") {
         lastManualSwitchMs = Date.now();

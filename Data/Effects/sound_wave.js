@@ -68,26 +68,27 @@ function swRender(gr, w, h, theme) {
     const high = (isPlaying && audio) ? audio.high : 0;
 
     const pos = (typeof get_panel_global_pos === "function") ? get_panel_global_pos() : { x: 0, y: 0 };
-    const winSz = swGetTotalWindowSize(w, h, pos);
-
     const isPreviewBox = (w <= 460 && h <= 100 && pos.x === 0 && pos.y === 0);
+    const winSz = isPreviewBox ? null : swGetTotalWindowSize(w, h, pos);
+
     const sceneW = isPreviewBox ? w : winSz.w;
     const sceneH = isPreviewBox ? h : winSz.h;
     const offX = isPreviewBox ? 0 : pos.x;
     const offY = isPreviewBox ? 0 : pos.y;
 
     const t = Date.now() * 0.0018;
-    const horizonY = Math.round(sceneH * 0.50);
-    const colStep = isPreviewBox ? 10 : 22;
+    const horizonY = (sceneH * 0.50) | 0;
+    const colStep = isPreviewBox ? 12 : 64;
     const startCol = Math.floor(offX / colStep) - 1;
     const endCol = Math.floor((offX + w) / colStep) + 1;
     const invSceneW = 1.0 / Math.max(1, sceneW);
     const freq1 = isPreviewBox ? 0.018 : 0.007;
     const freq2 = isPreviewBox ? 0.036 : 0.015;
-    const maxSwing = isPreviewBox ? 56 : Math.round(sceneH * 0.68);
-    const drawW = colStep + 6;
+    const maxSwing = isPreviewBox ? 56 : ((sceneH * 0.68) | 0);
+    const drawW = colStep + 8;
+    const shiftAmp = isPreviewBox ? 10 : (24 + bass * 55);
 
-    gr.SetInterpolationMode(2);
+    gr.SetInterpolationMode(0);
 
     for (let col = startCol; col <= endCol; col++) {
         const gx = col * colStep;
@@ -95,16 +96,17 @@ function swRender(gr, w, h, theme) {
         if (lx + colStep < 0 || lx > w)
             continue;
 
-        const normX = Math.max(0, Math.min(1, gx * invSceneW));
-        const wBass = Math.max(0, 1.0 - normX * 1.35);
-        const wHigh = Math.max(0, (normX - 0.25) * 1.35);
-        const wMid = 1.0 - Math.abs(normX - 0.5) * 1.4;
+        const normX = gx * invSceneW;
+        const clampedX = normX < 0 ? 0 : (normX > 1 ? 1 : normX);
+        const wBass = 1.0 - clampedX * 1.35;
+        const wHigh = (clampedX - 0.25) * 1.35;
+        const wMid = 1.0 - Math.abs(clampedX - 0.5) * 1.4;
 
-        const bandVal = Math.min(1.0,
-            bass * (0.45 + wBass * 0.65) +
-            mid * (0.35 + Math.max(0, wMid) * 0.65) +
-            high * (0.25 + wHigh * 0.75)
-        );
+        let bandVal =
+            bass * (0.45 + (wBass > 0 ? wBass * 0.65 : 0)) +
+            mid * (0.35 + (wMid > 0 ? wMid * 0.65 : 0)) +
+            high * (0.25 + (wHigh > 0 ? wHigh * 0.75 : 0));
+        if (bandVal > 1.0) bandVal = 1.0;
 
         const wave1 = Math.sin(gx * freq1 + t) * 0.5 + 0.5;
         const wave2 = Math.cos(gx * freq2 - t * 1.3) * 0.5 + 0.5;
@@ -112,18 +114,18 @@ function swRender(gr, w, h, theme) {
 
         const idleH = isPreviewBox ? (12 + ripple * 10) : (26 + ripple * 24);
         const beamH = (idleH + bandVal * ripple * maxSwing) | 0;
-        const shiftY = ((wave1 - 0.5) * (isPreviewBox ? 10 : (24 + bass * 55))) | 0;
+        const shiftY = ((wave1 - 0.5) * shiftAmp) | 0;
 
         const dstY = (horizonY + shiftY - (beamH >> 1) - offY) | 0;
         if (dstY + beamH < 0 || dstY > h)
             continue;
 
         const baseA = 42 + bandVal * 135;
-        const alpha = Math.min(225, (baseA * (0.65 + ripple * 0.35)) | 0);
+        const alpha = (baseA * (0.65 + ripple * 0.35)) | 0;
         if (alpha <= 3)
             continue;
 
-        gr.DrawImage(strip, lx - 3, dstY, drawW, beamH, 2, 0, 12, 256, 0, alpha);
+        gr.DrawImage(strip, lx - 4, dstY, drawW, beamH, 2, 0, 12, 256, 0, alpha > 225 ? 225 : alpha);
     }
 }
 

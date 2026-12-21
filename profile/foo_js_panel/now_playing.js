@@ -199,7 +199,7 @@ function get_cover_backdrop_bmp(iw, ih, glowCol) {
 
     if (!coverBackdropCache[key]) {
         const keys = Object.keys(coverBackdropCache);
-        if (keys.length > 20) {
+        if (keys.length > 4) {
             for (let k = 0; k < keys.length; k++) {
                 const entry = coverBackdropCache[keys[k]];
                 if (entry && entry.bmp && typeof entry.bmp.Dispose === "function") {
@@ -274,11 +274,18 @@ function rebuild_np_fonts() {
     const fam = uiTheme.fontFamily || NP_SETTINGS.fontFamily;
     const baseSz = uiTheme.fontSize || 13;
     const delta = baseSz - 13;
+    const oldFonts = [fontTop, fontBottom, fontChapter, fontTime];
+    for (let i = 0; i < oldFonts.length; i++) {
+        if (oldFonts[i] && typeof oldFonts[i].Dispose === "function") {
+            try { oldFonts[i].Dispose(); } catch (e) { }
+        }
+    }
     fontTop = gdi.Font(fam, Math.max(12, NP_SETTINGS.topFontSize + delta), NP_SETTINGS.topFontBold);
     fontBottom = gdi.Font(fam, Math.max(10, NP_SETTINGS.bottomFontSize + delta), NP_SETTINGS.bottomFontBold);
     fontChapter = gdi.Font(fam, Math.max(9, NP_SETTINGS.chapterFontSize + delta), NP_SETTINGS.chapterFontBold);
     fontTime = gdi.Font(fam, Math.max(9, NP_SETTINGS.timeFontSize + delta), 0);
 }
+
 rebuild_np_fonts();
 const tfArtist = fb.TitleFormat("[%artist%]");
 const tfAlbumTitle = fb.TitleFormat("[%album% · ]%title%[ · $year(%date%)]");
@@ -650,6 +657,113 @@ let lockedStationName = "";
 let lockedRadioArt = null;
 let currentArt = null;
 let prevArt = null;
+let npOnlineArtTimer = null;
+let npOnlineArtCancel = null;
+let npOnlineArtQueryKey = "";
+let npOnlineArtImgPath = "";
+let npHasOnlineTrackArt = false;
+
+function stop_np_online_art_search() {
+    if (npOnlineArtTimer) {
+        window.ClearTimeout(npOnlineArtTimer);
+        npOnlineArtTimer = null;
+    }
+    if (typeof npOnlineArtCancel === "function") {
+        npOnlineArtCancel();
+        npOnlineArtCancel = null;
+    }
+}
+
+function schedule_np_online_art_search(h, debounceMs) {
+    stop_np_online_art_search();
+    if (!h)
+        return;
+
+    const radioMode = is_radio_handle(h);
+    let artist = "";
+    let title = "";
+    let album = "";
+
+    if (radioMode) {
+        const stName = String(lockedStationName || tfRadioTop.EvalWithMetadb(h) || "").trim();
+        const rawStream = fb.IsPlaying ? String(tfRadioBottom.Eval() || "").trim() : String(tfRadioBottom.EvalWithMetadb(h) || "").trim();
+        const parsed = parse_radio_stream_meta(rawStream, stName);
+        if (!parsed.hasTrack) {
+            npOnlineArtQueryKey = "";
+            npOnlineArtImgPath = "";
+            return;
+        }
+        artist = parsed.artist;
+        title = parsed.title;
+    } else {
+        artist = String(tfArtist.EvalWithMetadb(h) || "").trim();
+        title = String(tfPureTitle.EvalWithMetadb(h) || "").trim();
+        album = String(tfPureAlbum.EvalWithMetadb(h) || "").trim();
+    }
+
+    if (!title && !artist)
+        return;
+
+    const qKey = (radioMode ? "R|" : "F|") + String(h.Path).toLowerCase() + "|" + artist.toLowerCase() + "|" + title.toLowerCase();
+    if (qKey === npOnlineArtQueryKey && npOnlineArtImgPath && utils.IsFile(npOnlineArtImgPath)) {
+        if (!npHasOnlineTrackArt) {
+            const cachedBmp = load_image_unlocked(npOnlineArtImgPath, 160);
+            if (cachedBmp) {
+                npHasOnlineTrackArt = true;
+                artLoaded = true;
+                start_cover_fade(cachedBmp);
+                window.Repaint();
+            }
+        }
+        return;
+    }
+
+    npOnlineArtQueryKey = qKey;
+    npOnlineArtImgPath = "";
+
+    const delay = Math.max(10, debounceMs || 0);
+    npOnlineArtTimer = window.SetTimeout(function () {
+        npOnlineArtTimer = null;
+        if (typeof fetch_online_cover_async !== "function")
+            return;
+        npOnlineArtCancel = fetch_online_cover_async({
+            isRadio: radioMode,
+            artist: artist,
+            title: title,
+            album: album
+        }, function (foundPath) {
+            npOnlineArtCancel = null;
+            if (npOnlineArtQueryKey !== qKey)
+                return;
+            if (foundPath && utils.IsFile(foundPath)) {
+                npOnlineArtImgPath = foundPath;
+                const onlineBmp = load_image_unlocked(foundPath, 160);
+                if (onlineBmp) {
+                    npHasOnlineTrackArt = true;
+                    artLoaded = true;
+                    start_cover_fade(onlineBmp);
+                    window.NotifyOthers("np_online_cover_updated", JSON.stringify({
+                        path: String(h.Path || ""),
+                        isRadio: radioMode,
+                        artist: artist,
+                        title: title,
+                        imgPath: foundPath
+                    }));
+                    window.Repaint();
+                }
+            } else {
+                npOnlineArtImgPath = "";
+                if (npHasOnlineTrackArt) {
+                    npHasOnlineTrackArt = false;
+                    const fallbackImg = radioMode ? find_radio_cover(h) : null;
+                    start_cover_fade(fallbackImg);
+                    window.Repaint();
+                }
+            }
+        });
+    }, delay);
+}
+
 let currentArtGlowCol = null;
 let prevArtGlowCol = null;
 let artAlpha = 255;
@@ -870,6 +984,10 @@ function start_radio_cover_timer() {
 }
 function load_cover(forceReload) {
     stop_retry_timer();
+    stop_np_online_art_search();
+    npHasOnlineTrackArt = false;
+    npOnlineArtQueryKey = "";
+    npOnlineArtImgPath = "";
     const h = fb.GetNowPlaying() || fb.GetFocusItem();
     if (!h) {
         currentArtPath = "";
@@ -898,6 +1016,9 @@ function load_cover(forceReload) {
         if (!img) {
             start_radio_cover_timer();
         }
+        if (fb.IsPlaying) {
+            schedule_np_online_art_search(h, 1500);
+        }
     } else {
         lockedStationUrl = "";
         lockedStationName = "";
@@ -909,14 +1030,22 @@ function load_cover(forceReload) {
 function on_get_album_art_done(handle, id, image) {
     if (handle && handle.Path === currentArtPath) {
         artLoaded = true;
-        start_cover_fade(image);
-        window.Repaint();
+        if (image) {
+            npHasOnlineTrackArt = false;
+            start_cover_fade(image);
+            window.Repaint();
+        } else {
+            start_cover_fade(null);
+            window.Repaint();
+            schedule_np_online_art_search(handle, 250);
+        }
     } else if (image && typeof image.Dispose === "function") {
         try {
             image.Dispose();
         } catch (e) { }
     }
 }
+
 function sync_radio_station(isNewTrack) {
     if (!is_radio()) {
         lockedStationUrl = "";
@@ -968,7 +1097,16 @@ let npCachedChapLabel = "";
 let npCachedChapW = 0;
 let npCachedChapFontSig = "";
 
-function clear_np_scene_cache() { }
+function clear_np_scene_cache() {
+    for (const k in knobCache) {
+        if (knobCache[k]) { try { knobCache[k].Dispose(); } catch (e) { } }
+        delete knobCache[k];
+    }
+    for (const k in tooltipBgCache) {
+        if (tooltipBgCache[k]) { try { tooltipBgCache[k].Dispose(); } catch (e) { } }
+        delete tooltipBgCache[k];
+    }
+}
 
 function on_paint(gr) {
     if (typeof dbg_paint_start === "function") dbg_paint_start();
@@ -1237,10 +1375,71 @@ function on_mouse_lbtn_down(x, y) {
         is_dragging = true;
         hoverBarX = x;
         seek_by_x(x);
-    } else {
-        fb.PlayOrPause();
+    } else if (fb.IsPlaying || lastState.hasData) {
+        open_np_track_info_modal();
     }
 }
+const tfPureTitle = fb.TitleFormat("[%title%]");
+const tfPureAlbum = fb.TitleFormat("[%album%]");
+const tfPureDate = fb.TitleFormat("[$year(%date%)]");
+const tfEmbeddedLyrics = fb.TitleFormat("$if3(%lyrics%,%unsynced lyrics%,%synced lyrics%)");
+
+function open_np_track_info_modal() {
+    const h = fb.GetNowPlaying() || fb.GetFocusItem();
+    const radioMode = fb.IsPlaying ? is_radio() : lastState.wasRadio;
+    let artist = "";
+    let title = "";
+    let album = "";
+    let year = "";
+    let embeddedLyrics = "";
+    let path = h ? String(h.Path || "") : "";
+    let subSong = h ? Number(h.SubSong || 0) : 0;
+    let plIndex = -1;
+    let rowIndex = -1;
+
+    if (fb.IsPlaying) {
+        const loc = plman.GetPlayingItemLocation();
+        if (loc.IsValid) {
+            plIndex = loc.PlaylistIndex;
+            rowIndex = loc.PlaylistItemIndex;
+        }
+    } else {
+        plIndex = plman.ActivePlaylist;
+        rowIndex = plIndex >= 0 ? plman.GetPlaylistFocusItemIndex(plIndex) : -1;
+    }
+
+    if (radioMode) {
+        const stName = String(lockedStationName || lastState.topText || "").trim();
+        const liveBot = fb.IsPlaying ? String(tfRadioBottom.Eval() || "").trim() : "";
+        const rawStream = String(lastState.bottomText || liveBot || "").trim();
+        const parsed = parse_radio_stream_meta(rawStream, stName);
+        artist = parsed.artist;
+        title = parsed.title;
+        album = stName;
+    } else if (h) {
+        artist = String(tfArtist.EvalWithMetadb(h) || "").trim();
+        title = String(tfPureTitle.EvalWithMetadb(h) || "").trim();
+        album = String(tfPureAlbum.EvalWithMetadb(h) || "").trim();
+        year = String(tfPureDate.EvalWithMetadb(h) || "").trim();
+        embeddedLyrics = String(tfEmbeddedLyrics.EvalWithMetadb(h) || "").trim();
+    }
+
+    isModalOpenInPlaylist = true;
+    window.NotifyOthers("open_track_info_modal", JSON.stringify({
+        isRadio: radioMode,
+        artist: artist,
+        title: title,
+        album: album,
+        year: year,
+        embeddedLyrics: embeddedLyrics,
+        onlineArtPath: (npHasOnlineTrackArt && npOnlineArtImgPath && utils.IsFile(npOnlineArtImgPath)) ? npOnlineArtImgPath : "",
+        path: path,
+        subSong: subSong,
+        plIndex: plIndex,
+        rowIndex: rowIndex
+    }));
+}
+
 function on_mouse_rbtn_up(x, y) {
     if (utils.IsKeyPressed(VK_SHIFT))
         return false;
@@ -1251,25 +1450,6 @@ function on_mouse_rbtn_up(x, y) {
     } else {
         menu.AppendMenuItem(0x0001, 10, L("np_chapters_none", lastChapterDebug || L("np_no_data")));
     }
-    const rawSearchSrc = is_radio()
-        ? String(lastState.bottomText || "")
-        : (String(lastState.topText || "") + " " + String(tfArtist.Eval() ? fb.TitleFormat("%title%").Eval() : ""));
-    const searchQueryRaw = rawSearchSrc.split("\u00B7").join(" ").replace(/\s+/g, " ").trim();
-    const rawSearchQueryWithSep = is_radio()
-        ? String(lastState.bottomText || "").trim()
-        : (String(lastState.topText || "").trim() && fb.TitleFormat("%title%").Eval().trim()
-            ? (String(lastState.topText || "").trim() + " \u00B7 " + fb.TitleFormat("%title%").Eval().trim())
-            : searchQueryRaw);
-    if (searchQueryRaw !== "") {
-        menu.AppendMenuSeparator();
-        const searchSub = window.CreatePopupMenu();
-        searchSub.AppendMenuItem(0, 21, "Discogs");
-        searchSub.AppendMenuItem(0, 22, "MusicBrainz");
-        searchSub.AppendMenuItem(0, 23, "YouTube");
-        searchSub.AppendMenuItem(0, 24, "Yandex Music");
-        searchSub.AppendMenuItem(0, 25, "Google");
-        searchSub.AppendTo(menu, 0x0010, L("np_search_track"));
-    }
     menu.AppendMenuSeparator();
     menu.AppendMenuItem(0, 1, L("np_refresh_art"));
     menu.AppendMenuSeparator();
@@ -1277,9 +1457,7 @@ function on_mouse_rbtn_up(x, y) {
     menu.AppendMenuItem(0, 4, L("np_reset_total_traffic", format_bytes(totalRadioBytes)));
     menu.AppendMenuItem(0, 5, L("np_reset_total_time", format_time(totalRadioSeconds)));
     const idx = menu.TrackPopupMenu(x, y);
-    if (idx >= 21 && idx <= 25 && searchQueryRaw !== "") {
-        open_track_search_url(idx - 20, idx === 25 ? rawSearchQueryWithSep : searchQueryRaw);
-    } else if (idx === 10) {
+    if (idx === 10) {
         open_chapters_menu();
     } else if (idx === 1) {
         lockedStationUrl = '';
@@ -1381,6 +1559,56 @@ function on_key_down(vk) {
     return handle_common_keydown(vk);
 }
 
+function sync_open_track_info_if_needed() {
+    if (!isModalOpenInPlaylist)
+        return;
+    window.SetTimeout(function () {
+        const h = fb.GetNowPlaying();
+        if (!h)
+            return;
+        const radioMode = is_radio();
+        let artist = "";
+        let title = "";
+        let album = "";
+        let year = "";
+        let embeddedLyrics = "";
+        let plIndex = -1;
+        let rowIndex = -1;
+        const loc = plman.GetPlayingItemLocation();
+        if (loc.IsValid) {
+            plIndex = loc.PlaylistIndex;
+            rowIndex = loc.PlaylistItemIndex;
+        }
+        if (radioMode) {
+            const stName = String(lockedStationName || lastState.topText || "").trim();
+            const rawStream = String(tfRadioBottom.Eval() || lastState.bottomText || "").trim();
+            const parsed = parse_radio_stream_meta(rawStream, stName);
+            artist = parsed.artist;
+            title = parsed.title;
+            album = stName;
+        } else {
+            artist = String(tfArtist.EvalWithMetadb(h) || "").trim();
+            title = String(tfPureTitle.EvalWithMetadb(h) || "").trim();
+            album = String(tfPureAlbum.EvalWithMetadb(h) || "").trim();
+            year = String(tfPureDate.EvalWithMetadb(h) || "").trim();
+            embeddedLyrics = String(tfEmbeddedLyrics.EvalWithMetadb(h) || "").trim();
+        }
+        window.NotifyOthers("update_track_info_modal", JSON.stringify({
+            isRadio: radioMode,
+            artist: artist,
+            title: title,
+            album: album,
+            year: year,
+            embeddedLyrics: embeddedLyrics,
+            onlineArtPath: (npHasOnlineTrackArt && npOnlineArtImgPath && utils.IsFile(npOnlineArtImgPath)) ? npOnlineArtImgPath : "",
+            path: String(h.Path || ""),
+            subSong: Number(h.SubSong || 0),
+            plIndex: plIndex,
+            rowIndex: rowIndex
+        }));
+    }, 80);
+}
+
 function on_playback_new_track() {
     save_traffic();
     sessionRadioBytes = 0;
@@ -1389,8 +1617,10 @@ function on_playback_new_track() {
     schedule_refresh_chapters(true);
     load_cover(true);
     npLastTfEvalMs = 0;
+    sync_open_track_info_if_needed();
     window.Repaint();
 }
+
 function on_playback_stop(reason) {
     save_traffic();
     lastPlaybackPos = 0;
@@ -1447,11 +1677,24 @@ function on_playback_dynamic_info() {
 }
 function on_playback_dynamic_info_track() {
     sync_radio_station(false);
-    if (!currentArt)
+    const h = fb.GetNowPlaying();
+    if (h && is_radio_handle(h)) {
+        if (npHasOnlineTrackArt) {
+            npHasOnlineTrackArt = false;
+            const stationArt = find_radio_cover(h);
+            start_cover_fade(stationArt);
+        } else if (!currentArt) {
+            load_cover(false);
+        }
+        schedule_np_online_art_search(h, 1500);
+    } else if (!currentArt) {
         load_cover(false);
+    }
     npLastTfEvalMs = 0;
+    sync_open_track_info_if_needed();
     window.Repaint();
 }
+
 function on_focus(is_focused) {
     if (is_focused && !currentArt) {
         load_cover(true);
@@ -1496,7 +1739,7 @@ function on_notify_data(name, info) {
     } else if (name === "modal_closed") {
 
         isModalOpenInPlaylist = false;
-    } else if (name === "modal_opened" || name === "open_theme_presets" || name === "open_font_settings" || name === "open_effect_settings" || name === "open_input_dialog" || name === "open_confirm_dialog" || name === "open_eq_presets") {
+    } else if (name === "modal_opened" || name === "open_theme_presets" || name === "open_font_settings" || name === "open_effect_settings" || name === "open_input_dialog" || name === "open_confirm_dialog" || name === "open_eq_presets" || name === "open_track_info_modal") {
         isModalOpenInPlaylist = true;
     } else if (name === "confirm_dialog_result") {
         if (info === "np_reset_traffic") {
@@ -1515,10 +1758,42 @@ function on_notify_data(name, info) {
         clear_locked_radio_art();
         load_cover(true);
         window.Repaint();
+    } else if (name === "online_cover_found") {
+        try {
+            const d = JSON.parse(info);
+            if (!d || !d.imgPath || !utils.IsFile(d.imgPath))
+                return;
+            const h = fb.GetNowPlaying() || fb.GetFocusItem();
+            if (!h)
+                return;
+
+            let isMatch = false;
+            if (d.isRadio && is_radio_handle(h)) {
+                const liveBot = fb.IsPlaying ? String(tfRadioBottom.Eval() || "").trim() : String(lastState.bottomText || "").trim();
+                const parsed = parse_radio_stream_meta(liveBot, lockedStationName || lastState.topText || "");
+                isMatch = (
+                    String(d.artist || "").toLowerCase() === String(parsed.artist || "").toLowerCase() &&
+                    String(d.title || "").toLowerCase() === String(parsed.title || "").toLowerCase()
+                );
+            } else if (!d.isRadio && d.path) {
+                isMatch = (String(h.Path).toLowerCase() === String(d.path).toLowerCase());
+            }
+            if (isMatch) {
+                const onlineImg = load_image_unlocked(d.imgPath);
+                if (onlineImg) {
+                    npHasOnlineTrackArt = true;
+                    npOnlineArtImgPath = String(d.imgPath);
+                    artLoaded = true;
+                    start_cover_fade(onlineImg);
+                    window.Repaint();
+                }
+            }
+        } catch (e) { }
     } else if (name === "podcast_mode_changed") {
         schedule_refresh_chapters(true);
         window.Repaint();
     } else if (name === "request_open_podcast_chapters") {
+
         let req = null;
         try {
             req = JSON.parse(info);
@@ -1579,6 +1854,10 @@ if (fb.IsPlaying) {
 schedule_refresh_chapters(true);
 load_cover(true);
 function on_script_unload() {
+    stop_np_online_art_search();
+    if (typeof clear_online_art_disk_cache === "function") {
+        clear_online_art_disk_cache();
+    }
     if (fadeTimer) {
         window.ClearInterval(fadeTimer);
         fadeTimer = null;

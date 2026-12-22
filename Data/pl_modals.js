@@ -2307,6 +2307,109 @@ let trackInfoMouseX = -1;
 let trackInfoMouseY = -1;
 let trackInfoFetchTimer = null;
 let trackInfoReqId = "";
+let trackInfoSpinAngle = 0;
+let trackInfoSpinTimer = null;
+let trackInfoBioStartMs = 0;
+let trackInfoLyricsStartMs = 0;
+
+function update_track_info_spin_timer() {
+    const needSpin = Boolean(trackInfoModalOpen && (trackInfoBioLoading || trackInfoLoading));
+    if (needSpin) {
+        if (!trackInfoSpinTimer) {
+            trackInfoSpinTimer = window.SetInterval(function () {
+                if (!trackInfoModalOpen || (!trackInfoBioLoading && !trackInfoLoading)) {
+                    window.ClearInterval(trackInfoSpinTimer);
+                    trackInfoSpinTimer = null;
+                    return;
+                }
+                trackInfoSpinAngle = (trackInfoSpinAngle + 24) % 360;
+                const m = get_track_info_modal_layout(window.Width, window.Height);
+                repaint_modal_rect(m);
+            }, 45);
+        }
+    } else if (trackInfoSpinTimer) {
+        window.ClearInterval(trackInfoSpinTimer);
+        trackInfoSpinTimer = null;
+    }
+}
+
+const tiSpinnerCache = {};
+let tiSpinnerCacheSig = "";
+
+function clear_ti_spinner_ring_cache() {
+    for (const k in tiSpinnerCache) {
+        if (Object.prototype.hasOwnProperty.call(tiSpinnerCache, k)) {
+            const bmp = tiSpinnerCache[k];
+            if (bmp && typeof bmp.Dispose === "function") {
+                try { bmp.Dispose(); } catch (e) { }
+            }
+            delete tiSpinnerCache[k];
+        }
+    }
+    tiSpinnerCacheSig = "";
+}
+
+function get_ti_spinner_frame_bmp(size, accentCol, trackCol, stepIdx) {
+    const sig = size + "_" + (accentCol >>> 0) + "_" + (trackCol >>> 0);
+    if (tiSpinnerCacheSig !== sig) {
+        clear_ti_spinner_ring_cache();
+        tiSpinnerCacheSig = sig;
+    }
+    const key = String(stepIdx);
+    if (!tiSpinnerCache[key]) {
+        const scale = 4;
+        const big = size * scale;
+        const bmp = gdi.CreateImage(big, big);
+        const g = bmp.GetGraphics();
+        g.SetSmoothingMode(4);
+        const shift = -2;
+        const cx = big * 0.5 + shift;
+        const cy = big * 0.5 + shift;
+        const lw = Math.round(1.5 * scale);
+        const r = (size * 0.5 - 3) * scale;
+
+        g.DrawEllipse(cx - r, cy - r, r * 2, r * 2, lw, trackCol);
+
+        const arcSegs = 36;
+        const arcSpan = Math.PI * 0.72;
+        const startRad = ((stepIdx * 15) * Math.PI) / 180;
+        for (let j = 0; j < arcSegs; j++) {
+            const t1 = j / arcSegs;
+            const t2 = (j + 1) / arcSegs;
+            const a1 = startRad + t1 * arcSpan;
+            const a2 = startRad + t2 * arcSpan;
+            const alpha = Math.max(40, Math.round(255 * t2));
+            const segCol = ((alpha << 24) | (accentCol & 0x00FFFFFF)) >>> 0;
+            g.DrawLine(
+                cx + Math.cos(a1) * r,
+                cy + Math.sin(a1) * r,
+                cx + Math.cos(a2) * r,
+                cy + Math.sin(a2) * r,
+                lw,
+                segCol
+            );
+        }
+
+        bmp.ReleaseGraphics(g);
+        tiSpinnerCache[key] = bmp;
+    }
+    return tiSpinnerCache[key];
+}
+
+function draw_ti_loading_spinner(gr, cx, cy, radius, angleDeg, accentCol, trackCol, startMs, textCol) {
+    const box = Math.round(radius * 2 + 6);
+    const stepIdx = Math.floor(((angleDeg % 360) + 360) % 360 / 15) % 24;
+    const frameBmp = get_ti_spinner_frame_bmp(box, accentCol, trackCol, stepIdx);
+    if (frameBmp) {
+        gr.SetInterpolationMode(7);
+        gr.DrawImage(frameBmp, Math.round(cx - box * 0.5), Math.round(cy - box * 0.5), box, box, 0, 0, frameBmp.Width, frameBmp.Height);
+    }
+    if (startMs > 0) {
+        const secStr = ((Date.now() - startMs) / 1000).toFixed(1);
+        const txtBox = Math.round(radius * 2);
+        gr.GdiDrawText(secStr, fontChapTime, textCol, Math.round(cx - radius), Math.round(cy - radius), txtBox, txtBox, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    }
+}
 
 const tiRoundCircleCache = {};
 const tiRoundIconCache = {};
@@ -2534,6 +2637,7 @@ function stop_track_info_fetch() {
         }, 2500);
     }
     trackInfoLoading = false;
+    update_track_info_spin_timer();
 }
 
 function stop_track_info_art_fetch() {
@@ -2579,8 +2683,8 @@ function stop_track_info_bio_fetch() {
         }, 4000);
     }
     trackInfoBioLoading = false;
+    update_track_info_spin_timer();
 }
-
 
 function close_track_info_modal(silent) {
     if (!trackInfoModalOpen && !trackInfoFetchTimer && !trackInfoArtCancel && !trackInfoBioFetchTimer)
@@ -2593,6 +2697,10 @@ function close_track_info_modal(silent) {
     if (trackInfoScrollAnimTimer) {
         window.ClearInterval(trackInfoScrollAnimTimer);
         trackInfoScrollAnimTimer = null;
+    }
+    if (trackInfoSpinTimer) {
+        window.ClearInterval(trackInfoSpinTimer);
+        trackInfoSpinTimer = null;
     }
     stop_track_info_fetch();
     stop_track_info_art_fetch();
@@ -2853,6 +2961,8 @@ function start_wikipedia_bio_fetch(artist, explicitLang) {
     const targetLang = explicitLang ? String(explicitLang).trim().toLowerCase() : (trackInfoBioForcedLang || uiLangCode);
 
     trackInfoBioLoading = true;
+    trackInfoBioStartMs = Date.now();
+    update_track_info_spin_timer();
     trackInfoBioRaw = "";
     trackInfoBioUrl = "";
     trackInfoBioLines = new Array();
@@ -3305,6 +3415,8 @@ function start_online_lyrics_fetch(artist, title, fallbackTagText) {
 
 
     trackInfoLoading = true;
+    trackInfoLyricsStartMs = Date.now();
+    update_track_info_spin_timer();
     trackInfoLyricsRaw = "";
     trackInfoLyricsLines = new Array();
     trackInfoSyncedLines = new Array();
@@ -4076,7 +4188,13 @@ function draw_track_info_modal(gr, w, h) {
                 : (trackInfoBioLoading
                     ? tr_ti("modal_bio_loading", "Searching for biography...")
                     : tr_ti("modal_bio_not_found", "Biography not found."));
-            gr.GdiDrawText(bioStatus, fontPreset, mutedCol, bbr.x + 12, bbr.y, bbr.w - 24, bbr.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            if (trackInfoBioLoading && !trackInfoBioOffline) {
+                const spinTrack = ((45 << 24) | txtRgb) >>> 0;
+                draw_ti_loading_spinner(gr, bbr.x + bbr.w * 0.5, bbr.y + bbr.h * 0.5 - 18, 15, trackInfoSpinAngle, rawAccent, spinTrack, trackInfoBioStartMs, mutedCol);
+                gr.GdiDrawText(bioStatus, fontPreset, mutedCol, bbr.x + 12, bbr.y + 20, bbr.w - 24, bbr.h - 20, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            } else {
+                gr.GdiDrawText(bioStatus, fontPreset, mutedCol, bbr.x + 12, bbr.y, bbr.w - 24, bbr.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            }
         } else {
             const bioAreaW = m.hasBioSb ? (bbr.w - 24) : (bbr.w - 16);
             const bioBottomLimit = bbr.y + bbr.h - 34;
@@ -4139,7 +4257,13 @@ function draw_track_info_modal(gr, w, h) {
             : (trackInfoLoading
                 ? tr_ti("modal_lyrics_loading", "Searching for lyrics...")
                 : tr_ti("modal_lyrics_not_found", "Lyrics not found."));
-        gr.GdiDrawText(statusMsg, fontPreset, mutedCol, br.x + 12, br.y, br.w - 24, br.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        if (trackInfoLoading && !trackInfoLyricsOffline) {
+            const spinTrack = ((45 << 24) | txtRgb) >>> 0;
+            draw_ti_loading_spinner(gr, br.x + br.w * 0.5, br.y + br.h * 0.5 - 18, 15, trackInfoSpinAngle, rawAccent, spinTrack, trackInfoLyricsStartMs, mutedCol);
+            gr.GdiDrawText(statusMsg, fontPreset, mutedCol, br.x + 12, br.y + 20, br.w - 24, br.h - 20, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        } else {
+            gr.GdiDrawText(statusMsg, fontPreset, mutedCol, br.x + 12, br.y, br.w - 24, br.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        }
     } else {
         const textAreaW = m.hasSb ? (br.w - 24) : (br.w - 16);
         const lyrBottomLimit = br.y + br.h - 34;
@@ -6162,6 +6286,10 @@ function cleanup_stale_track_info_temp_files() {
 cleanup_stale_track_info_temp_files();
 
 function dispose_modals_resources() {
+    if (trackInfoSpinTimer) {
+        window.ClearInterval(trackInfoSpinTimer);
+        trackInfoSpinTimer = null;
+    }
     stop_track_info_fetch();
     stop_track_info_art_fetch();
     stop_track_info_bio_fetch();
@@ -6224,6 +6352,7 @@ function dispose_modals_resources() {
             try { bf.Dispose(); } catch (e) { }
         }
     }
+    clear_ti_spinner_ring_cache();
     clear_eq_mini_bar_cache();
     clear_effect_preview_bmp();
     clear_modal_base_bmp();

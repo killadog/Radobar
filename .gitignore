@@ -34,6 +34,8 @@
 !/Data/radio_names.json
 !/Data/eq_bridge.ps1
 !/Data/eq_launch.vbs
+!/Data/radobar.json
+!/Data/search.json
 
 # 5. Открываем папку Data/Radio_Covers, но оставляем в ней только .gitkeep
 !/Data/Radio_Covers/

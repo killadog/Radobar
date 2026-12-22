@@ -40,6 +40,14 @@ function Read-HostTimed([string]$prompt) {
 }
 
 $targetDir = $env:TARGET_DIR
+$inetAllowFile = Join-Path $targetDir 'Data\internet_allow.txt'
+if (Test-Path $inetAllowFile) {
+    $inetFlag = (Get-Content -Path $inetAllowFile -Raw -ErrorAction SilentlyContinue).Trim().ToLowerInvariant()
+    if ($inetFlag -in @('0', 'false', 'no', 'off')) {
+        Write-Host 'Offline mode active (internet_allow.txt = 0). Update aborted.' -ForegroundColor Yellow
+        exit 0
+    }
+}
 $isExistingInstall = (Test-Path (Join-Path $targetDir 'foobar2000.exe')) -or (Test-Path (Join-Path $targetDir 'Data\common.js')) -or (Test-Path (Join-Path $targetDir 'Data\radobar_version.txt')) -or (Test-Path (Join-Path $targetDir 'portable_mode_enabled'))
 if (-not $isExistingInstall) {
     $selfName = [System.IO.Path]::GetFileName($env:SELF_PATH)
@@ -486,7 +494,8 @@ try {
             $dstData = Join-Path $targetDir 'Data'
             New-Item -ItemType Directory -Path $dstData -Force | Out-Null
             $excludeDataFiles = @()
-            foreach ($userJson in @('ui_theme.json', 'ui_presets.json', 'eq_state.json', 'radio_traffic.json', 'radio_names.json', 'playlist_last_tracks.json', 'playlist_locks.json', 'playlist_folders.json')) {
+                        foreach ($userJson in @('ui_theme.json', 'ui_presets.json', 'eq_state.json', 'radio_traffic.json', 'radio_names.json', 'playlist_last_tracks.json', 'playlist_locks.json', 'playlist_folders.json', 'internet_allow.txt')) {
+
                 if (Test-Path (Join-Path $dstData $userJson)) {
                     $excludeDataFiles += $userJson
                 }
@@ -521,6 +530,9 @@ try {
             }
             Get-ChildItem -Path $radobarSrcDir -Filter '*.bat' -File | ForEach-Object {
                 Copy-Item -Path $_.FullName -Destination $targetDir -Force
+            }
+            if (-not (Test-Path $inetAllowFile)) {
+                Set-Content -Path $inetAllowFile -Value '1' -Encoding UTF8 -NoNewline
             }
             Set-Content -Path $rbVerFile -Value $remoteRbTag -Encoding UTF8 -NoNewline
             if ($localRbTag) {

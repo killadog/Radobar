@@ -2190,6 +2190,7 @@ let trackInfoBioPhotoBmp = null;
 let trackInfoBioActiveLang = "";
 let trackInfoBioForcedLang = "";
 let trackInfoBioLoading = false;
+let trackInfoBioOffline = false;
 let trackInfoBioCopiedUntil = 0;
 let trackInfoBioScroll = 0;
 let trackInfoBioMaxScroll = 0;
@@ -2289,6 +2290,7 @@ let trackInfoAutoScroll = true;
 let trackInfoLyricsRaw = "";
 let trackInfoSourceLabel = "";
 let trackInfoLoading = false;
+let trackInfoLyricsOffline = false;
 let trackInfoCopiedUntil = 0;
 let trackInfoScroll = 0;
 let trackInfoTargetScroll = 0;
@@ -2687,6 +2689,7 @@ function parse_synced_lrc_lines(lrcText, maxWidth) {
     tmp.Dispose();
     return wrapped;
 }
+
 function wrap_lyrics_text_to_lines(rawText, maxWidth) {
     const out = new Array();
     const clean = String(rawText || "").replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim();
@@ -2716,6 +2719,76 @@ function wrap_lyrics_text_to_lines(rawText, maxWidth) {
     return out;
 }
 
+function wrap_bio_text_with_photo(rawText, fullWidth, photoOffsetX, photoClearH, lineH) {
+
+    const out = new Array();
+    const clean = String(rawText || "").replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim();
+    if (!clean)
+        return out;
+    const f = get_input_font();
+    const tmp = gdi.CreateImage(1, 1);
+    const g = tmp.GetGraphics();
+    const paras = clean.split("\n");
+    const narrowW = Math.max(80, fullWidth - photoOffsetX);
+
+    for (let i = 0; i < paras.length; i++) {
+        let rem = paras[i].trim();
+        if (rem === "") {
+            out.push({ text: "", sidePhoto: false });
+            continue;
+        }
+        while (rem.length > 0) {
+            const curY = out.length * lineH;
+            const besidePhoto = (photoOffsetX > 0 && curY < photoClearH);
+            const availW = besidePhoto ? narrowW : fullWidth;
+            const wrapped = g.EstimateLineWrap(rem, f, availW);
+            if (Array.isArray(wrapped) && wrapped.length >= 2) {
+                const firstLine = String(wrapped[0] || "").trim();
+                if (wrapped.length >= 4) {
+                    rem = rem.slice(String(wrapped[0] || "").length).trim();
+                } else {
+                    rem = "";
+                }
+                out.push({ text: firstLine, sidePhoto: besidePhoto, justify: rem.length > 0 });
+            } else {
+                out.push({ text: rem, sidePhoto: besidePhoto, justify: false });
+                rem = "";
+            }
+        }
+    }
+    tmp.ReleaseGraphics(g);
+    tmp.Dispose();
+    return out;
+}
+
+function draw_justified_bio_line(gr, text, fontObj, col, x, y, maxW, lineH) {
+    const words = String(text || "").trim().split(/\s+/);
+    if (words.length <= 1) {
+        gr.GdiDrawText(text, fontObj, col, x, y, maxW, lineH, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        return;
+    }
+    let wordsW = 0;
+    const widths = new Array();
+    for (let i = 0; i < words.length; i++) {
+        const w = gr.CalcTextWidth(words[i], fontObj);
+        widths.push(w);
+        wordsW += w;
+    }
+    const gaps = words.length - 1;
+    const extraSpace = maxW - wordsW;
+    if (extraSpace <= 0 || (extraSpace / gaps) > 18) {
+        gr.GdiDrawText(text, fontObj, col, x, y, maxW, lineH, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        return;
+    }
+    const stepSpace = extraSpace / gaps;
+    let curX = x;
+    for (let i = 0; i < words.length; i++) {
+        const w = widths[i];
+        gr.GdiDrawText(words[i], fontObj, col, Math.round(curX), y, Math.ceil(w) + 4, lineH, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        curX += w + stepSpace;
+    }
+}
+
 function apply_resized_bio_photo(srcBmp) {
     clear_track_info_bio_photo();
     if (!srcBmp) return;
@@ -2731,6 +2804,7 @@ function apply_resized_bio_photo(srcBmp) {
 function set_track_info_bio(rawText, pageUrl, photoBmp, activeLang) {
     const cleanedWiki = String(rawText || "")
         .replace(/[\u00A0\u2009\u202F]/g, " ")
+        .replace(/&mdash;|&ndash;|\u2014/g, "\u2013")
         .replace(/^={2,}\s*(.+?)\s*={2,}\s*$/gm, "$1:")
         .replace(/"([^"\n]+)"/g, function (_, inner) { return '"' + inner.replace(/^\s+|\s+$/g, "") + '"'; })
         .replace(/([A-Za-zА-Яа-яЁё0-9,;:])("[^"\n]+")/g, "$1 $2")
@@ -2746,7 +2820,9 @@ function set_track_info_bio(rawText, pageUrl, photoBmp, activeLang) {
     const m = get_track_info_modal_layout(window.Width, window.Height);
     const boxW = (m && m.bioBodyRect && m.bioBodyRect.w > 0) ? m.bioBodyRect.w : m.bodyRect.w;
     const textW = Math.max(120, boxW - 24);
-    trackInfoBioLines = wrap_lyrics_text_to_lines(trackInfoBioRaw, textW);
+    const photoOffX = trackInfoBioPhotoBmp ? (trackInfoBioPhotoBmp.Width + 10) : 0;
+    const photoClearH = trackInfoBioPhotoBmp ? (trackInfoBioPhotoBmp.Height + 6) : 0;
+    trackInfoBioLines = wrap_bio_text_with_photo(trackInfoBioRaw, textW, photoOffX, photoClearH, m.lineH);
 }
 
 function on_track_info_lang_changed() {
@@ -2760,8 +2836,14 @@ function on_track_info_lang_changed() {
 
 function start_wikipedia_bio_fetch(artist, explicitLang) {
     stop_track_info_bio_fetch();
+    trackInfoBioOffline = false;
     const primaryArtist = String(artist || "").split("/")[0].split(";")[0].split(",")[0].trim();
     if (!primaryArtist) {
+        set_track_info_bio("", "", null, "");
+        return;
+    }
+    if (typeof is_internet_allowed === "function" && !is_internet_allowed()) {
+        trackInfoBioOffline = true;
         set_track_info_bio("", "", null, "");
         return;
     }
@@ -3201,6 +3283,7 @@ function pick_best_lrclib_result(parsed, targetDur, toleranceSec) {
 
 function start_online_lyrics_fetch(artist, title, fallbackTagText) {
     stop_track_info_fetch();
+    trackInfoLyricsOffline = false;
     const validFallback = (fallbackTagText && String(fallbackTagText).trim().length >= 15) ? String(fallbackTagText).trim() : "";
     if (!title) {
         if (validFallback) {
@@ -3210,6 +3293,16 @@ function start_online_lyrics_fetch(artist, title, fallbackTagText) {
         }
         return;
     }
+    if (typeof is_internet_allowed === "function" && !is_internet_allowed()) {
+        if (validFallback) {
+            set_track_info_lyrics(validFallback, tr_ti("modal_lyrics_tag_short", "Tag"), "");
+        } else {
+            trackInfoLyricsOffline = true;
+            set_track_info_lyrics("", "", "");
+        }
+        return;
+    }
+
 
     trackInfoLoading = true;
     trackInfoLyricsRaw = "";
@@ -3510,7 +3603,8 @@ function open_track_info_modal(payload) {
     trackInfoBioRaw = "";
     trackInfoBioUrl = "";
     trackInfoBioActiveLang = "";
-
+    trackInfoBioOffline = false;
+    trackInfoLyricsOffline = false;
     trackInfoScroll = 0;
     trackInfoMaxScroll = 0;
     trackInfoAutoScroll = true;
@@ -3528,7 +3622,6 @@ function open_track_info_modal(payload) {
     trackInfoBioForcedLang = "";
     clear_modal_base_bmp();
     schedule_safe_gc();
-    load_track_info_cover(trackInfoData);
 
     trackInfoModalOpen = true;
     if (trackInfoData.artist) {
@@ -3684,10 +3777,10 @@ function get_track_info_modal_layout(w, h) {
     if (trackInfoData.title) metaCount++;
     if (trackInfoData.year) metaCount++;
 
-    const hasCover = Boolean(trackInfoCoverBmp);
+    const hasCover = false;
     const infoY = my + pad;
-    const textColH = Math.max(22, metaCount * 19);
-    const infoH = hasCover ? Math.max(84, textColH) : Math.max(48, textColH);
+    const textColH = Math.max(26, metaCount * 19);
+    const infoH = Math.max(32, textColH);
     const colLabelH = isDualCol ? 26 : 0;
     const bodyY = infoY + infoH + 10 + colLabelH;
     const bodyH = Math.max(80, my + mh - bodyY - pad);
@@ -3724,7 +3817,8 @@ function get_track_info_modal_layout(w, h) {
     }
 
     const bioPhotoBlockH = (isDualCol && trackInfoBioPhotoBmp) ? (trackInfoBioPhotoBmp.Height + 10) : 0;
-    const totalBioH = bioPhotoBlockH + trackInfoBioLines.length * lineH + (trackInfoBioRaw !== "" ? 38 : 12);
+    const totalBioTextH = trackInfoBioLines.length * lineH + (trackInfoBioRaw !== "" ? 38 : 12);
+    const totalBioH = Math.max(bioPhotoBlockH + 12, totalBioTextH);
     trackInfoBioMaxScroll = isDualCol ? Math.max(0, totalBioH - bioRect.h) : 0;
     trackInfoBioScroll = Math.max(0, Math.min(trackInfoBioScroll, trackInfoBioMaxScroll));
     const hasBioSb = isDualCol && trackInfoBioMaxScroll > 0;
@@ -3949,20 +4043,14 @@ function draw_track_info_modal(gr, w, h) {
         draw_ti_round_button(gr, b, b.active, isHov, isPrs);
     }
 
-    let metaX = m.infoRect.x;
-    if (trackInfoCoverBmp) {
-        const cx = m.infoRect.x + Math.floor((84 - trackInfoCoverBmp.Width) / 2);
-        const cy = m.infoRect.y + Math.floor((84 - trackInfoCoverBmp.Height) / 2);
-        gr.SetInterpolationMode(0);
-        gr.DrawImage(trackInfoCoverBmp, cx, cy, trackInfoCoverBmp.Width, trackInfoCoverBmp.Height, 0, 0, trackInfoCoverBmp.Width, trackInfoCoverBmp.Height);
-        metaX += 96;
-    }
+    const metaX = m.infoRect.x;
     const metaRightLimit = Math.min(m.infoRect.x + m.infoRect.w, m.buttonsLeftX - 10);
+
     const metaW = Math.max(60, metaRightLimit - metaX);
     const metaLines = new Array();
-    if (trackInfoData.artist) metaLines.push({ text: trackInfoData.artist, col: uiTheme.text, f: fontPresetBold });
+    if (trackInfoData.artist) metaLines.push({ text: trackInfoData.artist, col: uiTheme.text, f: fontPresetTitle });
     if (!trackInfoData.isRadio && trackInfoData.album) metaLines.push({ text: trackInfoData.album, col: mutedCol, f: fontPreset });
-    if (trackInfoData.title) metaLines.push({ text: trackInfoData.title, col: uiTheme.text, f: trackInfoData.artist ? fontPreset : fontPresetBold });
+    if (trackInfoData.title) metaLines.push({ text: trackInfoData.title, col: uiTheme.text, f: trackInfoData.artist ? fontPreset : fontPresetTitle });
     if (trackInfoData.year) metaLines.push({ text: trackInfoData.year, col: mutedCol, f: fontChapTime });
     const lineStep = 19;
     const totalMetaH = metaLines.length * lineStep;
@@ -3983,13 +4071,16 @@ function draw_track_info_modal(gr, w, h) {
         const brHead = m.bodyRect;
         gr.GdiDrawText(lyrHeader, fontPresetBold, mutedCol, brHead.x + 2, brHead.y - 24, 160, 20, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
         if (trackInfoBioLines.length === 0) {
-            const bioStatus = trackInfoBioLoading
-                ? tr_ti("modal_bio_loading", "Searching for biography...")
-                : tr_ti("modal_bio_not_found", "Biography not found.");
+            const bioStatus = trackInfoBioOffline
+                ? tr_ti("offline_mode_status", "Offline mode (internet_allow.txt = 0)")
+                : (trackInfoBioLoading
+                    ? tr_ti("modal_bio_loading", "Searching for biography...")
+                    : tr_ti("modal_bio_not_found", "Biography not found."));
             gr.GdiDrawText(bioStatus, fontPreset, mutedCol, bbr.x + 12, bbr.y, bbr.w - 24, bbr.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         } else {
             const bioAreaW = m.hasBioSb ? (bbr.w - 24) : (bbr.w - 16);
             const bioBottomLimit = bbr.y + bbr.h - 34;
+            const photoPadX = trackInfoBioPhotoBmp ? (trackInfoBioPhotoBmp.Width + 10) : 0;
             if (trackInfoBioPhotoBmp) {
                 const py = bbr.y + 8 - trackInfoBioScroll;
                 const px = bbr.x + 10;
@@ -3998,20 +4089,28 @@ function draw_track_info_modal(gr, w, h) {
                     gr.DrawImage(trackInfoBioPhotoBmp, px, py, trackInfoBioPhotoBmp.Width, trackInfoBioPhotoBmp.Height, 0, 0, trackInfoBioPhotoBmp.Width, trackInfoBioPhotoBmp.Height);
                 }
             }
-            const textStartOffset = m.bioPhotoBlockH || 0;
-            const relScroll = Math.max(0, trackInfoBioScroll - textStartOffset);
-            const firstBioLine = Math.max(0, Math.floor(relScroll / m.lineH));
+            const firstBioLine = Math.max(0, Math.floor(trackInfoBioScroll / m.lineH));
             for (let bl = firstBioLine; bl < trackInfoBioLines.length; bl++) {
-                const bly = bbr.y + 6 + textStartOffset + bl * m.lineH - trackInfoBioScroll;
+                const bly = bbr.y + 6 + bl * m.lineH - trackInfoBioScroll;
                 if (bly + m.lineH > bioBottomLimit)
                     break;
                 if (bly < bbr.y + 2)
                     continue;
-                const bLineTxt = trackInfoBioLines[bl];
+                const bItem = trackInfoBioLines[bl];
+                const bLineTxt = (bItem && typeof bItem === "object") ? bItem.text : String(bItem || "");
+                const isSide = Boolean(bItem && typeof bItem === "object" && bItem.sidePhoto);
+                const isJustify = Boolean(bItem && typeof bItem === "object" && bItem.justify);
                 if (bLineTxt) {
-                    gr.GdiDrawText(bLineTxt, inpFont, uiTheme.text, bbr.x + 10, bly, bioAreaW, m.lineH, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+                    const lineX = bbr.x + 10 + (isSide ? photoPadX : 0);
+                    const lineW = Math.max(40, bioAreaW - (isSide ? photoPadX : 0));
+                    if (isJustify) {
+                        draw_justified_bio_line(gr, bLineTxt, inpFont, uiTheme.text, lineX, bly, lineW, m.lineH);
+                    } else {
+                        gr.GdiDrawText(bLineTxt, inpFont, uiTheme.text, lineX, bly, lineW, m.lineH, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+                    }
                 }
             }
+
         }
         if (m.bioLinkRect.w > 0) {
             const blr = m.bioLinkRect;
@@ -4035,9 +4134,11 @@ function draw_track_info_modal(gr, w, h) {
     }
     const br = m.bodyRect;
     if (trackInfoLyricsLines.length === 0) {
-        const statusMsg = trackInfoLoading
-            ? tr_ti("modal_lyrics_loading", "Searching for lyrics...")
-            : tr_ti("modal_lyrics_not_found", "Lyrics not found.");
+        const statusMsg = trackInfoLyricsOffline
+            ? tr_ti("offline_mode_status", "Offline mode (internet_allow.txt = 0)")
+            : (trackInfoLoading
+                ? tr_ti("modal_lyrics_loading", "Searching for lyrics...")
+                : tr_ti("modal_lyrics_not_found", "Lyrics not found."));
         gr.GdiDrawText(statusMsg, fontPreset, mutedCol, br.x + 12, br.y, br.w - 24, br.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     } else {
         const textAreaW = m.hasSb ? (br.w - 24) : (br.w - 16);

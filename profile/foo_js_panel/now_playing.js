@@ -1610,6 +1610,23 @@ function sync_open_track_info_if_needed() {
 }
 
 function on_playback_new_track() {
+    const curPath = String(tfPath.Eval() || "").trim();
+    if (is_http_url(curPath) && typeof is_internet_allowed === "function" && !is_internet_allowed()) {
+        window.SetTimeout(function () {
+            if (fb.IsPlaying && is_http_url(String(tfPath.Eval() || "").trim()) && !is_internet_allowed()) {
+                fb.Stop();
+                isModalOpenInPlaylist = true;
+                window.NotifyOthers("open_confirm_dialog", JSON.stringify({
+                    id: "np_enable_internet_radio",
+                    title: L("offline_radio_title"),
+                    message: L("offline_radio_msg")
+                }));
+                window.Repaint();
+            }
+        }, 0);
+        return;
+    }
+
     save_traffic();
     sessionRadioBytes = 0;
     lastPlaybackPos = 0;
@@ -1751,6 +1768,17 @@ function on_notify_data(name, info) {
             totalRadioSeconds = 0;
             save_traffic();
             window.Repaint();
+        } else if (info === "np_enable_internet_radio") {
+            if (typeof set_internet_allowed === "function") {
+                set_internet_allowed(true);
+            }
+            const p = plman.ActivePlaylist;
+            const focus = p >= 0 ? plman.GetPlaylistFocusItemIndex(p) : -1;
+            if (p >= 0 && focus >= 0) {
+                plman.ExecutePlaylistDefaultAction(p, focus);
+            } else {
+                fb.Play();
+            }
         }
     } else if (name === "radio_names_changed") {
         lockedStationUrl = "";

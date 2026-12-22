@@ -82,6 +82,30 @@ const ROOT_DIR = (function () {
 const THEME_FILE = ROOT_DIR + "Data" + BS + "ui_theme.json";
 const PRESETS_FILE = ROOT_DIR + "Data" + BS + "ui_presets.json";
 const TRAFFIC_FILE = ROOT_DIR + "Data" + BS + "radio_traffic.json";
+const INTERNET_ALLOW_FILE = ROOT_DIR + "Data" + BS + "internet_allow.txt";
+
+function is_internet_allowed() {
+    try {
+        if (!utils.IsFile(INTERNET_ALLOW_FILE)) {
+            utils.WriteTextFile(INTERNET_ALLOW_FILE, "1");
+            return true;
+        }
+        const raw = String(utils.ReadTextFile(INTERNET_ALLOW_FILE) || "").replace(/^\uFEFF/, "").trim().toLowerCase();
+        if (raw === "0" || raw === "false" || raw === "no" || raw === "off") {
+            return false;
+        }
+        return true;
+    } catch (e) {
+        return true;
+    }
+}
+
+function set_internet_allowed(allow) {
+    try {
+        utils.WriteTextFile(INTERNET_ALLOW_FILE, allow ? "1" : "0");
+    } catch (e) { }
+}
+
 const LAST_TRACKS_FILE = ROOT_DIR + "Data" + BS + "playlist_last_tracks.json";
 const LOCKS_FILE = ROOT_DIR + "Data" + BS + "playlist_locks.json";
 const FOLDER_LINKS_FILE = ROOT_DIR + "Data" + BS + "playlist_folders.json";
@@ -903,6 +927,10 @@ function cleanup_online_art_temp_files(reqId) {
 }
 
 function fetch_online_cover_async(opts, onComplete) {
+    if (!is_internet_allowed()) {
+        if (typeof onComplete === "function") onComplete("");
+        return null;
+    }
     const artist = String((opts && opts.artist) || "").trim();
     const title = String((opts && opts.title) || "").trim();
     const album = (!opts || !opts.isRadio) ? String((opts && opts.album) || "").trim() : "";

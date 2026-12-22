@@ -36,6 +36,7 @@
 * **Per-Playlist Playback Memory:** Automatically remembers the last played track and playback timestamp for every playlist so you can resume right where you left off (pressing **Stop** resets the saved timestamp).
 * **Smart Podcast Mode:** Remembers playback position per episode, displays individual progress bars and a "Played" badge in the list (hovering over a played episode reveals its full duration), auto-stops after the current episode finishes and skips directly to the next unplayed episode, and parses **ID3v2 CHAP** chapters with interactive seeking.
 * **Internet Radio & Online Track Search:** Tracks session and total listening time/traffic, lets you manually rename radio stations (`F2` or Right-click -> *Rename station...*, stored in `Data\radio_names.json`), loads custom station covers from `Data\Radio_Covers\`, and searches information about playing or selected tracks on **Discogs**, **MusicBrainz**, **YouTube**, **Yandex Music**, and **Google**.
+* **Online Data Sources (Track Info Card):** The interactive track info card (opened by clicking the top *Now Playing* bar or via *Right-click -> Track info & lyrics...*) queries public APIs strictly on user action without retaining disk caches after exit
 * **Playlist Protection & Management:** Lock playlists against accidental changes (lock icon), rename playlists (`F2`), and delete tracks directly from disk to the Recycle Bin via the context menu.
 * **Visual Hierarchy & Missing File Alerts:** Dimmed display of secondary tags (album and year) for easier scanning of artists and track titles, plus automatic highlighting (**`×`**) of missing local files with instant updates when window focus returns.
 * **Folder Auto-Sync & Portability:** Link playlists to local folders (`Data\Music\...`) with recursive subfolder scanning and automatic path repair when moving Radobar to another drive or PC.
@@ -137,6 +138,7 @@ To display clean station logos both in the playlist and in the top panel:
 │   ├── pl_modals.js             # Custom theme-adaptive modals (presets, Magic roulette,
 |   |                              chapters, fonts, effects, input/confirm dialogs)
 │   ├── read_chapters.vbs        # Fast ID3v2 CHAP podcast chapter parser
+│   ├── search.json              # Configurable search URLs & API lookup priorities
 │   ├── ui_presets.json          # Default theme presets template
 │   ├── Effects\                 # Static & animated background effects (*.js)
 │   ├── EQ-Presets\              # 18-band equalizer presets (*.feq)
@@ -159,7 +161,11 @@ To display clean station logos both in the playlist and in the top panel:
   * [JS Panel](https://github.com/santiagorod92/foo_js_panel) (foo_js_panel) — component by [Santiago Rodriguez](https://santirod.com).
   * [Eole](https://github.com/Ottodix/Eole-foobar-theme) — UI control icons (Data\img\Eole) are borrowed from the Eole theme by [Ottodix](https://github.com/Ottodix).
 
-* **License:** Distributed under the **MIT License**. See `LICENSE` for details.
+* **Online Data Sources & Attribution:**
+  * [Wikipedia](https://wikipedia.org) / [MediaWiki API](https://mediawiki.org) — artist bios and thumbnails; article text is licensed under [CC BY-SA 4.0](https://creativecommons.org).
+  * [LRCLIB](https://lrclib.net) — plain and synced (`LRC`) lyrics database.
+  * [iTunes Search API](https://apple.com) & [Deezer API](https://deezer.com) — cover lookup when local art is missing.
+* **License:** Distributed under the [MIT License](LICENSE).
 
 ## <a id="русский"></a>Русский
 
@@ -195,6 +201,7 @@ To display clean station logos both in the playlist and in the top panel:
 * **Память позиции в каждом плейлисте:** Для каждого плейлиста автоматически запоминается последний проигранный трек и позиция воспроизведения в нём (кнопка **Stop** сбрасывает сохранённую позицию текущего трека).
 * **Умный режим подкастов:** Запоминание позиции воспроизведения каждого выпуска, индивидуальные прогресс-бары и отметка «Прослушано» в списке (при наведении на прослушанный выпуск показывается его полная длительность), автостоп после окончания выпуска с автоматическим переходом к следующему непрослушанному выпуску, а также чтение глав **ID3v2 CHAP** с навигацией.
 * **Интернет-радио и поиск треков в сети:** Подсчёт трафика и времени прослушивания, ручное переименование радиостанций (`F2` или ПКМ -> *Переименовать станцию...* с сохранением в `Data\radio_names.json`), подхват логотипов из `Data\Radio_Covers\` и быстрый поиск информации об играющих или выбранных треках на **Discogs**, **MusicBrainz**, **YouTube**, **Яндекс Музыка** и **Google**.
+* **Онлайн-источники данных (карточка трека):** Интерактивная карточка трека (открывается кликом по верхней панели *Now Playing* или через *ПКМ -> Информация и текст трека...*) обращается к публичным API исключительно по действию пользователя без сохранения дискового кэша после выхода.
 * **Защита и управление плейлистами:** Блокировка плейлистов от случайных изменений (иконка замка), переименование плейлистов (`F2`), удаление треков с диска в Корзину из контекстного меню.
 * **Визуальная иерархия и индикация пропавших файлов:** Приглушённое отображение второстепенных тегов (альбом и год) для быстрой читаемости исполнителя и названия трека, а также автоматическая пометка недоступных локальных файлов (**`×`**) с мгновенным обновлением при возврате фокуса в окно плеера.
 * **Автосинхронизация с папками и портативность:** Привязка плейлистов к папкам (`Data\Music\...`) с рекурсивным сканированием подпапок и автоматическим восстановлением путей при переносе Radobar на другой диск или ПК.
@@ -298,6 +305,7 @@ To display clean station logos both in the playlist and in the top panel:
 │   ├── pl_modals.js             # Адаптивные модальные окна (пресеты, Magic-рулетка, главы,
 |   |                              шрифты, эффекты, диалоги ввода/подтверждения)
 │   ├── read_chapters.vbs        # Быстрый парсер глав подкастов ID3v2 CHAP
+│   ├── search.json              # Конфигурация поисковых ссылок и приоритетов API
 │   ├── ui_presets.json          # Базовый шаблон пресетов оформления
 │   ├── Effects\                 # Статичные и анимированные фоновые эффекты (*.js)
 │   ├── EQ-Presets\              # Пресеты 18-полосного эквалайзера (*.feq)
@@ -320,4 +328,8 @@ To display clean station logos both in the playlist and in the top panel:
   * **[foobar2000](https://foobar2000.org)** — аудиоплеер от [Peter Pawlowski](https://perkele.cc).
   * **[JS Panel](https://github.com/santiagorod92/foo_js_panel) (`foo_js_panel`)** — компонент от [Santiago Rodriguez](https://santirod.com).
   * **[Eole](https://github.com/Ottodix/Eole-foobar-theme)** — иконки кнопок управления (`Data\img\Eole`) позаимствованы из темы оформления Eole от [Ottodix](https://github.com/Ottodix).
-* **Лицензия:** Распространяется под лицензией **MIT**. Подробности в файле `LICENSE`.
+* **Онлайн-источники данных и лицензии:**
+  * [Wikipedia](https://wikipedia.org) / [MediaWiki API](https://mediawiki.org) — биографии и фото артистов; тексты статей доступны по лицензии [CC BY-SA 4.0](https://creativecommons.org).
+  * [LRCLIB](https://lrclib.net) — открытая база обычных и синхронизированных (`LRC`) текстов песен.
+  * [iTunes Search API](https://apple.com) и [Deezer API](https://deezer.com) — поиск обложек при отсутствии локального изображения.
+* **Лицензия:** Распространяется под [лицензией MIT](LICENSE).

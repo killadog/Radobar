@@ -14,9 +14,6 @@ window.DefineScript('Controls', {
 const CTRL_SETTINGS = {
     maxContentWidth: 800,
 
-    iconsDir: "Data" + BS + "img" + BS + "Eole" + BS + "controls_Dark" + BS,
-    hoverIconsDir: "Data" + BS + "img" + BS + "Eole" + BS + "controls_Light" + BS,
-    useHoverIcons: true,
     fontFamily: "Segoe UI",
     volFontSize: 11,
 
@@ -71,6 +68,10 @@ function clear_ctrl_shape_caches() {
     for (const k in repeatIconCache) {
         if (repeatIconCache[k]) { try { repeatIconCache[k].Dispose(); } catch (e) { } }
         delete repeatIconCache[k];
+    }
+    for (const k in ctrlVecIconCache) {
+        if (ctrlVecIconCache[k]) { try { ctrlVecIconCache[k].Dispose(); } catch (e) { } }
+        delete ctrlVecIconCache[k];
     }
 }
 
@@ -358,27 +359,6 @@ function open_theme_menu(btn) {
         }));
     }
 }
-const imgCache = {};
-function loadImgFromDir(dir, name) {
-    if (!name)
-        return null;
-    const key = dir + "|" + name;
-    if (imgCache[key] === undefined) {
-        const fullPath = dir.indexOf(":") === 1
-            ? dir + name
-            : ROOT_DIR + dir + name;
-        imgCache[key] = utils.IsFile(fullPath) ? gdi.Image(fullPath) : null;
-    }
-    return imgCache[key];
-}
-function getImg(name) {
-    return loadImgFromDir(CTRL_SETTINGS.iconsDir, name);
-}
-function getHoverImg(name) {
-    if (!name || !CTRL_SETTINGS.useHoverIcons)
-        return null;
-    return loadImgFromDir(CTRL_SETTINGS.hoverIconsDir, name);
-}
 function blendColor(c1, c2, t) {
     if (t <= 0.01)
         return c1;
@@ -531,8 +511,200 @@ function getSmoothRepeatIcon(btnSize, strokeCol, mode) {
     return repeatIconCache[key];
 }
 
-function resolveBtnColor(val) {
+const ctrlVecIconCache = {};
+function getSmoothCtrlVecIcon(btnSize, strokeCol, kind, extraState) {
+    const st = extraState || "";
+    const key = btnSize + "_" + (strokeCol >>> 0) + "_" + kind + "_" + st;
+    if (!ctrlVecIconCache[key]) {
+        const scale = 4;
+        const big = btnSize * scale;
+        const bmp = gdi.CreateImage(big, big);
+        const g = bmp.GetGraphics();
+        g.SetSmoothingMode(4);
+        const shift = -2;
+        const cx = big * 0.5 + shift;
+        const cy = big * 0.5 + shift;
+        const lw = Math.round(1.0 * scale);
 
+        if (kind === "play") {
+            const left = cx - 4.3 * scale;
+            const right = cx + 6.2 * scale;
+            const halfH = 6.0 * scale;
+            g.DrawPolygon(strokeCol, lw, [
+                left, cy - halfH,
+                right, cy,
+                left, cy + halfH
+            ]);
+        } else if (kind === "pause") {
+            const bw = 2.6 * scale;
+            const bh = 11.2 * scale;
+            const gap = 3.2 * scale;
+            const top = cy - bh * 0.5;
+            g.DrawRect(cx - gap * 0.5 - bw, top, bw, bh, lw, strokeCol);
+            g.DrawRect(cx + gap * 0.5, top, bw, bh, lw, strokeCol);
+        } else if (kind === "stop") {
+            const sz = 10.6 * scale;
+            g.DrawRect(cx - sz * 0.5, cy - sz * 0.5, sz, sz, lw, strokeCol);
+        } else if (kind === "prev") {
+            const barX = cx - 6.1 * scale;
+            const halfH = 5.5 * scale;
+            const tLeft = cx - 3.9 * scale;
+            const tRight = cx + 5.7 * scale;
+            g.DrawLine(barX, cy - halfH, barX, cy + halfH, lw, strokeCol);
+            g.DrawPolygon(strokeCol, lw, [
+                tLeft, cy,
+                tRight, cy - halfH,
+                tRight, cy + halfH
+            ]);
+        } else if (kind === "next") {
+            const barX = cx + 6.1 * scale;
+            const halfH = 5.5 * scale;
+            const tLeft = cx - 5.7 * scale;
+            const tRight = cx + 3.9 * scale;
+            g.DrawPolygon(strokeCol, lw, [
+                tLeft, cy - halfH,
+                tRight, cy,
+                tLeft, cy + halfH
+            ]);
+            g.DrawLine(barX, cy - halfH, barX, cy + halfH, lw, strokeCol);
+        } else if (kind === "shuffle") {
+            const isShufOn = (st === "1");
+            const left = cx - 5.6 * scale;
+            const right = cx + 5.4 * scale;
+            const top = cy - 3.4 * scale;
+            const bot = cy + 3.4 * scale;
+            const arrW = 2.9 * scale;
+            const arrH = 1.55 * scale;
+            const tipX = right + 0.8 * scale;
+
+            if (!isShufOn) {
+                g.DrawLine(left, top, tipX - arrW * 0.65, top, lw, strokeCol);
+                g.FillPolygon(strokeCol, 0, [
+                    tipX, top,
+                    tipX - arrW, top - arrH,
+                    tipX - arrW, top + arrH
+                ]);
+
+                g.DrawLine(left, bot, tipX - arrW * 0.65, bot, lw, strokeCol);
+                g.FillPolygon(strokeCol, 0, [
+                    tipX, bot,
+                    tipX - arrW, bot - arrH,
+                    tipX - arrW, bot + arrH
+                ]);
+            } else {
+                const crossX = cx - 1.3 * scale;
+                const x1 = crossX - 1.6 * scale;
+                const x2 = crossX + 1.6 * scale;
+
+                const gapFrac = 0.30;
+                const gx1 = crossX - (x2 - x1) * gapFrac;
+                const gy1 = cy - (bot - top) * gapFrac;
+                const gx2 = crossX + (x2 - x1) * gapFrac;
+                const gy2 = cy + (bot - top) * gapFrac;
+
+                g.DrawLine(left, top, x1, top, lw, strokeCol);
+                g.DrawLine(x1, top, gx1, gy1, lw, strokeCol);
+                g.DrawLine(gx2, gy2, x2, bot, lw, strokeCol);
+                g.DrawLine(x2, bot, tipX - arrW * 0.65, bot, lw, strokeCol);
+                g.FillPolygon(strokeCol, 0, [
+                    tipX, bot,
+                    tipX - arrW, bot - arrH,
+                    tipX - arrW, bot + arrH
+                ]);
+
+                g.DrawLine(left, bot, x1, bot, lw, strokeCol);
+                g.DrawLine(x1, bot, x2, top, lw, strokeCol);
+                g.DrawLine(x2, top, tipX - arrW * 0.65, top, lw, strokeCol);
+                g.FillPolygon(strokeCol, 0, [
+                    tipX, top,
+                    tipX - arrW, top - arrH,
+                    tipX - arrW, top + arrH
+                ]);
+            }
+        } else if (kind === "eq") {
+            const snapPx = function (v) {
+                return Math.floor(v / scale) * scale + 2 + shift;
+            };
+            const centerPx = Math.floor(btnSize * 0.5);
+            const colsPx = [centerPx - 4, centerPx, centerPx + 4];
+            const topY = snapPx((centerPx - 5) * scale);
+            const botY = snapPx((centerPx + 5) * scale);
+            const knobOffsets = [-2, 2, -1];
+            const knobHalfW = 1.6 * scale;
+            for (let i = 0; i < 3; i++) {
+                const lx = colsPx[i] * scale + 2 + shift;
+                const ky = (centerPx + knobOffsets[i]) * scale + 2 + shift;
+                g.DrawLine(lx, topY, lx, botY, lw, strokeCol);
+                g.DrawLine(lx - knobHalfW, ky, lx + knobHalfW, ky, lw, strokeCol);
+            }
+
+        } else if (kind === "mute") {
+            const level = Number(st) || 0;
+            const spkLeft = cx - 5.4 * scale;
+            const spkMid = cx - 2.6 * scale;
+            const spkRight = cx + 0.4 * scale;
+            const boxHalf = 2.2 * scale;
+            const coneHalf = 4.6 * scale;
+
+            g.DrawPolygon(strokeCol, lw, [
+                spkLeft, cy - boxHalf,
+                spkMid, cy - boxHalf,
+                spkRight, cy - coneHalf,
+                spkRight, cy + coneHalf,
+                spkMid, cy + boxHalf,
+                spkLeft, cy + boxHalf
+            ]);
+
+            if (level <= 0) {
+                const x1 = cx + 2.4 * scale;
+                const x2 = cx + 5.6 * scale;
+                const halfX = 1.6 * scale;
+                g.DrawLine(x1, cy - halfX, x2, cy + halfX, lw, strokeCol);
+                g.DrawLine(x2, cy - halfX, x1, cy + halfX, lw, strokeCol);
+            } else {
+                const arcRadii = [2.6 * scale, 4.4 * scale, 6.2 * scale];
+                const arcCount = Math.min(3, level);
+                const arcCenterX = spkRight + 0.3 * scale;
+                const startRad = -0.82;
+                const endRad = 0.82;
+                const steps = 12;
+                for (let a = 0; a < arcCount; a++) {
+                    const r = arcRadii[a];
+                    let prevX = arcCenterX + Math.cos(startRad) * r;
+                    let prevY = cy + Math.sin(startRad) * r;
+                    for (let s = 1; s <= steps; s++) {
+                        const ang = startRad + (endRad - startRad) * (s / steps);
+                        const curX = arcCenterX + Math.cos(ang) * r;
+                        const curY = cy + Math.sin(ang) * r;
+                        g.DrawLine(prevX, prevY, curX, curY, lw, strokeCol);
+                        prevX = curX;
+                        prevY = curY;
+                    }
+                }
+            }
+        }
+        bmp.ReleaseGraphics(g);
+        ctrlVecIconCache[key] = bmp;
+    }
+    return ctrlVecIconCache[key];
+}
+
+function draw_vec_icon_with_hover(gr, bx, by, bw, bh, kind, hoverT, extraState) {
+    const baseBmp = getSmoothCtrlVecIcon(bw, CTRL_SETTINGS.gearIdleColor, kind, extraState);
+    if (hoverT > 0.01) {
+        const hoverAlpha = Math.round(255 * Math.min(1, hoverT));
+        const baseAlpha = 255 - hoverAlpha;
+        if (baseAlpha > 0) {
+            gr.DrawImage(baseBmp, bx, by, bw, bh, 0, 0, baseBmp.Width, baseBmp.Height, 0, baseAlpha);
+        }
+        const hoverBmp = getSmoothCtrlVecIcon(bw, CTRL_SETTINGS.gearHoverColor, kind, extraState);
+        gr.DrawImage(hoverBmp, bx, by, bw, bh, 0, 0, hoverBmp.Width, hoverBmp.Height, 0, hoverAlpha);
+    } else {
+        gr.DrawImage(baseBmp, bx, by, bw, bh, 0, 0, baseBmp.Width, baseBmp.Height, 0, 255);
+    }
+}
+
+function resolveBtnColor(val) {
     return val === "accent" ? uiTheme.accent : val;
 }
 
@@ -625,21 +797,6 @@ function toggle_mute() {
         fb.Volume = saved_vol > -99.9 ? saved_vol : -15.0;
     }
 }
-function get_vol_icon(vol) {
-    const pos = vol_to_pos(vol);
-    let base = "mute";
-    if (vol <= -99.9 || pos <= 0.01)
-        base = "mute";
-    else if (pos < 0.25)
-        base = "volume1";
-    else if (pos < 0.55)
-        base = "volume2";
-    else if (pos < 0.85)
-        base = "volume3";
-    else
-        base = "volume4";
-    return base + ".png";
-}
 function get_center_area() {
     const w = window.Width;
     const cw = Math.min(w, CTRL_SETTINGS.maxContentWidth);
@@ -690,7 +847,7 @@ function build_layout() {
     };
     const mainDefs = [{
         id: "prev",
-        img: "prev.png",
+        vecKind: "prev",
         action: () => {
             if (megaShuffleActive && play_prev_mega_track()) {
                 return;
@@ -700,7 +857,7 @@ function build_layout() {
         }
     }, {
         id: "play",
-        img: "play.png",
+        vecKind: "play",
         action: () => {
             if (fb.IsPlaying && !fb.IsPaused) {
                 return;
@@ -719,14 +876,14 @@ function build_layout() {
         }
     }, {
         id: "pause",
-        img: "pause.png",
+        vecKind: "pause",
         action: () => {
             if (fb.IsPlaying)
                 fb.PlayOrPause();
         }
     }, {
         id: "stop",
-        img: "stop.png",
+        vecKind: "stop",
         action: () => {
             if (fb.IsPlaying) {
                 window.NotifyOthers("reset_current_track_pos", "");
@@ -735,7 +892,7 @@ function build_layout() {
         }
     }, {
         id: "next",
-        img: "next.png",
+        vecKind: "next",
         action: () => {
             if (megaShuffleActive && play_random_mega_track()) {
                 return;
@@ -743,8 +900,7 @@ function build_layout() {
             window.NotifyOthers("manual_track_switch", "");
             fb.Next();
         }
-    }
-    ];
+    }];
     const d2 = Math.max(CTRL_SETTINGS.mainBtnMinSize, Math.min(CTRL_SETTINGS.mainBtnMaxSize, rowH - 2));
     const gap2 = CTRL_SETTINGS.mainBtnGap;
     const totalW2 = mainDefs.length * d2 + (mainDefs.length - 1) * gap2;
@@ -754,7 +910,7 @@ function build_layout() {
         const by = y2 + Math.floor((rowH - d2) / 2);
         buttons.push({
             id: mainDefs[i].id,
-            img: mainDefs[i].img,
+            vecKind: mainDefs[i].vecKind,
             action: mainDefs[i].action,
             cx: bx + d2 / 2,
             cy: by + d2 / 2,
@@ -775,10 +931,9 @@ function build_layout() {
     const isRepeatOne = (ord === 2);
     const isShuffle = (ord === 3 || ord === 4 || ord === 5 || ord === 6);
     const isAnyShuffle = isShuffle || megaShuffleActive;
-    const shufImg = isAnyShuffle ? "shuffle.png" : "shuffle_off.png";
     const subDefs = [{
         id: "repeat",
-        img: "",
+        vecKind: "",
         active: isRepeatAll || isRepeatOne,
         action: () => {
             if (megaShuffleActive) {
@@ -788,7 +943,7 @@ function build_layout() {
         }
     }, {
         id: "shuffle",
-        img: shufImg,
+        vecKind: "shuffle",
         active: isAnyShuffle,
         isMega: megaShuffleActive,
         action: () => {
@@ -806,7 +961,7 @@ function build_layout() {
         }
     }, {
         id: "eq",
-        img: "equalizer.png",
+        vecKind: "eq",
         active: false,
         action: () => {
             if (utils.IsKeyPressed(VK_SHIFT)) {
@@ -817,13 +972,12 @@ function build_layout() {
         }
     }, {
         id: "palette",
-        img: "",
+        vecKind: "",
         active: false,
         action: function () {
             open_theme_menu(this);
         }
-    }
-    ];
+    }];
     const gap3 = CTRL_SETTINGS.subBtnGap;
     const totalW3 = subDefs.length * d3 + (subDefs.length - 1) * gap3;
     const startX3 = Math.round(centerX - totalW3 / 2);
@@ -832,7 +986,7 @@ function build_layout() {
         const by = y3 + Math.floor((rowH - d3) / 2);
         buttons.push({
             id: subDefs[i].id,
-            img: subDefs[i].img,
+            vecKind: subDefs[i].vecKind,
             active: !!subDefs[i].active,
             action: subDefs[i].action,
             cx: bx + d3 / 2,
@@ -843,35 +997,6 @@ function build_layout() {
             w: d3,
             h: d3
         });
-    }
-}
-function draw_centered_img(gr, img, x, y, w, h, alpha, pressScale) {
-    if (!img)
-        return;
-    const a = alpha !== undefined ? alpha : 255;
-    if (a <= 0)
-        return;
-    const iw = img.Width;
-    const ih = img.Height;
-    const pad = w <= 24 ? CTRL_SETTINGS.iconPadSmall : CTRL_SETTINGS.iconPadLarge;
-    const pScale = pressScale || 1.0;
-    const scale = Math.min(1, (w - pad) / iw, (h - pad) / ih) * pScale;
-    const dw = Math.round(iw * scale);
-    const dh = Math.round(ih * scale);
-    const dx = Math.round(x + (w - dw) / 2);
-    const dy = Math.round(y + (h - dh) / 2);
-    gr.DrawImage(img, dx, dy, dw, dh, 0, 0, iw, ih, 0, a);
-}
-function draw_button_icon_with_hover(gr, imgName, x, y, w, h, hoverT, pressScale) {
-    const baseImg = getImg(imgName);
-    const hoverImg = (hoverT > 0.01) ? getHoverImg(imgName) : null;
-    if (hoverImg) {
-        const hoverAlpha = Math.round(255 * Math.min(1, hoverT));
-        const baseAlpha = 255 - hoverAlpha;
-        draw_centered_img(gr, baseImg, x, y, w, h, baseAlpha, pressScale);
-        draw_centered_img(gr, hoverImg, x, y, w, h, hoverAlpha, pressScale);
-    } else {
-        draw_centered_img(gr, baseImg, x, y, w, h, 255, pressScale);
     }
 }
 function on_paint(gr) {
@@ -893,7 +1018,12 @@ function on_paint(gr) {
     const muteX = mute_rect.x + Math.floor((mute_rect.w - muteW) / 2);
     const muteY = mute_rect.y + Math.floor((mute_rect.h - muteH) / 2) + (mutePressed ? 1 : 0);
     drawAnimatedButtonCircle(gr, muteX, muteY, muteW, isMuted, muteT);
-    draw_button_icon_with_hover(gr, get_vol_icon(vol), muteX, muteY, muteW, muteH, muteT, muteScale);
+    const volPosNow = vol_to_pos(vol);
+    let muteLevel = "3";
+    if (isMuted || volPosNow <= 0.01) muteLevel = "0";
+    else if (volPosNow < 0.35) muteLevel = "1";
+    else if (volPosNow < 0.70) muteLevel = "2";
+    draw_vec_icon_with_hover(gr, muteX, muteY, muteW, muteH, "mute", muteT, muteLevel);
     const trackBgCol = uiTheme.sliderBg || RGB(55, 58, 64);
     const rBar = CTRL_SETTINGS.volBarRadius;
     gr.FillRoundRect(vol_rect.x, vol_rect.y, vol_rect.w, vol_rect.h, rBar, rBar, trackBgCol);
@@ -952,9 +1082,20 @@ function on_paint(gr) {
             } else {
                 gr.DrawImage(baseRep, bx, by, bw, bh, 0, 0, baseRep.Width, baseRep.Height, 0, 255);
             }
-        } else {
-            draw_button_icon_with_hover(gr, b.img, bx, by, bw, bh, t, pScale);
+        } else if (b.vecKind) {
+            const extraSt = (b.vecKind === "shuffle") ? (b.active ? "1" : "0") : "";
+            draw_vec_icon_with_hover(gr, bx, by, bw, bh, b.vecKind, t, extraSt);
             if (b.id === "shuffle" && megaShuffleActive) {
+                const badgeD = Math.max(6, Math.round(bw * 0.30));
+                const badgeX = bx + bw - badgeD;
+                const badgeY = by;
+                const badgeBmp = getSmoothCircle(badgeD, uiTheme.accent, resolveBtnColor(CTRL_SETTINGS.btnIdleBg), 1.0);
+                gr.DrawImage(badgeBmp, badgeX, badgeY, badgeD, badgeD, 0, 0, badgeBmp.Width, badgeBmp.Height);
+            }
+        }
+        else {
+            draw_button_icon_with_hover(gr, b.img, bx, by, bw, bh, t, pScale);
+            if ((b.id === "shuffle" || b.id === "vec_shuffle") && megaShuffleActive) {
                 const badgeD = Math.max(6, Math.round(bw * 0.30));
                 const badgeX = bx + bw - badgeD;
                 const badgeY = by;
@@ -1155,13 +1296,6 @@ function on_script_unload() {
         window.ClearInterval(hoverAnimTimer);
         hoverAnimTimer = null;
     }
-    for (const k in imgCache) {
-        if (imgCache[k]) {
-            try {
-                imgCache[k].Dispose();
-            } catch (e) { }
-        }
-    }
     for (const k in circleCache) {
         if (circleCache[k]) {
             try {
@@ -1180,6 +1314,13 @@ function on_script_unload() {
         if (repeatIconCache[k]) {
             try {
                 repeatIconCache[k].Dispose();
+            } catch (e) { }
+        }
+    }
+    for (const k in ctrlVecIconCache) {
+        if (ctrlVecIconCache[k]) {
+            try {
+                ctrlVecIconCache[k].Dispose();
             } catch (e) { }
         }
     }

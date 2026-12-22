@@ -262,6 +262,14 @@ function execute_reset_theme() {
 
 function open_theme_menu(btn) {
     const menu = window.CreatePopupMenu();
+    const settingsSubMenu = window.CreatePopupMenu();
+    const netAllowedNow = (typeof is_internet_allowed === "function") ? is_internet_allowed() : true;
+    const hudEnabledNow = (typeof dbgHudEnabled !== "undefined") ? Boolean(dbgHudEnabled) : false;
+    settingsSubMenu.AppendMenuItem(netAllowedNow ? 0x0008 : 0, 20, L("menu_internet_allow"));
+    settingsSubMenu.AppendMenuItem(0, 22, L("menu_check_updates"));
+    settingsSubMenu.AppendMenuSeparator();
+    settingsSubMenu.AppendMenuItem(hudEnabledNow ? 0x0008 : 0, 21, L("menu_debug_hud"));
+
     const langSubMenu = window.CreatePopupMenu();
     const langsList = (typeof scan_available_languages === "function") ? scan_available_languages() : [{
         code: "en",
@@ -275,6 +283,8 @@ function open_theme_menu(btn) {
         langSubMenu.AppendMenuItem(isCur ? 0x0008 : 0, 100 + i, langsList[i].name);
     }
 
+    settingsSubMenu.AppendTo(menu, 0x0010, L("menu_settings"));
+    menu.AppendMenuSeparator();
     menu.AppendMenuItem(0, 5, L("menu_reset_colors"));
     menu.AppendMenuSeparator();
     menu.AppendMenuItem(0, 10, L("menu_presets"));
@@ -295,7 +305,25 @@ function open_theme_menu(btn) {
     menu.AppendMenuItem(0, 6, L("menu_effects"));
 
     const idx = menu.TrackPopupMenu(btn.x, btn.y);
-    if (idx >= 100 && idx < 100 + langsList.length) {
+    if (idx === 20) {
+        if (typeof set_internet_allowed === "function" && typeof is_internet_allowed === "function") {
+            const nextNetState = !is_internet_allowed();
+            set_internet_allowed(nextNetState);
+            window.NotifyOthers("internet_allow_changed", nextNetState ? "1" : "0");
+            if (!nextNetState && fb.IsPlaying && fb.PlaybackLength <= 0) {
+                fb.Stop();
+            }
+            window.Repaint();
+        }
+    } else if (idx === 21) {
+        if (typeof set_debug_hud_enabled === "function") {
+            const curHud = (typeof dbgHudEnabled !== "undefined") ? Boolean(dbgHudEnabled) : false;
+            set_debug_hud_enabled(!curHud, true);
+        }
+    } else if (idx === 22) {
+        isModalOpenInPlaylist = true;
+        window.NotifyOthers("start_update_check", "");
+    } else if (idx >= 100 && idx < 100 + langsList.length) {
         const chosenCode = langsList[idx - 100].code;
         uiTheme.lang = chosenCode;
         if (typeof set_active_language === "function") {

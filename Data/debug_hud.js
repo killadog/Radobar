@@ -363,15 +363,26 @@ function set_debug_hud_enabled(state, broadcast) {
         }
     }
 
-    if (broadcast && typeof window !== "undefined") {
-        try {
-            window.NotifyOthers("dbg_hud_toggle", next ? "1" : "0");
-        } catch (e) { }
+    if (broadcast) {
+        if (typeof set_debug_hud_saved === "function") {
+            set_debug_hud_saved(next);
+        }
+        if (typeof window !== "undefined") {
+            try {
+                window.NotifyOthers("dbg_hud_toggle", next ? "1" : "0");
+            } catch (e) { }
+        }
     }
     if (typeof window !== "undefined") {
         window.Repaint();
     }
 }
+
+window.SetTimeout(function () {
+    if (typeof is_debug_hud_saved === "function" && is_debug_hud_saved()) {
+        set_debug_hud_enabled(true, false);
+    }
+}, 250);
 
 function handle_debug_hud_keydown(vk) {
     if (vk === VK_OEM_3 && utils.IsKeyPressed(VK_CONTROL)) {

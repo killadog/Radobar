@@ -1023,6 +1023,7 @@ function load_cover(forceReload) {
         lockedStationUrl = "";
         lockedStationName = "";
         clear_locked_radio_art();
+        start_cover_fade(null);
         utils.GetAlbumArtAsync(window.ID, h, 0);
     }
     window.Repaint();

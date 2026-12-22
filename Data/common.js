@@ -82,28 +82,114 @@ const ROOT_DIR = (function () {
 const THEME_FILE = ROOT_DIR + "Data" + BS + "ui_theme.json";
 const PRESETS_FILE = ROOT_DIR + "Data" + BS + "ui_presets.json";
 const TRAFFIC_FILE = ROOT_DIR + "Data" + BS + "radio_traffic.json";
-const INTERNET_ALLOW_FILE = ROOT_DIR + "Data" + BS + "internet_allow.txt";
+const RADOBAR_CFG_FILE = ROOT_DIR + "Data" + BS + "radobar.json";
+const LEGACY_INTERNET_FILE = ROOT_DIR + "Data" + BS + "internet_allow.txt";
+const LEGACY_VERSION_FILE = ROOT_DIR + "Data" + BS + "radobar_version.txt";
+const LEGACY_EQ_STATE_FILE = ROOT_DIR + "Data" + BS + "eq_state.json";
+
+const DEFAULT_RADOBAR_CFG = {
+    version: "",
+    internet_allow: true,
+    debug_hud: false,
+    eq: null
+};
+
+function save_radobar_config(cfg) {
+    try {
+        const clean = Object.assign({}, DEFAULT_RADOBAR_CFG, cfg || {});
+        let jsonStr = JSON.stringify(clean, null, 2);
+        jsonStr = jsonStr.replace(/"bands":\s*\[[^\]]*\]/g, function (m) {
+            return m.replace(/\s+/g, " ").replace(/\[\s+/g, "[").replace(/\s+\]/g, "]");
+        });
+        utils.WriteTextFile(RADOBAR_CFG_FILE, jsonStr);
+    } catch (e) { }
+}
+
+function migrate_legacy_radobar_files(targetObj) {
+    let changed = false;
+    let fso = null;
+    try {
+        fso = new ActiveXObject("Scripting.FileSystemObject");
+    } catch (e) { }
+
+    try {
+        if (utils.IsFile(LEGACY_INTERNET_FILE)) {
+            const legacyRaw = String(utils.ReadTextFile(LEGACY_INTERNET_FILE) || "").replace(/^\uFEFF/, "").trim().toLowerCase();
+            targetObj.internet_allow = !(legacyRaw === "0" || legacyRaw === "false" || legacyRaw === "no" || legacyRaw === "off");
+            if (fso && fso.FileExists(LEGACY_INTERNET_FILE)) fso.DeleteFile(LEGACY_INTERNET_FILE, true);
+            changed = true;
+        }
+    } catch (e) { }
+
+    try {
+        if (utils.IsFile(LEGACY_VERSION_FILE)) {
+            const verRaw = String(utils.ReadTextFile(LEGACY_VERSION_FILE) || "").replace(/^\uFEFF/, "").trim();
+            if (verRaw) targetObj.version = verRaw;
+            if (fso && fso.FileExists(LEGACY_VERSION_FILE)) fso.DeleteFile(LEGACY_VERSION_FILE, true);
+            changed = true;
+        }
+    } catch (e) { }
+
+    try {
+        if (utils.IsFile(LEGACY_EQ_STATE_FILE)) {
+            const eqRaw = String(utils.ReadTextFile(LEGACY_EQ_STATE_FILE) || "").replace(/^\uFEFF/, "").trim();
+            if (eqRaw) {
+                const eqParsed = JSON.parse(eqRaw);
+                if (eqParsed && typeof eqParsed === "object") {
+                    targetObj.eq = eqParsed;
+                }
+            }
+            if (fso && fso.FileExists(LEGACY_EQ_STATE_FILE)) fso.DeleteFile(LEGACY_EQ_STATE_FILE, true);
+            changed = true;
+        }
+    } catch (e) { }
+
+    return changed;
+}
+
+function load_radobar_config() {
+    try {
+        if (utils.IsFile(RADOBAR_CFG_FILE)) {
+            const raw = String(utils.ReadTextFile(RADOBAR_CFG_FILE) || "").replace(/^\uFEFF/, "").trim();
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (parsed && typeof parsed === "object") {
+                    const merged = Object.assign({}, DEFAULT_RADOBAR_CFG, parsed);
+                    if (migrate_legacy_radobar_files(merged)) {
+                        save_radobar_config(merged);
+                    }
+                    return merged;
+                }
+            }
+        }
+    } catch (e) { }
+
+    const fresh = Object.assign({}, DEFAULT_RADOBAR_CFG);
+    migrate_legacy_radobar_files(fresh);
+    save_radobar_config(fresh);
+    return fresh;
+}
 
 function is_internet_allowed() {
-    try {
-        if (!utils.IsFile(INTERNET_ALLOW_FILE)) {
-            utils.WriteTextFile(INTERNET_ALLOW_FILE, "1");
-            return true;
-        }
-        const raw = String(utils.ReadTextFile(INTERNET_ALLOW_FILE) || "").replace(/^\uFEFF/, "").trim().toLowerCase();
-        if (raw === "0" || raw === "false" || raw === "no" || raw === "off") {
-            return false;
-        }
-        return true;
-    } catch (e) {
-        return true;
-    }
+    const cfg = load_radobar_config();
+    return cfg.internet_allow !== false;
 }
 
 function set_internet_allowed(allow) {
-    try {
-        utils.WriteTextFile(INTERNET_ALLOW_FILE, allow ? "1" : "0");
-    } catch (e) { }
+    const cfg = load_radobar_config();
+    cfg.internet_allow = Boolean(allow);
+    save_radobar_config(cfg);
+}
+
+function is_debug_hud_saved() {
+    const cfg = load_radobar_config();
+    return cfg.debug_hud === true;
+}
+
+function set_debug_hud_saved(enabled) {
+    const cfg = load_radobar_config();
+    cfg.debug_hud = Boolean(enabled);
+    save_radobar_config(cfg);
 }
 
 const LAST_TRACKS_FILE = ROOT_DIR + "Data" + BS + "playlist_last_tracks.json";
@@ -705,7 +791,12 @@ function build_url_from_cfg_entry(entry) {
     if (entry.host) {
         const sl = String.fromCharCode(47);
         const p = String(entry.path || "");
-        return "https:" + sl + sl + String(entry.host).trim() + (p.charAt(0) === sl ? p : (sl + p));
+        const sub = entry.subdomain ? (String(entry.subdomain).trim() + ".") : "";
+        let h = String(entry.host).trim().replace(/^https?:\/\//i, "");
+        if (sub && h.toLowerCase().indexOf(sub.toLowerCase()) !== 0) {
+            h = sub + h;
+        }
+        return "https:" + sl + sl + h + (p.charAt(0) === sl ? p : (sl + p));
     }
     return "";
 }
@@ -885,7 +976,31 @@ function parse_radio_stream_meta(rawStreamStr, stationName) {
     return { artist: "", title: s, hasTrack: true };
 }
 
+function extract_primary_artist(rawArtist) {
+    let s = String(rawArtist || "").trim();
+    if (!s)
+        return "";
+    // 1. Отрезаем уточнения в скобках: "Artist (Official)" -> "Artist"
+    s = s.replace(/\s*[\(\[][^\)\]]*[\)\]]/g, " ");
+    // 2. Отрезаем фиты и коллаборации: feat., ft., featuring, vs., pres., with, x
+    s = s.replace(/\s+(?:feat\.?|ft\.?|featuring|vs\.?|versus|pres\.?|presents|with|при\s+уч\.?)\s+.*$/i, "");
+    s = s.replace(/\s+[x×]\s+.*$/i, "");
+    // 3. Отрезаем перечисления через ";", "," или "/" (если это два имени, а не аббревиатура вроде "AC/DC")
+    s = s.split(";").shift().split(",").shift().trim();
+    if (s.indexOf("/") >= 0) {
+        const parts = s.split("/");
+        const left = String(parts[0] || "").trim();
+        const right = String(parts[1] || "").trim();
+        if (left.length > 3 || right.length > 3) {
+            s = left;
+        }
+    }
+    return s.replace(/\s+/g, " ").trim();
+}
+
+
 // --- ПОДКЛЮЧЕНИЕ ДВИЖКА ФОНОВЫХ ЭФФЕКТОВ ---
+
 
 (function () {
     const effectsEnginePath = ROOT_DIR + "Data" + BS + "effects_engine.js";
@@ -931,6 +1046,12 @@ function fetch_online_cover_async(opts, onComplete) {
         if (typeof onComplete === "function") onComplete("");
         return null;
     }
+    const artCfg = get_search_api_config("artwork");
+    if (artCfg && artCfg.enabled === false) {
+        if (typeof onComplete === "function") onComplete("");
+        return null;
+    }
+
     const artist = String((opts && opts.artist) || "").trim();
     const title = String((opts && opts.title) || "").trim();
     const album = (!opts || !opts.isRadio) ? String((opts && opts.album) || "").trim() : "";
@@ -940,13 +1061,7 @@ function fetch_online_cover_async(opts, onComplete) {
         return null;
     }
 
-    const reqId = Date.now() + "_" + Math.floor(Math.random() * 100000);
-    const vbsPath = SYS_TEMP_DIR + "radobar_art_" + reqId + ".vbs";
-    const donePath = SYS_TEMP_DIR + "radobar_art_" + reqId + ".done";
-    const cachedImgPath = SYS_TEMP_DIR + "radobar_art_" + reqId + ".jpg";
-
-
-    const primaryArtist = artist.split("/")[0].split(";")[0].split(",")[0].trim();
+    const primaryArtist = extract_primary_artist(artist);
     const cleanTitle = title.replace(/\s*[\(\[][^\)\]]*[\)\]]/g, " ").replace(/\s+/g, " ").trim();
 
     const qMain = (primaryArtist && title) ? (primaryArtist + " " + title) : (title || primaryArtist);
@@ -956,11 +1071,68 @@ function fetch_online_cover_async(opts, onComplete) {
     const sl = String.fromCharCode(47);
     const dot = String.fromCharCode(46);
     const proto = "https:" + sl + sl;
-    const itunesBase = proto + "itunes" + dot + "apple" + dot + "com" + sl + "search?media=music&entity=";
-    const itunesMain = itunesBase + "song&limit=3&term=" + encodeURIComponent(qMain);
-    const itunesAlt = qAlt ? (itunesBase + "song&limit=3&term=" + encodeURIComponent(qAlt)) : "";
-    const itunesAlb = qAlbum ? (itunesBase + "album&limit=2&term=" + encodeURIComponent(qAlbum)) : "";
-    const deezerMain = proto + "api" + dot + "deezer" + dot + "com" + sl + "search?limit=3&q=" + encodeURIComponent(qMain);
+    const itunesDefHost = "itunes" + dot + "apple" + dot + "com";
+    const deezerDefHost = "api" + dot + "deezer" + dot + "com";
+
+    const defaultSteps = [
+        { priority: 1, parser: "itunes", require: "query", host: itunesDefHost, path: sl + "search?media=music&entity=song&limit=3&term={query}" },
+        { priority: 2, parser: "itunes", require: "query_clean", host: itunesDefHost, path: sl + "search?media=music&entity=song&limit=3&term={query_clean}" },
+        { priority: 3, parser: "itunes", require: "query_album", host: itunesDefHost, path: sl + "search?media=music&entity=album&limit=2&term={query_album}" },
+        { priority: 4, parser: "deezer", require: "query", host: deezerDefHost, path: sl + "search?limit=3&q={query}" }
+    ];
+
+    const rawSteps = (artCfg && Array.isArray(artCfg.steps) && artCfg.steps.length > 0)
+        ? artCfg.steps.slice().sort(function (a, b) { return (Number(a.priority) || 99) - (Number(b.priority) || 99); })
+        : defaultSteps;
+
+    const reqValues = {
+        query: qMain,
+        query_clean: qAlt,
+        query_album: qAlbum,
+        artist: primaryArtist,
+        title: title,
+        title_clean: (cleanTitle && cleanTitle !== title) ? cleanTitle : "",
+        album: album
+    };
+
+    const resolvedSteps = new Array();
+    for (let i = 0; i < rawSteps.length; i++) {
+        const st = rawSteps[i];
+        const reqKey = String(st.require || "").trim();
+        if (reqKey && !reqValues[reqKey])
+            continue;
+        const tpl = build_url_from_cfg_entry(st);
+        if (!tpl)
+            continue;
+        if (tpl.indexOf("{query_clean}") >= 0 && !qAlt)
+            continue;
+        if (tpl.indexOf("{query_album}") >= 0 && !qAlbum)
+            continue;
+        if (tpl.indexOf("{album}") >= 0 && !album)
+            continue;
+        if (tpl.indexOf("{title_clean}") >= 0 && !reqValues.title_clean)
+            continue;
+
+        const finalUrl = format_search_template(tpl, reqValues);
+        const parserKind = String(st.parser || "itunes").trim().toLowerCase();
+        if (finalUrl) {
+            resolvedSteps.push({ url: finalUrl, parser: parserKind });
+        }
+    }
+
+    if (resolvedSteps.length === 0) {
+        if (typeof onComplete === "function") onComplete("");
+        return null;
+    }
+
+    const userAgentStr = String((artCfg && artCfg.user_agent) || "Radobar/1.0").split('"').join("");
+    const itunesTargetSz = String((artCfg && artCfg.itunes_size) || "500x500bb").split('"').join("").trim() || "500x500bb";
+    const itunesPlainSz = itunesTargetSz.replace(/bb$/i, "");
+
+    const reqId = Date.now() + "_" + Math.floor(Math.random() * 100000);
+    const vbsPath = SYS_TEMP_DIR + "radobar_art_" + reqId + ".vbs";
+    const donePath = SYS_TEMP_DIR + "radobar_art_" + reqId + ".done";
+    const cachedImgPath = SYS_TEMP_DIR + "radobar_art_" + reqId + ".jpg";
 
     const vbsLines = [
         'On Error Resume Next',
@@ -970,7 +1142,7 @@ function fetch_online_cover_async(opts, onComplete) {
         '    Set http = CreateObject("WinHttp.WinHttpRequest.5.1")',
         '    http.SetTimeouts 4000, 4000, 6000, 6000',
         '    http.Open "GET", u, False',
-        '    http.SetRequestHeader "User-Agent", "Radobar/1.0"',
+        '    http.SetRequestHeader "User-Agent", "' + userAgentStr + '"',
         '    http.Send',
         '    If Err.Number = 0 And http.Status = 200 Then',
         '        Set stm = CreateObject("ADODB.Stream")',
@@ -991,7 +1163,7 @@ function fetch_online_cover_async(opts, onComplete) {
         '    Set http = CreateObject("WinHttp.WinHttpRequest.5.1")',
         '    http.SetTimeouts 4000, 4000, 7000, 7000',
         '    http.Open "GET", u, False',
-        '    http.SetRequestHeader "User-Agent", "Radobar/1.0"',
+        '    http.SetRequestHeader "User-Agent", "' + userAgentStr + '"',
         '    http.Send',
         '    If Err.Number = 0 And http.Status = 200 Then',
         '        Set stm = CreateObject("ADODB.Stream")',
@@ -1007,42 +1179,52 @@ function fetch_online_cover_async(opts, onComplete) {
         'End Function',
         'Function ExtractItunesUrl(jsonTxt)',
         '    ExtractItunesUrl = ""',
+        '    bs = Chr(92)',
+        '    qt = Chr(34)',
         '    Set re = New RegExp',
-        '    re.Pattern = """artworkUrl100""\s*:\s*""([^""]+)"""',
+        '    re.Pattern = qt & "artworkUrl100" & qt & bs & "s*:" & bs & "s*" & qt & "([^" & qt & "]+)" & qt',
         '    re.IgnoreCase = True',
         '    Set m = re.Execute(jsonTxt)',
         '    If m.Count > 0 Then',
-        '        u = Replace(m(0).SubMatches(0), "\/", "/")',
-        '        u = Replace(u, "100x100bb", "500x500bb")',
-        '        u = Replace(u, "100x100", "500x500")',
+        '        u = Replace(m(0).SubMatches(0), bs & "/", "/")',
+        '        u = Replace(u, "100x100bb", "' + itunesTargetSz + '")',
+        '        u = Replace(u, "100x100", "' + itunesPlainSz + '")',
         '        ExtractItunesUrl = u',
         '    End If',
         'End Function',
         'Function ExtractDeezerUrl(jsonTxt)',
         '    ExtractDeezerUrl = ""',
+        '    bs = Chr(92)',
+        '    qt = Chr(34)',
         '    Set re = New RegExp',
-        '    re.Pattern = """cover_big""\s*:\s*""([^""]+)"""',
+        '    re.Pattern = qt & "cover_big" & qt & bs & "s*:" & bs & "s*" & qt & "([^" & qt & "]+)" & qt',
         '    re.IgnoreCase = True',
         '    Set m = re.Execute(jsonTxt)',
         '    If m.Count > 0 Then',
-        '        ExtractDeezerUrl = Replace(m(0).SubMatches(0), "\/", "/")',
+        '        ExtractDeezerUrl = Replace(m(0).SubMatches(0), bs & "/", "/")',
         '    End If',
         'End Function',
-        'artUrl = ""',
-        'res = HttpGetText("' + itunesMain + '")',
-        'artUrl = ExtractItunesUrl(res)',
-        itunesAlt ? ('If artUrl = "" Then\r\n    res = HttpGetText("' + itunesAlt + '")\r\n    artUrl = ExtractItunesUrl(res)\r\nEnd If') : '',
-        itunesAlb ? ('If artUrl = "" Then\r\n    res = HttpGetText("' + itunesAlb + '")\r\n    artUrl = ExtractItunesUrl(res)\r\nEnd If') : '',
-        'If artUrl = "" Then',
-        '    res = HttpGetText("' + deezerMain + '")',
-        '    artUrl = ExtractDeezerUrl(res)',
-        'End If',
+        'artUrl = ""'
+    ];
+
+    for (let sIdx = 0; sIdx < resolvedSteps.length; sIdx++) {
+        const stepObj = resolvedSteps[sIdx];
+        const fnName = (stepObj.parser === "deezer") ? "ExtractDeezerUrl" : "ExtractItunesUrl";
+        vbsLines.push(
+            'If artUrl = "" Then',
+            '    res = HttpGetText("' + stepObj.url + '")',
+            '    artUrl = ' + fnName + '(res)',
+            'End If'
+        );
+    }
+
+    vbsLines.push(
         'ok = DownloadImg(artUrl, "' + cachedImgPath + '")',
         'Set fso = CreateObject("Scripting.FileSystemObject")',
         'Set tf = fso.CreateTextFile("' + donePath + '", True)',
         'If ok Then tf.WriteLine "OK" Else tf.WriteLine "NONE"',
         'tf.Close'
-    ];
+    );
 
     try {
         utils.WriteTextFile(vbsPath, vbsLines.join("\r\n"));

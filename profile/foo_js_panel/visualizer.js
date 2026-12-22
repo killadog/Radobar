@@ -113,7 +113,6 @@ try {
 const EQ_FREQS = new Array("55", "77", "110", "156", "220", "311", "440", "622", "880", "1.2k", "1.8k", "2.5k", "3.5k", "5k", "7k", "10k", "14k", "20k");
 const EQ_BANDS_COUNT = 18;
 const EQ_PRESETS_DIR = ROOT_DIR + "Data" + BS + "EQ-Presets" + BS;
-const EQ_STATE_FILE = ROOT_DIR + "Data" + BS + "eq_state.json";
 const EQ_LAUNCH_VBS = ROOT_DIR + "Data" + BS + "eq_launch.vbs";
 const EQ_BRIDGE_PS1 = ROOT_DIR + "Data" + BS + "eq_bridge.ps1";
 const EQ_CMD_FILE = SYS_TEMP_DIR + "radobar_eq_cmd.txt";
@@ -233,26 +232,25 @@ function is_same_eq_bands(b1, b2) {
 }
 
 function load_eq_state() {
-    let loadedFromFile = false;
+    let loadedFromCfg = false;
     try {
-        if (utils.IsFile(EQ_STATE_FILE)) {
-            const data = JSON.parse(utils.ReadTextFile(EQ_STATE_FILE));
-            if (data && typeof data === "object") {
-                if (typeof data.enabled === "boolean")
-                    eqEnabled = data.enabled;
-                if (typeof data.presetName === "string")
-                    eqActivePresetName = data.presetName;
-                if (Array.isArray(data.bands) && data.bands.length === EQ_BANDS_COUNT) {
-                    for (let i = 0; i < EQ_BANDS_COUNT; i++) {
-                        eqBands[i] = Math.max(-20, Math.min(20, Number(data.bands[i]) || 0));
-                    }
-                    loadedFromFile = true;
+        const rbCfg = (typeof load_radobar_config === "function") ? load_radobar_config() : null;
+        const data = (rbCfg && rbCfg.eq && typeof rbCfg.eq === "object") ? rbCfg.eq : null;
+        if (data) {
+            if (typeof data.enabled === "boolean")
+                eqEnabled = data.enabled;
+            if (typeof data.presetName === "string")
+                eqActivePresetName = data.presetName;
+            if (Array.isArray(data.bands) && data.bands.length === EQ_BANDS_COUNT) {
+                for (let i = 0; i < EQ_BANDS_COUNT; i++) {
+                    eqBands[i] = Math.max(-20, Math.min(20, Number(data.bands[i]) || 0));
                 }
+                loadedFromCfg = true;
             }
         }
     } catch (e) { }
 
-    if (!loadedFromFile) {
+    if (!loadedFromCfg) {
         const defaultBassVals = parse_feq_file(EQ_PRESETS_DIR + "bass.feq") ||
             [7, 6, 5, 4, 2, 0, -3, -5, -5, -4, -2, 0, 2, 4, 5, 6, 7, 7];
         eqEnabled = true;
@@ -268,11 +266,15 @@ function load_eq_state() {
 
 function save_eq_state() {
     try {
-        utils.WriteTextFile(EQ_STATE_FILE, JSON.stringify({
-            enabled: eqEnabled,
-            presetName: eqActivePresetName,
-            bands: eqBands
-        }, null, 2));
+        if (typeof load_radobar_config === "function" && typeof save_radobar_config === "function") {
+            const rbCfg = load_radobar_config();
+            rbCfg.eq = {
+                enabled: eqEnabled,
+                presetName: eqActivePresetName,
+                bands: eqBands.slice()
+            };
+            save_radobar_config(rbCfg);
+        }
     } catch (e) { }
 }
 

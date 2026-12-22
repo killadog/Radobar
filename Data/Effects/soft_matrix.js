@@ -5,20 +5,28 @@
 const smStep = 34;
 const smPeriod = 14;
 
-let smCellsCache = null;
+let smRowsCache = null;
 let smLastSeed = -1;
+let smLastBgCol = -1;
+let smLastLightMode = false;
 
 function smIsLightBg(bgCol) {
-    const r = (bgCol >> 16) & 0xFF;
-    const g = (bgCol >> 8) & 0xFF;
-    const b = bgCol & 0xFF;
-    return (0.299 * r + 0.587 * g + 0.114 * b) > 135;
+    const c = bgCol >>> 0;
+    if (smLastBgCol === c) {
+        return smLastLightMode;
+    }
+    smLastBgCol = c;
+    const r = (c >> 16) & 0xFF;
+    const g = (c >> 8) & 0xFF;
+    const b = c & 0xFF;
+    smLastLightMode = (0.299 * r + 0.587 * g + 0.114 * b) > 135;
+    return smLastLightMode;
 }
 
-function smGetCells(seed) {
+function smGetActiveRows(seed) {
     const s = (seed >>> 0) || 409182;
-    if (smCellsCache && smLastSeed === s) {
-        return smCellsCache;
+    if (smRowsCache && smLastSeed === s) {
+        return smRowsCache;
     }
     smLastSeed = s;
     let st = s;
@@ -27,19 +35,29 @@ function smGetCells(seed) {
         return st / 4294967296;
     }
 
-    const total = smPeriod * smPeriod;
-    const list = new Array(total);
-    for (let i = 0; i < total; i++) {
-        list[i] = {
-            active: rnd() < 0.23,
-            freq: 0.48 + rnd() * 0.82,
-            phase: rnd() * Math.PI * 2,
-            accent: rnd() < 0.68,
-            cubic: rnd() >= 0.35
-        };
+    const rows = new Array(smPeriod);
+    for (let r = 0; r < smPeriod; r++) {
+        const activeCols = new Array();
+        for (let c = 0; c < smPeriod; c++) {
+            const isAct = rnd() < 0.23;
+            const freq = 0.48 + rnd() * 0.82;
+            const phase = rnd() * Math.PI * 2;
+            const accent = rnd() < 0.68;
+            const cubic = rnd() >= 0.35;
+            if (isAct) {
+                activeCols.push({
+                    col: c,
+                    freq: freq,
+                    phase: phase,
+                    accent: accent,
+                    cubic: cubic
+                });
+            }
+        }
+        rows[r] = activeCols;
     }
-    smCellsCache = list;
-    return list;
+    smRowsCache = rows;
+    return rows;
 }
 
 function smGetBaseTile(bgCol, lightMode, withBg) {
@@ -76,18 +94,20 @@ function smRender(gr, w, h, theme, withBg) {
     draw_tiled_effect(gr, w, h, smGetBaseTile(bgCol, lightMode, withBg));
 
     const pos = (typeof get_panel_global_pos === "function") ? get_panel_global_pos() : { x: 0, y: 0 };
-    const cells = smGetCells(seed);
+    const activeRows = smGetActiveRows(seed);
     const t = Date.now() * 0.001;
-    const bassBoost = (typeof LIVE_AUDIO_STATE !== "undefined" && LIVE_AUDIO_STATE)
-        ? Math.max(0, Math.min(1, Number(LIVE_AUDIO_STATE.bass) || 0)) * 0.22
+    const bassVal = (typeof LIVE_AUDIO_STATE !== "undefined" && LIVE_AUDIO_STATE)
+        ? (Number(LIVE_AUDIO_STATE.bass) || 0)
         : 0;
+    const bassBoost = (bassVal > 0 ? (bassVal > 1 ? 1 : bassVal) : 0) * 0.22;
     const step = smStep;
     const innerSz = step - 3;
+    const periodPx = smPeriod * step;
 
-    const startCol = Math.floor(pos.x / step);
-    const endCol = Math.floor((pos.x + w) / step);
     const startRow = Math.floor(pos.y / step);
     const endRow = Math.floor((pos.y + h) / step);
+    const firstBlock = Math.floor(pos.x / periodPx);
+    const lastBlock = Math.floor((pos.x + w) / periodPx);
 
     const maxAcAlpha = (lightMode ? 54 : 64) * (1.0 + bassBoost);
     const maxNtAlpha = lightMode ? 22 : 28;
@@ -96,27 +116,29 @@ function smRender(gr, w, h, theme, withBg) {
         const ly = row * step - pos.y + 1;
         let gy = row % smPeriod;
         if (gy < 0) gy += smPeriod;
-        const rowOff = gy * smPeriod;
+        const rowList = activeRows[gy];
+        const rLen = rowList.length;
+        if (rLen === 0) continue;
 
-        for (let col = startCol; col <= endCol; col++) {
-            let gx = col % smPeriod;
-            if (gx < 0) gx += smPeriod;
+        for (let b = firstBlock; b <= lastBlock; b++) {
+            const blockBaseX = b * periodPx - pos.x + 1;
+            for (let i = 0; i < rLen; i++) {
+                const cell = rowList[i];
+                const lx = blockBaseX + cell.col * step;
+                if (lx + innerSz <= 0 || lx >= w) continue;
 
-            const cell = cells[rowOff + gx];
-            if (!cell.active) continue;
+                const wave = 0.5 + 0.5 * Math.sin(t * cell.freq + cell.phase);
+                const w2 = wave * wave;
+                const k = cell.cubic ? (w2 * wave) : w2;
+                if (k <= 0.15) continue;
 
-            const wave = 0.5 + 0.5 * Math.sin(t * cell.freq + cell.phase);
-            const w2 = wave * wave;
-            const k = cell.cubic ? (w2 * wave) : w2;
-            if (k <= 0.15) continue;
+                const peak = cell.accent ? maxAcAlpha : maxNtAlpha;
+                const alpha = (peak * k) | 0;
+                if (alpha <= 7) continue;
 
-            const peak = cell.accent ? maxAcAlpha : maxNtAlpha;
-            const alpha = Math.min(90, (peak * k) | 0);
-            if (alpha <= 7) continue;
-
-            const lx = col * step - pos.x + 1;
-            const rgb = cell.accent ? acRgb : neutralRgb;
-            gr.FillSolidRect(lx, ly, innerSz, innerSz, ((alpha << 24) | rgb) >>> 0);
+                const rgb = cell.accent ? acRgb : neutralRgb;
+                gr.FillSolidRect(lx, ly, innerSz, innerSz, (((alpha > 90 ? 90 : alpha) << 24) | rgb) >>> 0);
+            }
         }
     }
 }
@@ -132,5 +154,6 @@ function draw_matte_overlay(gr, w, h, theme) {
 }
 
 function reset_matte_cache() {
-    smCellsCache = null;
+    smRowsCache = null;
+    smLastBgCol = -1;
 }

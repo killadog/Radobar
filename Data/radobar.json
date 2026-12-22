@@ -1,0 +1,10 @@
+{
+  "version": "v0.0.2",
+  "internet_allow": true,
+  "debug_hud": false,
+  "eq": {
+    "enabled": true,
+    "presetName": "EQ Disco",
+    "bands": [3, 3, 1, 1, 3, 1, 1, 1, 2, 6, 5, 4, 3, 2, 2, 2, 2, 1]
+  }
+}

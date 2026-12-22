@@ -1,0 +1,141 @@
+{
+  "web_links": {
+    "discogs": {
+      "priority": 1,
+      "host": "https://discogs.com",
+      "path": "/search/?q={query}&type=all"
+    },
+    "musicbrainz": {
+      "priority": 2,
+      "host": "musicbrainz.org",
+      "path": "/search?query={query}&type=recording"
+    },
+    "youtube": {
+      "priority": 3,
+      "host": "https://youtube.com",
+      "path": "/results?search_query={query}"
+    },
+    "yandex": {
+      "priority": 4,
+      "host": "music.yandex.ru",
+      "path": "/search?text={query}"
+    },
+    "google": {
+      "priority": 5,
+      "host": "www.google.com",
+      "path": "/search?q={google_query}"
+    },
+    "google_radio": {
+      "priority": 6,
+      "host": "www.google.com",
+      "path": "/search?q={google_query}"
+    },
+    "lrclib": {
+      "priority": 7,
+      "host": "lrclib.net",
+      "path": "/search/{query}"
+    }
+  },
+  "api": {
+    "wikipedia": {
+      "enabled": true,
+      "host": "{lang}.wikipedia.org",
+      "query_path": "/w/api.php?action=query&prop=extracts%7Cpageimages%7Cpageprops&explaintext=1&exchars={extract_chars}&pithumbsize={thumb_size}&redirects=1&format=json&titles={query}",
+      "search_path": "/w/api.php?action=query&list=search&srlimit=3&srnamespace=0&format=json&srsearch={query}",
+      "page_url": "https://{lang}.wikipedia.org/wiki/{title_slug}",
+      "user_agent": "Radobar/1.0 (https://github.com/killadog/Radobar)",
+      "extract_chars": 3000,
+      "thumb_size": 240,
+      "min_extract_len": 110,
+      "require_music_context": true,
+      "fallback_lang": "en",
+      "extra_fallback_langs": [],
+      "steps": [
+        {
+          "priority": 1,
+          "mode": "exact",
+          "template": "{artist}"
+        },
+        {
+          "priority": 2,
+          "mode": "disambig",
+          "template": "{artist} {suffix}"
+        },
+        {
+          "priority": 3,
+          "mode": "search",
+          "template": "\"{artist}\" {search_hint}"
+        }
+      ]
+    },
+    "lrclib": {
+      "duration_tolerance_sec": 6,
+      "max_duration_diff_sec": 15,
+      "steps": [
+        {
+          "priority": 1,
+          "type": "get",
+          "host": "lrclib.net",
+          "path": "/api/get?artist_name={artist}&track_name={title}&album_name={album}&duration={duration}"
+        },
+        {
+          "priority": 2,
+          "type": "get",
+          "host": "lrclib.net",
+          "path": "/api/get?artist_name={artist}&track_name={title}"
+        },
+        {
+          "priority": 3,
+          "type": "search",
+          "host": "lrclib.net",
+          "path": "/api/search?q={artist}+{title}"
+        },
+        {
+          "priority": 4,
+          "type": "search",
+          "host": "lrclib.net",
+          "path": "/api/search?q={artist}+{title_clean}"
+        }
+      ]
+    },
+    "artwork": {
+      "enabled": true,
+      "user_agent": "Radobar/1.0 (https://github.com)",
+      "itunes_size": "500x500bb",
+      "steps": [
+        {
+          "priority": 1,
+          "parser": "itunes",
+          "require": "query",
+          "subdomain": "itunes",
+          "host": "apple.com",
+          "path": "/search?media=music&entity=song&limit=3&term={query}"
+        },
+        {
+          "priority": 2,
+          "parser": "itunes",
+          "require": "query_clean",
+          "subdomain": "itunes",
+          "host": "apple.com",
+          "path": "/search?media=music&entity=song&limit=3&term={query_clean}"
+        },
+        {
+          "priority": 3,
+          "parser": "itunes",
+          "require": "query_album",
+          "subdomain": "itunes",
+          "host": "apple.com",
+          "path": "/search?media=music&entity=album&limit=2&term={query_album}"
+        },
+        {
+          "priority": 4,
+          "parser": "deezer",
+          "require": "query",
+          "subdomain": "api",
+          "host": "deezer.com",
+          "path": "/search?limit=3&q={query}"
+        }
+      ]
+    }
+  }
+}

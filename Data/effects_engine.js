@@ -151,11 +151,33 @@ function on_bg_master_tick(bucketStr) {
     const inst = get_cached_effect_inst(eff, false);
     if (!inst || !inst.isAnimated)
         return;
+    const seq = Number(bucketStr) || 0;
+    const isPlaying = (typeof fb !== "undefined") && fb.IsPlaying && !fb.IsPaused;
+    if (!isPlaying && (seq % 2) !== 0)
+        return;
+    if (role === "pl" && typeof is_any_modal_open === "function" && is_any_modal_open() && (seq % 3) !== 0)
+        return;
     window.Repaint();
+}
+
+function purge_inactive_effect_caches(activeEffectFile) {
+    const activeKey = String(activeEffectFile || "none").trim().toLowerCase();
+    for (const k in effectInstancesCache) {
+        if (k !== activeKey && Object.prototype.hasOwnProperty.call(effectInstancesCache, k)) {
+            const inst = Object.getOwnPropertyDescriptor(effectInstancesCache, k).value;
+            if (inst && inst.reset) {
+                try {
+                    inst.reset();
+                } catch (e) { }
+            }
+            Reflect.deleteProperty(effectInstancesCache, k);
+        }
+    }
 }
 
 function update_bg_anim_timer(effectFile) {
     const id = String(effectFile || "none").trim();
+    purge_inactive_effect_caches(id);
     get_cached_effect_inst(id);
     bgAnimActiveEffect = id;
 }
@@ -265,7 +287,6 @@ function draw_matte_bg(gr, w, h, theme) {
         gr.FillSolidRect(0, 0, w, h, theme ? theme.bg : 0xFF111113);
     }
 }
-
 function draw_matte_overlay(gr, w, h, theme) {
     if (w <= 0 || h <= 0 || !theme)
         return;

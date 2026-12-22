@@ -82,6 +82,116 @@ const ROOT_DIR = (function () {
 const THEME_FILE = ROOT_DIR + "Data" + BS + "ui_theme.json";
 const PRESETS_FILE = ROOT_DIR + "Data" + BS + "ui_presets.json";
 const TRAFFIC_FILE = ROOT_DIR + "Data" + BS + "radio_traffic.json";
+const RADOBAR_CFG_FILE = ROOT_DIR + "Data" + BS + "radobar.json";
+const LEGACY_INTERNET_FILE = ROOT_DIR + "Data" + BS + "internet_allow.txt";
+const LEGACY_VERSION_FILE = ROOT_DIR + "Data" + BS + "radobar_version.txt";
+const LEGACY_EQ_STATE_FILE = ROOT_DIR + "Data" + BS + "eq_state.json";
+
+const DEFAULT_RADOBAR_CFG = {
+    version: "",
+    internet_allow: true,
+    debug_hud: false,
+    eq: null
+};
+
+function save_radobar_config(cfg) {
+    try {
+        const clean = Object.assign({}, DEFAULT_RADOBAR_CFG, cfg || {});
+        let jsonStr = JSON.stringify(clean, null, 2);
+        jsonStr = jsonStr.replace(/"bands":\s*\[[^\]]*\]/g, function (m) {
+            return m.replace(/\s+/g, " ").replace(/\[\s+/g, "[").replace(/\s+\]/g, "]");
+        });
+        utils.WriteTextFile(RADOBAR_CFG_FILE, jsonStr);
+    } catch (e) { }
+}
+
+function migrate_legacy_radobar_files(targetObj) {
+    let changed = false;
+    let fso = null;
+    try {
+        fso = new ActiveXObject("Scripting.FileSystemObject");
+    } catch (e) { }
+
+    try {
+        if (utils.IsFile(LEGACY_INTERNET_FILE)) {
+            const legacyRaw = String(utils.ReadTextFile(LEGACY_INTERNET_FILE) || "").replace(/^\uFEFF/, "").trim().toLowerCase();
+            targetObj.internet_allow = !(legacyRaw === "0" || legacyRaw === "false" || legacyRaw === "no" || legacyRaw === "off");
+            if (fso && fso.FileExists(LEGACY_INTERNET_FILE)) fso.DeleteFile(LEGACY_INTERNET_FILE, true);
+            changed = true;
+        }
+    } catch (e) { }
+
+    try {
+        if (utils.IsFile(LEGACY_VERSION_FILE)) {
+            const verRaw = String(utils.ReadTextFile(LEGACY_VERSION_FILE) || "").replace(/^\uFEFF/, "").trim();
+            if (verRaw) targetObj.version = verRaw;
+            if (fso && fso.FileExists(LEGACY_VERSION_FILE)) fso.DeleteFile(LEGACY_VERSION_FILE, true);
+            changed = true;
+        }
+    } catch (e) { }
+
+    try {
+        if (utils.IsFile(LEGACY_EQ_STATE_FILE)) {
+            const eqRaw = String(utils.ReadTextFile(LEGACY_EQ_STATE_FILE) || "").replace(/^\uFEFF/, "").trim();
+            if (eqRaw) {
+                const eqParsed = JSON.parse(eqRaw);
+                if (eqParsed && typeof eqParsed === "object") {
+                    targetObj.eq = eqParsed;
+                }
+            }
+            if (fso && fso.FileExists(LEGACY_EQ_STATE_FILE)) fso.DeleteFile(LEGACY_EQ_STATE_FILE, true);
+            changed = true;
+        }
+    } catch (e) { }
+
+    return changed;
+}
+
+function load_radobar_config() {
+    try {
+        if (utils.IsFile(RADOBAR_CFG_FILE)) {
+            const raw = String(utils.ReadTextFile(RADOBAR_CFG_FILE) || "").replace(/^\uFEFF/, "").trim();
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (parsed && typeof parsed === "object") {
+                    const merged = Object.assign({}, DEFAULT_RADOBAR_CFG, parsed);
+                    if (migrate_legacy_radobar_files(merged)) {
+                        save_radobar_config(merged);
+                    }
+                    return merged;
+                }
+            }
+        }
+    } catch (e) { }
+
+    const fresh = Object.assign({}, DEFAULT_RADOBAR_CFG);
+    migrate_legacy_radobar_files(fresh);
+    save_radobar_config(fresh);
+    return fresh;
+}
+
+function is_internet_allowed() {
+    const cfg = load_radobar_config();
+    return cfg.internet_allow !== false;
+}
+
+function set_internet_allowed(allow) {
+    const cfg = load_radobar_config();
+    cfg.internet_allow = Boolean(allow);
+    save_radobar_config(cfg);
+}
+
+function is_debug_hud_saved() {
+    const cfg = load_radobar_config();
+    return cfg.debug_hud === true;
+}
+
+function set_debug_hud_saved(enabled) {
+    const cfg = load_radobar_config();
+    cfg.debug_hud = Boolean(enabled);
+    save_radobar_config(cfg);
+}
+
 const LAST_TRACKS_FILE = ROOT_DIR + "Data" + BS + "playlist_last_tracks.json";
 const LOCKS_FILE = ROOT_DIR + "Data" + BS + "playlist_locks.json";
 const FOLDER_LINKS_FILE = ROOT_DIR + "Data" + BS + "playlist_folders.json";
@@ -194,16 +304,78 @@ function get_radio_station_entry(map, url) {
 }
 
 const SYS_TEMP_DIR = (function () {
+    const fso = new ActiveXObject("Scripting.FileSystemObject");
+    const candidates = new Array();
+    let sysDrive = "C:";
     try {
-        const fso = new ActiveXObject("Scripting.FileSystemObject");
-        const tmpFolder = fso.GetSpecialFolder(2);
-        if (tmpFolder && tmpFolder.Path) {
-            const p = String(tmpFolder.Path);
-            return p.endsWith(BS) ? p : (p + BS);
+        const winDir = String(fso.GetSpecialFolder(0).Path || "");
+        if (winDir && winDir.indexOf(":") === 1) {
+            sysDrive = winDir.slice(0, 2);
         }
     } catch (e) { }
+
+    // 1. Если Radobar лежит внутри C:\Users\<User>\..., берём этого пользователя напрямую из пути
+    const usersPrefix = (sysDrive + BS + "Users" + BS).toLowerCase();
+    const lowRoot = ROOT_DIR.toLowerCase();
+    if (lowRoot.indexOf(usersPrefix) === 0) {
+        const rest = ROOT_DIR.slice(usersPrefix.length);
+        const slashIdx = rest.indexOf(BS);
+        if (slashIdx > 0) {
+            const uName = rest.slice(0, slashIdx);
+            candidates.push(sysDrive + BS + "Users" + BS + uName + BS + "AppData" + BS + "Local" + BS + "Temp");
+        }
+    }
+
+    // 2. Перебор папок в C:\Users\ (исключая системные)
+    try {
+        const usersDir = sysDrive + BS + "Users";
+        if (fso.FolderExists(usersDir)) {
+            const subEnum = new Enumerator(fso.GetFolder(usersDir).SubFolders);
+            for (; !subEnum.atEnd(); subEnum.moveNext()) {
+                const uf = subEnum.item();
+                const un = String(uf.Name || "").toLowerCase();
+                if (un === "public" || un === "default" || un === "default user" || un === "all users")
+                    continue;
+                candidates.push(String(uf.Path) + BS + "AppData" + BS + "Local" + BS + "Temp");
+            }
+        }
+    } catch (e) { }
+
+    // 3. Резерв: C:\Windows\Temp
+    candidates.push(sysDrive + BS + "Windows" + BS + "Temp");
+
+    for (let i = 0; i < candidates.length; i++) {
+        const raw = String(candidates[i] || "").trim();
+        if (!raw) continue;
+        const norm = raw.endsWith(BS) ? raw : (raw + BS);
+        if (norm.toLowerCase().indexOf(lowRoot) !== 0 && fso.FolderExists(norm)) {
+            return norm;
+        }
+    }
     return ROOT_DIR + "Data" + BS;
 })();
+
+function load_image_unlocked(filePath, maxDim) {
+    if (!filePath || !utils.IsFile(filePath))
+        return null;
+    const raw = gdi.Image(filePath);
+    if (!raw)
+        return null;
+    let copy = null;
+    try {
+        const limit = maxDim || 160;
+        if (raw.Width > limit || raw.Height > limit) {
+            const s = Math.min(limit / raw.Width, limit / raw.Height);
+            copy = raw.Resize(Math.max(1, Math.round(raw.Width * s)), Math.max(1, Math.round(raw.Height * s)));
+        } else {
+            copy = raw.Clone(0, 0, raw.Width, raw.Height);
+        }
+    } catch (e) { }
+    try {
+        raw.Dispose();
+    } catch (e) { }
+    return copy;
+}
 
 function is_http_url(str) {
     if (!str)
@@ -609,6 +781,83 @@ function forward_modal_keydown(vk, isModalOpen) {
     return true;
 }
 
+const SEARCH_CFG_FILE = ROOT_DIR + "Data" + BS + "search.json";
+let searchCfgCache = null;
+
+function build_url_from_cfg_entry(entry) {
+    if (!entry) return "";
+    if (typeof entry === "string") return entry;
+    if (entry.url) return String(entry.url);
+    if (entry.host) {
+        const sl = String.fromCharCode(47);
+        const p = String(entry.path || "");
+        const sub = entry.subdomain ? (String(entry.subdomain).trim() + ".") : "";
+        let h = String(entry.host).trim().replace(/^https?:\/\//i, "");
+        if (sub && h.toLowerCase().indexOf(sub.toLowerCase()) !== 0) {
+            h = sub + h;
+        }
+        return "https:" + sl + sl + h + (p.charAt(0) === sl ? p : (sl + p));
+    }
+    return "";
+}
+
+function load_search_config() {
+    if (searchCfgCache)
+        return searchCfgCache;
+    try {
+        if (utils.IsFile(SEARCH_CFG_FILE)) {
+            const raw = String(utils.ReadTextFile(SEARCH_CFG_FILE) || "").replace(/^\uFEFF/, "");
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === "object") {
+                searchCfgCache = parsed;
+                return searchCfgCache;
+            }
+        }
+    } catch (e) { }
+    searchCfgCache = {
+        web_links: {
+            discogs: { priority: 1, host: "https://discogs.com", path: "/search/?q={query}&type=all" },
+            musicbrainz: { priority: 2, host: "musicbrainz.org", path: "/search?query={query}&type=recording" },
+            youtube: { priority: 3, host: "https://youtube.com", path: "/results?search_query={query}" },
+            yandex: { priority: 4, host: "music.yandex.ru", path: "/search?text={query}" },
+            google: { priority: 5, host: "www.google.com", path: "/search?q={google_query}" },
+            google_radio: { priority: 6, host: "www.google.com", path: "/search?q={google_query}" },
+            lrclib: { priority: 7, host: "lrclib.net", path: "/search/{query}" }
+        },
+        api: {}
+    };
+    return searchCfgCache;
+}
+
+function format_search_template(tpl, vars) {
+    let out = String(tpl || "");
+    if (!out || !vars)
+        return out;
+    for (const k in vars) {
+        if (Object.prototype.hasOwnProperty.call(vars, k)) {
+            const val = encodeURIComponent(String(vars[k] || "").trim());
+            out = out.split("{" + k + "}").join(val);
+        }
+    }
+    return out;
+}
+
+function S(key, vars) {
+    const cfg = load_search_config();
+    const links = (cfg && cfg.web_links) ? cfg.web_links : {};
+    const entry = links[String(key || "").trim()];
+    const tpl = build_url_from_cfg_entry(entry);
+    if (!tpl)
+        return "";
+    return format_search_template(tpl, vars || {});
+}
+
+function get_search_api_config(section) {
+    const cfg = load_search_config();
+    const api = (cfg && cfg.api) ? cfg.api : {};
+    return api[String(section || "").trim()] || null;
+}
+
 function build_google_music_query(rawQuery, extraMode) {
     const src = String(rawQuery || "").trim();
     if (!src)
@@ -640,27 +889,32 @@ function build_google_music_query(rawQuery, extraMode) {
     return qt + single + qt + " song OR track";
 }
 
-function open_track_search_url(siteId, rawQuery, extraMode) {
-    const clean = String(rawQuery || "").split("\u00B7").join(" ").replace(/\s+/g, " ").trim();
-    if (!clean)
+function open_track_search_url(siteId, rawQuery, extraMode, varsObj) {
+    const keyMap = {
+        1: "discogs",
+        2: "musicbrainz",
+        3: "youtube",
+        4: "yandex",
+        5: (extraMode === "radio") ? "google_radio" : "google",
+        6: "lrclib"
+    };
+    const svcKey = typeof siteId === "string" ? siteId : (keyMap[siteId] || "");
+    if (!svcKey)
         return;
-    const q = encodeURIComponent(clean);
-    const sl = String.fromCharCode(47);
-    const dot = String.fromCharCode(46);
-    const proto = "https:" + sl + sl;
-    let targetUrl = "";
-    if (siteId === 5) {
-        const gq = encodeURIComponent(build_google_music_query(rawQuery, extraMode));
-        targetUrl = proto + "www" + dot + "google" + dot + "com" + sl + "search?q=" + gq;
-    } else if (siteId === 1) {
-        targetUrl = proto + "www" + dot + "discogs" + dot + "com" + sl + "search" + sl + "?q=" + q + "&type=all";
-    } else if (siteId === 2) {
-        targetUrl = proto + "musicbrainz" + dot + "org" + sl + "search?query=" + q + "&type=recording";
-    } else if (siteId === 3) {
-        targetUrl = proto + "www" + dot + "youtube" + dot + "com" + sl + "results?search_query=" + q;
-    } else if (siteId === 4) {
-        targetUrl = proto + "music" + dot + "yandex" + dot + "ru" + sl + "search?text=" + q;
-    }
+    const clean = String(rawQuery || "").split("\u00B7").join(" ").replace(/\s+/g, " ").trim();
+    if (!clean && !varsObj)
+        return;
+    const gQuery = build_google_music_query(rawQuery, extraMode);
+    const vars = Object.assign({
+        query: clean,
+        query_sep: String(rawQuery || "").trim(),
+        google_query: gQuery,
+        artist: "",
+        title: "",
+        title_clean: "",
+        album: ""
+    }, varsObj || {});
+    const targetUrl = S(svcKey, vars);
     if (targetUrl !== "") {
         try {
             const wsh = new ActiveXObject("WScript.Shell");
@@ -695,7 +949,58 @@ function is_music_playlist_for_megashuffle(p) {
     return radioCnt <= sample / 2;
 }
 
+function parse_radio_stream_meta(rawStreamStr, stationName) {
+    let s = String(rawStreamStr || "").trim();
+    const st = String(stationName || "").trim();
+    if (!s || is_http_url(s) || (st && s.toLowerCase() === st.toLowerCase())) {
+        return { artist: "", title: "", hasTrack: false };
+    }
+    const seps = [" \u00B7 ", " - ", " \u2013 ", " \u2014 "];
+    for (let i = 0; i < seps.length; i++) {
+        const sep = seps[i];
+        const idx = s.indexOf(sep);
+        if (idx > 0) {
+            const left = s.slice(0, idx).trim();
+            const right = s.slice(idx + sep.length).trim();
+            if (left && right) {
+                if (st && left.toLowerCase() === st.toLowerCase()) {
+                    return parse_radio_stream_meta(right, st);
+                }
+                if (st && right.toLowerCase() === st.toLowerCase()) {
+                    return parse_radio_stream_meta(left, st);
+                }
+                return { artist: left, title: right, hasTrack: true };
+            }
+        }
+    }
+    return { artist: "", title: s, hasTrack: true };
+}
+
+function extract_primary_artist(rawArtist) {
+    let s = String(rawArtist || "").trim();
+    if (!s)
+        return "";
+    // 1. Отрезаем уточнения в скобках: "Artist (Official)" -> "Artist"
+    s = s.replace(/\s*[\(\[][^\)\]]*[\)\]]/g, " ");
+    // 2. Отрезаем фиты и коллаборации: feat., ft., featuring, vs., pres., with, x
+    s = s.replace(/\s+(?:feat\.?|ft\.?|featuring|vs\.?|versus|pres\.?|presents|with|при\s+уч\.?)\s+.*$/i, "");
+    s = s.replace(/\s+[x×]\s+.*$/i, "");
+    // 3. Отрезаем перечисления через ";", "," или "/" (если это два имени, а не аббревиатура вроде "AC/DC")
+    s = s.split(";").shift().split(",").shift().trim();
+    if (s.indexOf("/") >= 0) {
+        const parts = s.split("/");
+        const left = String(parts[0] || "").trim();
+        const right = String(parts[1] || "").trim();
+        if (left.length > 3 || right.length > 3) {
+            s = left;
+        }
+    }
+    return s.replace(/\s+/g, " ").trim();
+}
+
+
 // --- ПОДКЛЮЧЕНИЕ ДВИЖКА ФОНОВЫХ ЭФФЕКТОВ ---
+
 
 (function () {
     const effectsEnginePath = ROOT_DIR + "Data" + BS + "effects_engine.js";
@@ -718,4 +1023,257 @@ function is_music_playlist_for_megashuffle(p) {
         include(dbgHudPath);
     }
 })();
+
+// --- SHARED ONLINE ARTWORK FETCHER (ITUNES + DEEZER, ZERO DISK CACHE) ---
+function clear_online_art_disk_cache() { }
+
+function cleanup_online_art_temp_files(reqId) {
+    if (!reqId)
+        return;
+    try {
+        const fso = new ActiveXObject("Scripting.FileSystemObject");
+        const f1 = SYS_TEMP_DIR + "radobar_art_" + reqId + ".vbs";
+        const f2 = SYS_TEMP_DIR + "radobar_art_" + reqId + ".done";
+        const f3 = SYS_TEMP_DIR + "radobar_art_" + reqId + ".jpg";
+        if (fso.FileExists(f1)) fso.DeleteFile(f1, true);
+        if (fso.FileExists(f2)) fso.DeleteFile(f2, true);
+        if (fso.FileExists(f3)) fso.DeleteFile(f3, true);
+    } catch (e) { }
+}
+
+function fetch_online_cover_async(opts, onComplete) {
+    if (!is_internet_allowed()) {
+        if (typeof onComplete === "function") onComplete("");
+        return null;
+    }
+    const artCfg = get_search_api_config("artwork");
+    if (artCfg && artCfg.enabled === false) {
+        if (typeof onComplete === "function") onComplete("");
+        return null;
+    }
+
+    const artist = String((opts && opts.artist) || "").trim();
+    const title = String((opts && opts.title) || "").trim();
+    const album = (!opts || !opts.isRadio) ? String((opts && opts.album) || "").trim() : "";
+
+    if (!title && !artist) {
+        if (typeof onComplete === "function") onComplete("");
+        return null;
+    }
+
+    const primaryArtist = extract_primary_artist(artist);
+    const cleanTitle = title.replace(/\s*[\(\[][^\)\]]*[\)\]]/g, " ").replace(/\s+/g, " ").trim();
+
+    const qMain = (primaryArtist && title) ? (primaryArtist + " " + title) : (title || primaryArtist);
+    const qAlt = (primaryArtist && cleanTitle && cleanTitle !== title) ? (primaryArtist + " " + cleanTitle) : "";
+    const qAlbum = (primaryArtist && album) ? (primaryArtist + " " + album) : "";
+
+    const sl = String.fromCharCode(47);
+    const dot = String.fromCharCode(46);
+    const proto = "https:" + sl + sl;
+    const itunesDefHost = "itunes" + dot + "apple" + dot + "com";
+    const deezerDefHost = "api" + dot + "deezer" + dot + "com";
+
+    const defaultSteps = [
+        { priority: 1, parser: "itunes", require: "query", host: itunesDefHost, path: sl + "search?media=music&entity=song&limit=3&term={query}" },
+        { priority: 2, parser: "itunes", require: "query_clean", host: itunesDefHost, path: sl + "search?media=music&entity=song&limit=3&term={query_clean}" },
+        { priority: 3, parser: "itunes", require: "query_album", host: itunesDefHost, path: sl + "search?media=music&entity=album&limit=2&term={query_album}" },
+        { priority: 4, parser: "deezer", require: "query", host: deezerDefHost, path: sl + "search?limit=3&q={query}" }
+    ];
+
+    const rawSteps = (artCfg && Array.isArray(artCfg.steps) && artCfg.steps.length > 0)
+        ? artCfg.steps.slice().sort(function (a, b) { return (Number(a.priority) || 99) - (Number(b.priority) || 99); })
+        : defaultSteps;
+
+    const reqValues = {
+        query: qMain,
+        query_clean: qAlt,
+        query_album: qAlbum,
+        artist: primaryArtist,
+        title: title,
+        title_clean: (cleanTitle && cleanTitle !== title) ? cleanTitle : "",
+        album: album
+    };
+
+    const resolvedSteps = new Array();
+    for (let i = 0; i < rawSteps.length; i++) {
+        const st = rawSteps[i];
+        const reqKey = String(st.require || "").trim();
+        if (reqKey && !reqValues[reqKey])
+            continue;
+        const tpl = build_url_from_cfg_entry(st);
+        if (!tpl)
+            continue;
+        if (tpl.indexOf("{query_clean}") >= 0 && !qAlt)
+            continue;
+        if (tpl.indexOf("{query_album}") >= 0 && !qAlbum)
+            continue;
+        if (tpl.indexOf("{album}") >= 0 && !album)
+            continue;
+        if (tpl.indexOf("{title_clean}") >= 0 && !reqValues.title_clean)
+            continue;
+
+        const finalUrl = format_search_template(tpl, reqValues);
+        const parserKind = String(st.parser || "itunes").trim().toLowerCase();
+        if (finalUrl) {
+            resolvedSteps.push({ url: finalUrl, parser: parserKind });
+        }
+    }
+
+    if (resolvedSteps.length === 0) {
+        if (typeof onComplete === "function") onComplete("");
+        return null;
+    }
+
+    const userAgentStr = String((artCfg && artCfg.user_agent) || "Radobar/1.0").split('"').join("");
+    const itunesTargetSz = String((artCfg && artCfg.itunes_size) || "500x500bb").split('"').join("").trim() || "500x500bb";
+    const itunesPlainSz = itunesTargetSz.replace(/bb$/i, "");
+
+    const reqId = Date.now() + "_" + Math.floor(Math.random() * 100000);
+    const vbsPath = SYS_TEMP_DIR + "radobar_art_" + reqId + ".vbs";
+    const donePath = SYS_TEMP_DIR + "radobar_art_" + reqId + ".done";
+    const cachedImgPath = SYS_TEMP_DIR + "radobar_art_" + reqId + ".jpg";
+
+    const vbsLines = [
+        'On Error Resume Next',
+        'Function HttpGetText(u)',
+        '    HttpGetText = ""',
+        '    Err.Clear',
+        '    Set http = CreateObject("WinHttp.WinHttpRequest.5.1")',
+        '    http.SetTimeouts 4000, 4000, 6000, 6000',
+        '    http.Open "GET", u, False',
+        '    http.SetRequestHeader "User-Agent", "' + userAgentStr + '"',
+        '    http.Send',
+        '    If Err.Number = 0 And http.Status = 200 Then',
+        '        Set stm = CreateObject("ADODB.Stream")',
+        '        stm.Type = 1',
+        '        stm.Open',
+        '        stm.Write http.ResponseBody',
+        '        stm.Position = 0',
+        '        stm.Type = 2',
+        '        stm.Charset = "utf-8"',
+        '        HttpGetText = stm.ReadText',
+        '        stm.Close',
+        '    End If',
+        'End Function',
+        'Function DownloadImg(u, dst)',
+        '    DownloadImg = False',
+        '    If u = "" Then Exit Function',
+        '    Err.Clear',
+        '    Set http = CreateObject("WinHttp.WinHttpRequest.5.1")',
+        '    http.SetTimeouts 4000, 4000, 7000, 7000',
+        '    http.Open "GET", u, False',
+        '    http.SetRequestHeader "User-Agent", "' + userAgentStr + '"',
+        '    http.Send',
+        '    If Err.Number = 0 And http.Status = 200 Then',
+        '        Set stm = CreateObject("ADODB.Stream")',
+        '        stm.Type = 1',
+        '        stm.Open',
+        '        stm.Write http.ResponseBody',
+        '        If stm.Size > 1024 Then',
+        '            stm.SaveToFile dst, 2',
+        '            DownloadImg = True',
+        '        End If',
+        '        stm.Close',
+        '    End If',
+        'End Function',
+        'Function ExtractItunesUrl(jsonTxt)',
+        '    ExtractItunesUrl = ""',
+        '    bs = Chr(92)',
+        '    qt = Chr(34)',
+        '    Set re = New RegExp',
+        '    re.Pattern = qt & "artworkUrl100" & qt & bs & "s*:" & bs & "s*" & qt & "([^" & qt & "]+)" & qt',
+        '    re.IgnoreCase = True',
+        '    Set m = re.Execute(jsonTxt)',
+        '    If m.Count > 0 Then',
+        '        u = Replace(m(0).SubMatches(0), bs & "/", "/")',
+        '        u = Replace(u, "100x100bb", "' + itunesTargetSz + '")',
+        '        u = Replace(u, "100x100", "' + itunesPlainSz + '")',
+        '        ExtractItunesUrl = u',
+        '    End If',
+        'End Function',
+        'Function ExtractDeezerUrl(jsonTxt)',
+        '    ExtractDeezerUrl = ""',
+        '    bs = Chr(92)',
+        '    qt = Chr(34)',
+        '    Set re = New RegExp',
+        '    re.Pattern = qt & "cover_big" & qt & bs & "s*:" & bs & "s*" & qt & "([^" & qt & "]+)" & qt',
+        '    re.IgnoreCase = True',
+        '    Set m = re.Execute(jsonTxt)',
+        '    If m.Count > 0 Then',
+        '        ExtractDeezerUrl = Replace(m(0).SubMatches(0), bs & "/", "/")',
+        '    End If',
+        'End Function',
+        'artUrl = ""'
+    ];
+
+    for (let sIdx = 0; sIdx < resolvedSteps.length; sIdx++) {
+        const stepObj = resolvedSteps[sIdx];
+        const fnName = (stepObj.parser === "deezer") ? "ExtractDeezerUrl" : "ExtractItunesUrl";
+        vbsLines.push(
+            'If artUrl = "" Then',
+            '    res = HttpGetText("' + stepObj.url + '")',
+            '    artUrl = ' + fnName + '(res)',
+            'End If'
+        );
+    }
+
+    vbsLines.push(
+        'ok = DownloadImg(artUrl, "' + cachedImgPath + '")',
+        'Set fso = CreateObject("Scripting.FileSystemObject")',
+        'Set tf = fso.CreateTextFile("' + donePath + '", True)',
+        'If ok Then tf.WriteLine "OK" Else tf.WriteLine "NONE"',
+        'tf.Close'
+    );
+
+    try {
+        utils.WriteTextFile(vbsPath, vbsLines.join("\r\n"));
+        const wsh = new ActiveXObject("WScript.Shell");
+        wsh.Run('wscript.exe ' + sl + sl + 'B ' + sl + sl + 'Nologo "' + vbsPath + '"', 0, false);
+
+        let ticks = 0;
+        let canceled = false;
+        const pollTimer = window.SetInterval(function () {
+            if (canceled) {
+                window.ClearInterval(pollTimer);
+                cleanup_online_art_temp_files(reqId);
+                window.SetTimeout(function () {
+                    cleanup_online_art_temp_files(reqId);
+                }, 2500);
+                return;
+            }
+            ticks++;
+            if (utils.IsFile(donePath)) {
+                window.ClearInterval(pollTimer);
+                let status = "";
+                try {
+                    status = String(utils.ReadTextFile(donePath) || "").trim();
+                } catch (e) { }
+                const resultPath = (status === "OK" && utils.IsFile(cachedImgPath)) ? cachedImgPath : "";
+                if (typeof onComplete === "function") {
+                    onComplete(resultPath);
+                }
+                window.SetTimeout(function () {
+                    cleanup_online_art_temp_files(reqId);
+                }, 1500);
+            }
+            else if (ticks >= 180) {
+                window.ClearInterval(pollTimer);
+                cleanup_online_art_temp_files(reqId);
+                if (typeof onComplete === "function") {
+                    onComplete("");
+                }
+            }
+        }, 50);
+
+        return function cancel_fetch() {
+            canceled = true;
+        };
+    } catch (e) {
+        cleanup_online_art_temp_files(reqId);
+        if (typeof onComplete === "function") onComplete("");
+        return null;
+    }
+}
+
 

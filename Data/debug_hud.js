@@ -14,9 +14,154 @@ let dbgLastReportMs = 0;
 let dbgNotifyCounter = 0;
 
 const dbgPanelStats = {};
-let dbgPlCacheInfo = { hit: 0, miss: 0, dyn: 0, slots: 0, maxSlots: 48, reason: "-" };
+let dbgPlCacheInfo = { hit: 0, miss: 0, dyn: 0, slots: 0, maxSlots: 96, reason: "-" };
+let dbgMemInfo = { resMb: -1, virtMb: -1, baseResMb: -1, fxTiles: 0, fxMax: 36, fxInst: 0, covers: 0 };
+let dbgMemPollTimer = null;
 const dbgLogs = [];
 const dbgTimers = {};
+
+const DBG_TEMP_DIR = (typeof SYS_TEMP_DIR !== "undefined" ? SYS_TEMP_DIR : (ROOT_DIR + "Data" + BS));
+const DBG_MEM_FILE = DBG_TEMP_DIR + "radobar_mem.txt";
+const DBG_MEM_VBS = DBG_TEMP_DIR + "radobar_mem.vbs";
+let dbgMemLastResMb = -1;
+let dbgMemLastVirtMb = -1;
+let dbgMemVbsReady = false;
+
+function cleanup_dbg_mem_temp_files() {
+    dbgMemVbsReady = false;
+    try {
+        const fso = new ActiveXObject("Scripting.FileSystemObject");
+        if (fso.FileExists(DBG_MEM_FILE))
+            fso.DeleteFile(DBG_MEM_FILE, true);
+        if (fso.FileExists(DBG_MEM_VBS))
+            fso.DeleteFile(DBG_MEM_VBS, true);
+    } catch (e) { }
+}
+
+function ensure_dbg_mem_vbs() {
+    if (dbgMemVbsReady && typeof utils !== "undefined" && utils.IsFile(DBG_MEM_VBS))
+        return true;
+    try {
+        const vbsCode = [
+            'On Error Resume Next',
+            'Set wmi = GetObject("winmgmts:\\\\.\\root\\cimv2")',
+            'Set procs = wmi.ExecQuery("SELECT WorkingSetSize, PageFileUsage FROM Win32_Process WHERE Name=\'foobar2000.exe\'")',
+            'resTotal = 0',
+            'virtTotal = 0',
+            'For Each p In procs',
+            '    resTotal = resTotal + CDbl(p.WorkingSetSize)',
+            '    virtTotal = virtTotal + CDbl(p.PageFileUsage) * 1024',
+            'Next',
+            'Set fso = CreateObject("Scripting.FileSystemObject")',
+            'Set f = fso.CreateTextFile("' + DBG_MEM_FILE + '", True)',
+            'f.Write CStr(resTotal) & "|" & CStr(virtTotal)',
+            'f.Close'
+        ].join("\r\n");
+        utils.WriteTextFile(DBG_MEM_VBS, vbsCode);
+        dbgMemVbsReady = true;
+        return true;
+    } catch (e) { }
+    return false;
+}
+
+function dbg_read_mem_file() {
+    try {
+        if (typeof utils !== "undefined" && utils.IsFile(DBG_MEM_FILE)) {
+            const raw = String(utils.ReadTextFile(DBG_MEM_FILE) || "").trim();
+            const parts = raw.split("|");
+            const resBytes = parseFloat(parts[0] || "0");
+            const virtBytes = parseFloat(parts[1] || "0");
+            if (!isNaN(resBytes) && resBytes > 0) {
+                return {
+                    resMb: Math.round((resBytes / (1024 * 1024)) * 10) / 10,
+                    virtMb: (!isNaN(virtBytes) && virtBytes > 0) ? Math.round(virtBytes / (1024 * 1024)) : -1
+                };
+            }
+        }
+    } catch (e) { }
+    return null;
+}
+
+function dbg_poll_process_memory() {
+    if (!dbgHudEnabled || get_panel_role_internal() !== "pl")
+        return;
+
+    const parsed = dbg_read_mem_file();
+    if (parsed && parsed.resMb > 0) {
+        dbgMemLastResMb = parsed.resMb;
+        dbgMemLastVirtMb = parsed.virtMb;
+    }
+
+    if (ensure_dbg_mem_vbs()) {
+        try {
+            const wsh = new ActiveXObject("WScript.Shell");
+            const sl = String.fromCharCode(47);
+            wsh.Run('wscript.exe ' + sl + sl + 'B ' + sl + sl + 'Nologo "' + DBG_MEM_VBS + '"', 0, false);
+        } catch (e) { }
+    }
+
+    const resMb = dbgMemLastResMb;
+    const virtMb = dbgMemLastVirtMb;
+    const fxTiles = (typeof FX_RAM_KEYS !== "undefined" && FX_RAM_KEYS) ? FX_RAM_KEYS.length : 0;
+    const fxMax = (typeof MAX_FX_RAM_TILES === "number") ? MAX_FX_RAM_TILES : 36;
+    let fxInst = 0;
+    if (typeof effectInstancesCache !== "undefined" && effectInstancesCache) {
+        fxInst = Object.keys(effectInstancesCache).length;
+    }
+    let covers = 0;
+    if (typeof imgCache !== "undefined" && imgCache) {
+        covers = Object.keys(imgCache).length;
+    }
+
+    const baseRes = (dbgMemInfo.baseResMb < 0 && resMb > 0) ? resMb : dbgMemInfo.baseResMb;
+    const changed = (
+        dbgMemInfo.resMb !== resMb ||
+        dbgMemInfo.virtMb !== virtMb ||
+        dbgMemInfo.fxTiles !== fxTiles ||
+        dbgMemInfo.fxInst !== fxInst ||
+        dbgMemInfo.covers !== covers
+    );
+    if (changed) {
+        dbgMemInfo = {
+            resMb: resMb,
+            virtMb: virtMb,
+            baseResMb: baseRes,
+            fxTiles: fxTiles,
+            fxMax: fxMax,
+            fxInst: fxInst,
+            covers: covers
+        };
+        dbgHudDirty = true;
+    }
+}
+
+function start_dbg_mem_timer() {
+    if (get_panel_role_internal() !== "pl")
+        return;
+    if (dbgMemPollTimer) {
+        window.ClearInterval(dbgMemPollTimer);
+        dbgMemPollTimer = null;
+    }
+    dbg_poll_process_memory();
+    dbgMemPollTimer = window.SetInterval(function () {
+        if (!dbgHudEnabled) {
+            stop_dbg_mem_timer();
+            return;
+        }
+        dbg_poll_process_memory();
+        if (dbgHudDirty && typeof window !== "undefined") {
+            window.Repaint();
+        }
+    }, 2000);
+}
+
+function stop_dbg_mem_timer() {
+    if (dbgMemPollTimer) {
+        window.ClearInterval(dbgMemPollTimer);
+        dbgMemPollTimer = null;
+    }
+    cleanup_dbg_mem_temp_files();
+}
 
 function dbg_report_pl_cache(hit, miss, dyn, slots, maxSlots, reason) {
     if (!dbgHudEnabled)
@@ -205,22 +350,39 @@ function set_debug_hud_enabled(state, broadcast) {
     dbgLastReportMs = Date.now();
     dbgHudDirty = true;
     if (next) {
+        dbgMemInfo.baseResMb = -1;
         dbg_push_log_line(get_panel_role_internal(), "Debug HUD ON (Ctrl + ~)");
-    } else if (dbgHudBmp && typeof dbgHudBmp.Dispose === "function") {
-        try {
-            dbgHudBmp.Dispose();
-        } catch (e) { }
-        dbgHudBmp = null;
+        start_dbg_mem_timer();
+    } else {
+        stop_dbg_mem_timer();
+        if (dbgHudBmp && typeof dbgHudBmp.Dispose === "function") {
+            try {
+                dbgHudBmp.Dispose();
+            } catch (e) { }
+            dbgHudBmp = null;
+        }
     }
-    if (broadcast && typeof window !== "undefined") {
-        try {
-            window.NotifyOthers("dbg_hud_toggle", next ? "1" : "0");
-        } catch (e) { }
+
+    if (broadcast) {
+        if (typeof set_debug_hud_saved === "function") {
+            set_debug_hud_saved(next);
+        }
+        if (typeof window !== "undefined") {
+            try {
+                window.NotifyOthers("dbg_hud_toggle", next ? "1" : "0");
+            } catch (e) { }
+        }
     }
     if (typeof window !== "undefined") {
         window.Repaint();
     }
 }
+
+window.SetTimeout(function () {
+    if (typeof is_debug_hud_saved === "function" && is_debug_hud_saved()) {
+        set_debug_hud_enabled(true, false);
+    }
+}, 250);
 
 function handle_debug_hud_keydown(vk) {
     if (vk === VK_OEM_3 && utils.IsKeyPressed(VK_CONTROL)) {
@@ -263,7 +425,7 @@ function handle_debug_hud_notify(name, info) {
 
 function get_dbg_hud_rect(w, h) {
     const hudW = Math.min(470, Math.max(280, w - 24));
-    const hudH = 301;
+    const hudH = 318;
     const hudX = Math.max(8, w - hudW - 14);
     const hudY = 8;
     return {
@@ -341,7 +503,7 @@ function rebuild_dbg_hud_bmp(hudW, hudH) {
                 col = 0xFF50FA7B;
             }
         }
-              g.GdiDrawText(lineTxt, fMono, col, 10, curY, hudW - 20, 17, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        g.GdiDrawText(lineTxt, fMono, col, 10, curY, hudW - 20, 17, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
         curY += 17;
     }
 
@@ -367,6 +529,27 @@ function rebuild_dbg_hud_bmp(hudW, hudH) {
     g.GdiDrawText(cacheTxt, fMono, cCol, 10, curY, hudW - 20, 17, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     curY += 17;
 
+    let ramStr = "n/a";
+    let memCol = 0xFF8BE9FD;
+    if (dbgMemInfo.resMb > 0) {
+        ramStr = "RES " + dbgMemInfo.resMb.toFixed(1) + "M";
+        if (dbgMemInfo.virtMb > 0) {
+            ramStr += " / VIRT " + dbgMemInfo.virtMb + "M";
+        }
+        if (dbgMemInfo.baseResMb > 0) {
+            const delta = dbgMemInfo.resMb - dbgMemInfo.baseResMb;
+            if (delta >= 35) {
+                memCol = 0xFFFF5555;
+            } else if (delta >= 15) {
+                memCol = 0xFFFFB86C;
+            } else {
+                memCol = 0xFF50FA7B;
+            }
+        }
+    }
+    const memTxt = "MEM  : " + ramStr + " | FX " + dbgMemInfo.fxTiles + "/" + dbgMemInfo.fxMax + " (" + dbgMemInfo.fxInst + ") | Cov " + dbgMemInfo.covers;
+    g.GdiDrawText(memTxt, fMono, memCol, 10, curY, hudW - 20, 17, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    curY += 17;
     curY += 4;
 
     g.FillSolidRect(8, curY, hudW - 16, 1, 0x44FFFFFF);

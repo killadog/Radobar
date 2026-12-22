@@ -6,12 +6,17 @@ set "TARGET_DIR=%CD%"
 if "%TARGET_DIR:~-1%"=="\" set "TARGET_DIR=%TARGET_DIR:~0,-1%"
 set "SELF_PATH=%~f0"
 set "AUTO_ARG=%~1"
+set "DRY_OUT_ARG=%~2"
 
+if /i "%AUTO_ARG%"=="dry" goto :skip_banner
+if /i "%AUTO_ARG%"=="/dry" goto :skip_banner
+if /i "%AUTO_ARG%"=="-dry" goto :skip_banner
 echo ========================================================
 echo  Radobar - Portable foobar2000 (x64) Installer ^& Updater 
 echo  Target folder: %TARGET_DIR%
 echo ========================================================
 echo.
+:skip_banner
 
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$parts = (Get-Content -Path $env:SELF_PATH -Raw -Encoding UTF8) -split ('###' + 'POWERSHELL_START###'); Invoke-Expression ($parts | Select-Object -Index 1)"
 
@@ -39,8 +44,39 @@ function Read-HostTimed([string]$prompt) {
     }
 }
 
+$dryMode = ($env:AUTO_ARG -match '^(/|-)?dry$')
 $targetDir = $env:TARGET_DIR
-$isExistingInstall = (Test-Path (Join-Path $targetDir 'foobar2000.exe')) -or (Test-Path (Join-Path $targetDir 'Data\common.js')) -or (Test-Path (Join-Path $targetDir 'Data\radobar_version.txt')) -or (Test-Path (Join-Path $targetDir 'portable_mode_enabled'))
+$radobarCfgFile = Join-Path $targetDir 'Data\radobar.json'
+$inetAllowFile = Join-Path $targetDir 'Data\internet_allow.txt'
+$isOfflineMode = $false
+if (Test-Path $radobarCfgFile) {
+    try {
+        $rbCfg = (Get-Content -Path $radobarCfgFile -Raw -Encoding UTF8 | ConvertFrom-Json)
+        if ($null -ne $rbCfg.internet_allow -and (-not [bool]$rbCfg.internet_allow)) {
+            $isOfflineMode = $true
+        }
+    } catch {}
+} elseif (Test-Path $inetAllowFile) {
+    $inetFlag = (Get-Content -Path $inetAllowFile -Raw -ErrorAction SilentlyContinue).Trim().ToLowerInvariant()
+    if ($inetFlag -in @('0', 'false', 'no', 'off')) {
+        $isOfflineMode = $true
+    }
+}
+if ($isOfflineMode) {
+    if ($dryMode) {
+        $dryOut = Join-Path $env:TEMP 'radobar_dry_check.json'
+        $dryTmp = $dryOut + '.tmp'
+        $dryJson = (@{ error = 'offline'; hasUpdates = $false } | ConvertTo-Json)
+        Set-Content -Path $dryTmp -Value $dryJson -Encoding UTF8
+        Move-Item -Path $dryTmp -Destination $dryOut -Force
+        exit 0
+    }
+    Write-Host 'Offline mode is active (internet access disabled in Radobar settings). Update aborted.' -ForegroundColor Yellow
+    Write-Host ''
+    pause
+    exit 0
+}
+$isExistingInstall = (Test-Path (Join-Path $targetDir 'foobar2000.exe')) -or (Test-Path (Join-Path $targetDir 'Data\common.js')) -or (Test-Path (Join-Path $targetDir 'Data\radobar.json')) -or (Test-Path (Join-Path $targetDir 'Data\radobar_version.txt')) -or (Test-Path (Join-Path $targetDir 'portable_mode_enabled'))
 if (-not $isExistingInstall) {
     $selfName = [System.IO.Path]::GetFileName($env:SELF_PATH)
     $foreignItems = @(Get-ChildItem -Path $targetDir -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne $selfName })
@@ -57,7 +93,7 @@ if (-not $isExistingInstall) {
 }
 
 $autoMode = $true
-if ($env:AUTO_ARG -match '^(/|-)?auto$') {
+if ($dryMode -or ($env:AUTO_ARG -match '^(/|-)?auto$')) {
     $autoMode = $true
 } else {
     $ansAuto = Read-HostTimed 'Auto-confirm component downloads/updates without prompts? (Y/n, default Y)'
@@ -175,6 +211,7 @@ $profileDir = Join-Path $targetDir 'profile'
 $compDestDir = Join-Path $profileDir 'user-components-x64\foo_js_panel'
 $compDll = Join-Path $compDestDir 'foo_js_panel.dll'
 $rbVerFile = Join-Path $targetDir 'Data\radobar_version.txt'
+$legacyEqFile = Join-Path $targetDir 'Data\eq_state.json'
 $isAlreadyInstalled = Test-Path $fbExe
 
 function Parse-SemVer([string]$raw) {
@@ -224,6 +261,88 @@ function Get-LocalJsPanelVersion([string]$dllPath) {
     } catch {}
 
     return $null
+}
+
+if ($dryMode) {
+    $dryOut = if ($env:DRY_OUT_ARG) { $env:DRY_OUT_ARG } else { (Join-Path $env:TEMP 'radobar_dry_check.json') }
+    $dryTmp = $dryOut + '.tmp'
+    try {
+        $localFbVer = $null
+        if (Test-Path $fbExe) {
+            $localFbVer = Parse-SemVer (Get-Item $fbExe).VersionInfo.ProductVersion
+        }
+        $winBase = [Uri]($proto + 'www.foobar2000.org/windows')
+        $winResp = Invoke-WebRequest -Uri $winBase -Headers $headers -UseBasicParsing
+        $winHtml = $winResp.Content
+        $allAnchors = [regex]::Matches($winHtml, '<a\b[^>]*?href\s*=\s*["'']?([^"''\s>]+)["'']?[^>]*>([\s\S]*?)</a>', 'IgnoreCase')
+        $href64 = $null
+        foreach ($a in $allAnchors) {
+            $inner = ($a.Groups[2].Value -replace '<[^>]+>', '').Trim()
+            if ($inner -eq '64-bit') { $href64 = $a.Groups[1].Value; break }
+        }
+        if (-not $href64) {
+            foreach ($a in $allAnchors) {
+                if ($a.Groups[1].Value -match 'x64') { $href64 = $a.Groups[1].Value; break }
+            }
+        }
+        $remoteFbVer = Parse-SemVer $href64
+        if (-not $remoteFbVer) {
+            $mPageVer = [regex]::Match($winHtml, 'Latest stable version[\s\S]{0,120}?(\d+\.\d+(?:\.\d+)?)', 'IgnoreCase')
+            if ($mPageVer.Success) { $remoteFbVer = Parse-SemVer $mPageVer.Groups[1].Value }
+        }
+        $fbNeedUpd = [bool]((-not (Test-Path $fbExe)) -or (-not $localFbVer) -or ($remoteFbVer -and ($localFbVer -lt $remoteFbVer)))
+
+        $localJsVer = Get-LocalJsPanelVersion -dllPath $compDll
+        $jsApiUrl = $proto + 'api.' + 'github' + '.com/repos/' + $jsPanelRepo + '/releases/latest'
+        $jsRel = Invoke-RestMethod -Uri $jsApiUrl -Headers $ghHeaders
+        $remoteJsVer = Parse-SemVer $jsRel.tag_name
+        $jsNeedUpd = [bool]((-not (Test-Path $compDll)) -or (-not $localJsVer) -or ($remoteJsVer -and ($localJsVer -lt $remoteJsVer)))
+
+        $localRbTag = ''
+        if (Test-Path $radobarCfgFile) {
+            try {
+                $rbCfgVer = (Get-Content -Path $radobarCfgFile -Raw -Encoding UTF8 | ConvertFrom-Json)
+                if ($rbCfgVer.version) { $localRbTag = ([string]$rbCfgVer.version).Trim() }
+            } catch {}
+        }
+        if (-not $localRbTag -and (Test-Path $rbVerFile)) {
+            $localRbTag = (Get-Content -Path $rbVerFile -Raw -ErrorAction SilentlyContinue).Trim()
+        }
+        $rbApiUrl = $proto + 'api.' + 'github' + '.com/repos/' + $radobarRepo + '/releases/latest'
+        $rbRel = Invoke-RestMethod -Uri $rbApiUrl -Headers $ghHeaders
+        $remoteRbTag = ($rbRel.tag_name).Trim()
+        $localRbVer = Parse-SemVer $localRbTag
+        $remoteRbVer = Parse-SemVer $remoteRbTag
+        $rbUpToDate = $false
+        if ($localRbTag -and (Test-Path (Join-Path $targetDir 'Data\common.js'))) {
+            if ($localRbVer -and $remoteRbVer) { $rbUpToDate = ($localRbVer -ge $remoteRbVer) }
+            else { $rbUpToDate = ($localRbTag -eq $remoteRbTag) }
+        }
+        $rbNeedUpd = (-not $rbUpToDate)
+
+        $resObj = [ordered]@{
+            error = ''
+            hasUpdates = [bool]($fbNeedUpd -or $jsNeedUpd -or $rbNeedUpd)
+            fbCurrent = if ($localFbVer) { 'v' + $localFbVer } else { '-' }
+            fbRemote = if ($remoteFbVer) { 'v' + $remoteFbVer } else { '-' }
+            fbUpdate = $fbNeedUpd
+            jsCurrent = if ($localJsVer) { 'v' + $localJsVer } else { '-' }
+            jsRemote = if ($remoteJsVer) { 'v' + $remoteJsVer } else { ([string]$jsRel.tag_name).Trim() }
+            jsUpdate = $jsNeedUpd
+            rbCurrent = if ($localRbTag) { $localRbTag } else { '-' }
+            rbRemote = if ($remoteRbTag) { $remoteRbTag } else { '-' }
+            rbUpdate = $rbNeedUpd
+        }
+        Set-Content -Path $dryTmp -Value ($resObj | ConvertTo-Json -Compress) -Encoding UTF8
+        Move-Item -Path $dryTmp -Destination $dryOut -Force
+    } catch {
+        Write-Host ('[DRY ERROR] ' + $_.Exception.Message) -ForegroundColor Red
+        $errObj = [ordered]@{ error = [string]$_.Exception.Message; hasUpdates = $false }
+        Set-Content -Path $dryTmp -Value ($errObj | ConvertTo-Json -Compress) -Encoding UTF8
+        Move-Item -Path $dryTmp -Destination $dryOut -Force
+        pause
+    }
+    exit 0
 }
 
 function Find-RadobarSourceRoot([string]$extractRoot) {
@@ -434,7 +553,15 @@ try {
     # --- STEP 4: RADOBAR SCRIPTS ---
     Write-Host '[4/5] Checking Radobar scripts...'
     $localRbTag = $null
-    if (Test-Path $rbVerFile) {
+    if (Test-Path $radobarCfgFile) {
+        try {
+            $rbCfgVer = (Get-Content -Path $radobarCfgFile -Raw -Encoding UTF8 | ConvertFrom-Json)
+            if ($rbCfgVer.version) {
+                $localRbTag = ([string]$rbCfgVer.version).Trim()
+            }
+        } catch {}
+    }
+    if (-not $localRbTag -and (Test-Path $rbVerFile)) {
         $localRbTag = (Get-Content -Path $rbVerFile -Raw -ErrorAction SilentlyContinue).Trim()
     }
     $rbApiUrl = $proto + 'api.' + 'github' + '.com/repos/' + $radobarRepo + '/releases/latest'
@@ -486,7 +613,7 @@ try {
             $dstData = Join-Path $targetDir 'Data'
             New-Item -ItemType Directory -Path $dstData -Force | Out-Null
             $excludeDataFiles = @()
-            foreach ($userJson in @('ui_theme.json', 'ui_presets.json', 'eq_state.json', 'radio_traffic.json', 'radio_names.json', 'playlist_last_tracks.json', 'playlist_locks.json', 'playlist_folders.json')) {
+            foreach ($userJson in @('radobar.json', 'ui_theme.json', 'ui_presets.json', 'eq_state.json', 'radio_traffic.json', 'radio_names.json', 'playlist_last_tracks.json', 'playlist_locks.json', 'playlist_folders.json', 'internet_allow.txt')) {
                 if (Test-Path (Join-Path $dstData $userJson)) {
                     $excludeDataFiles += $userJson
                 }
@@ -522,7 +649,40 @@ try {
             Get-ChildItem -Path $radobarSrcDir -Filter '*.bat' -File | ForEach-Object {
                 Copy-Item -Path $_.FullName -Destination $targetDir -Force
             }
-            Set-Content -Path $rbVerFile -Value $remoteRbTag -Encoding UTF8 -NoNewline
+            $cfgObj = [ordered]@{
+                version = $remoteRbTag
+                internet_allow = $true
+                debug_hud = $false
+                eq = $null
+            }
+            if (Test-Path $radobarCfgFile) {
+                try {
+                    $existingCfg = (Get-Content -Path $radobarCfgFile -Raw -Encoding UTF8 | ConvertFrom-Json)
+                    if ($null -ne $existingCfg.internet_allow) { $cfgObj.internet_allow = [bool]$existingCfg.internet_allow }
+                    if ($null -ne $existingCfg.debug_hud) { $cfgObj.debug_hud = [bool]$existingCfg.debug_hud }
+                    if ($null -ne $existingCfg.eq) { $cfgObj.eq = $existingCfg.eq }
+                } catch {}
+            }
+            if (Test-Path $inetAllowFile) {
+                $legacyFlag = (Get-Content -Path $inetAllowFile -Raw -ErrorAction SilentlyContinue).Trim().ToLowerInvariant()
+                $cfgObj.internet_allow = -not ($legacyFlag -in @('0', 'false', 'no', 'off'))
+                Remove-Item -Path $inetAllowFile -Force -ErrorAction SilentlyContinue
+            }
+            if (Test-Path $legacyEqFile) {
+                try {
+                    $cfgObj.eq = (Get-Content -Path $legacyEqFile -Raw -Encoding UTF8 | ConvertFrom-Json)
+                } catch {}
+                Remove-Item -Path $legacyEqFile -Force -ErrorAction SilentlyContinue
+            }
+            if (Test-Path $rbVerFile) {
+                Remove-Item -Path $rbVerFile -Force -ErrorAction SilentlyContinue
+            }
+            $cfgJsonText = ($cfgObj | ConvertTo-Json -Depth 5)
+            $cfgJsonText = [regex]::Replace($cfgJsonText, '"bands":\s*\[[^\]]*\]', {
+                param($m)
+                ($m.Value -replace '\s+', ' ' -replace '\[\s+', '[' -replace '\s+\]', ']')
+            })
+            Set-Content -Path $radobarCfgFile -Value $cfgJsonText -Encoding UTF8
             if ($localRbTag) {
                 $sumRb = 'Updated (' + $localRbTag + ' -> ' + $remoteRbTag + ')'
             } else {
@@ -567,9 +727,13 @@ try {
     }
 
     if (Test-Path $fbExe) {
-        $ansRun = Read-Host 'Launch foobar2000 now? (Y/n, default Y)'
-        if ($ansRun.Trim() -notmatch '^(n|no|н|нет)$') {
+        if ($autoMode) {
             Start-Process -FilePath $fbExe -WorkingDirectory $targetDir
+        } else {
+            $ansRun = Read-Host 'Launch foobar2000 now? (Y/n, default Y)'
+            if ($ansRun.Trim() -notmatch '^(n|no|н|нет)$') {
+                Start-Process -FilePath $fbExe -WorkingDirectory $targetDir
+            }
         }
     }
 

@@ -649,6 +649,10 @@ try {
             Get-ChildItem -Path $radobarSrcDir -Filter '*.bat' -File | ForEach-Object {
                 Copy-Item -Path $_.FullName -Destination $targetDir -Force
             }
+            $legacyBackupBat = Join-Path $targetDir 'radobar_backup.bat'
+            if (Test-Path $legacyBackupBat) {
+                Remove-Item -Path $legacyBackupBat -Force -ErrorAction SilentlyContinue
+            }
             $cfgObj = [ordered]@{
                 version = $remoteRbTag
                 internet_allow = $true

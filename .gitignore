@@ -8,7 +8,7 @@
 !/.gitignore
 !/LICENSE
 !/README.md
-!/radobar_backup.bat
+!/radobar_backup_restore.bat
 !/radobar_install_update.bat
 
 # 3. Открываем папку Data, но блокируем всё её содержимое

@@ -2,8 +2,8 @@
 /*
 
 # 2. Разрешаем нужные корневые папки и файлы
-# !/img/
-# !/img/**
+!/img/
+!/img/**
 !/.gitattributes
 !/.gitignore
 !/LICENSE
@@ -11,9 +11,9 @@
 !/radobar_backup_restore.bat
 !/radobar_install_update.bat
 
-!/img/
-!/img/*
-!/img/Radobar_Preview.webp
+# !/img/
+# !/img/*
+# !/img/Radobar_Preview.webp
 
 # 3. Открываем папку Data, но блокируем всё её содержимое
 !/Data/

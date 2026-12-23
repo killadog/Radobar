@@ -12,7 +12,22 @@
 
 [Key Features](#en-features) · [Quick Start](#en-quickstart) · [Data\Music](#en-music) · [Radio Covers](#en-radio) · [Hotkeys & Controls](#en-hotkeys) · [Custom Effects & Languages](#en-custom) · [F.A.Q.](#en-faq) · [Repository Structure](#en-structure) · [Credits & License](#en-credits)
 
-<img src="img/Radobar_Preview.webp" alt="Radobar preview" width="800" />
+<img src="img/Radobar_Preview.webp" alt="Radobar preview" />
+
+<details>
+
+<summary><b>📸 More Screenshots — Equalizer, Track Info & Lyrics, Themes, Backup & Restore</b></summary>
+<br>
+
+| Built-in 18-Band Graphic Equalizer | Track Info, Artist Bio & Synced Lyrics |
+| :---: | :---: |
+| <img src="img/eq_view.png" alt="18-Band Equalizer" /> | <img src="img/track_info.png" alt="Track Info & Lyrics" width="410" /> |
+
+| Color Presets & Magic Theme Roulette | GUI Backup & Restore Manager |
+| :---: | :---: |
+| <img src="img/themes_magic.png" alt="Color Presets & Magic" width="410" /> | <img src="img/backup_restore.png" alt="Backup & Restore" width="410" /> |
+
+</details>
 
 </div>
 

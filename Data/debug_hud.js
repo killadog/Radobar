@@ -23,14 +23,17 @@ const dbgTimers = {};
 const DBG_TEMP_DIR = (typeof SYS_TEMP_DIR !== "undefined" ? SYS_TEMP_DIR : (ROOT_DIR + "Data" + BS));
 const DBG_MEM_FILE = DBG_TEMP_DIR + "radobar_mem.txt";
 const DBG_MEM_VBS = DBG_TEMP_DIR + "radobar_mem.vbs";
+const DBG_MEM_LOCK = DBG_TEMP_DIR + "radobar_mem.run";
 let dbgMemLastResMb = -1;
 let dbgMemLastVirtMb = -1;
-let dbgMemVbsReady = false;
+let dbgMemWorkerStarted = false;
 
 function cleanup_dbg_mem_temp_files() {
-    dbgMemVbsReady = false;
+    dbgMemWorkerStarted = false;
     try {
         const fso = new ActiveXObject("Scripting.FileSystemObject");
+        if (fso.FileExists(DBG_MEM_LOCK))
+            fso.DeleteFile(DBG_MEM_LOCK, true);
         if (fso.FileExists(DBG_MEM_FILE))
             fso.DeleteFile(DBG_MEM_FILE, true);
         if (fso.FileExists(DBG_MEM_VBS))
@@ -38,30 +41,41 @@ function cleanup_dbg_mem_temp_files() {
     } catch (e) { }
 }
 
-function ensure_dbg_mem_vbs() {
-    if (dbgMemVbsReady && typeof utils !== "undefined" && utils.IsFile(DBG_MEM_VBS))
-        return true;
+function ensure_dbg_mem_worker() {
+    if (dbgMemWorkerStarted)
+        return;
     try {
+        const qt = String.fromCharCode(34);
+        const sl = String.fromCharCode(47);
         const vbsCode = [
             'On Error Resume Next',
-            'Set wmi = GetObject("winmgmts:\\\\.\\root\\cimv2")',
-            'Set procs = wmi.ExecQuery("SELECT WorkingSetSize, PageFileUsage FROM Win32_Process WHERE Name=\'foobar2000.exe\'")',
-            'resTotal = 0',
-            'virtTotal = 0',
-            'For Each p In procs',
-            '    resTotal = resTotal + CDbl(p.WorkingSetSize)',
-            '    virtTotal = virtTotal + CDbl(p.PageFileUsage) * 1024',
-            'Next',
             'Set fso = CreateObject("Scripting.FileSystemObject")',
-            'Set f = fso.CreateTextFile("' + DBG_MEM_FILE + '", True)',
-            'f.Write CStr(resTotal) & "|" & CStr(virtTotal)',
-            'f.Close'
+            'Set wmi = GetObject("winmgmts:" & Chr(92) & Chr(92) & "." & Chr(92) & "root" & Chr(92) & "cimv2")',
+            'Do While fso.FileExists("' + DBG_MEM_LOCK + '")',
+            '    Set procs = wmi.ExecQuery("SELECT WorkingSetSize, PageFileUsage FROM Win32_Process WHERE Name=\'foobar2000.exe\'")',
+            '    resTotal = 0',
+            '    virtTotal = 0',
+            '    cnt = 0',
+            '    For Each p In procs',
+            '        cnt = cnt + 1',
+            '        resTotal = resTotal + CDbl(p.WorkingSetSize)',
+            '        virtTotal = virtTotal + CDbl(p.PageFileUsage) * 1024',
+            '    Next',
+            '    If cnt = 0 Then Exit Do',
+            '    Set f = fso.CreateTextFile("' + DBG_MEM_FILE + '.tmp", True)',
+            '    f.Write CStr(resTotal) & "|" & CStr(virtTotal)',
+            '    f.Close',
+            '    If fso.FileExists("' + DBG_MEM_FILE + '") Then fso.DeleteFile "' + DBG_MEM_FILE + '", True',
+            '    fso.MoveFile "' + DBG_MEM_FILE + '.tmp", "' + DBG_MEM_FILE + '"',
+            '    WScript.Sleep 2000',
+            'Loop'
         ].join("\r\n");
+        utils.WriteTextFile(DBG_MEM_LOCK, "1");
         utils.WriteTextFile(DBG_MEM_VBS, vbsCode);
-        dbgMemVbsReady = true;
-        return true;
+        const wsh = new ActiveXObject("WScript.Shell");
+        wsh.Run('wscript.exe ' + sl + sl + 'B ' + sl + sl + 'Nologo ' + qt + DBG_MEM_VBS + qt, 0, false);
+        dbgMemWorkerStarted = true;
     } catch (e) { }
-    return false;
 }
 
 function dbg_read_mem_file() {
@@ -86,18 +100,12 @@ function dbg_poll_process_memory() {
     if (!dbgHudEnabled || get_panel_role_internal() !== "pl")
         return;
 
+    ensure_dbg_mem_worker();
+
     const parsed = dbg_read_mem_file();
     if (parsed && parsed.resMb > 0) {
         dbgMemLastResMb = parsed.resMb;
         dbgMemLastVirtMb = parsed.virtMb;
-    }
-
-    if (ensure_dbg_mem_vbs()) {
-        try {
-            const wsh = new ActiveXObject("WScript.Shell");
-            const sl = String.fromCharCode(47);
-            wsh.Run('wscript.exe ' + sl + sl + 'B ' + sl + sl + 'Nologo "' + DBG_MEM_VBS + '"', 0, false);
-        } catch (e) { }
     }
 
     const resMb = dbgMemLastResMb;
@@ -324,7 +332,6 @@ function dbg_paint_end() {
         dbgMaxGapMs = 0;
         dbgNotifyCounter = 0;
         dbgLastReportMs = now;
-
         if (role === "pl") {
             dbgPanelStats[role] = statObj;
             dbgHudDirty = true;
@@ -335,7 +342,6 @@ function dbg_paint_end() {
         }
     }
 }
-
 function set_debug_hud_enabled(state, broadcast) {
     const next = Boolean(state);
     if (dbgHudEnabled === next)
@@ -362,7 +368,6 @@ function set_debug_hud_enabled(state, broadcast) {
             dbgHudBmp = null;
         }
     }
-
     if (broadcast) {
         if (typeof set_debug_hud_saved === "function") {
             set_debug_hud_saved(next);
@@ -377,13 +382,11 @@ function set_debug_hud_enabled(state, broadcast) {
         window.Repaint();
     }
 }
-
 window.SetTimeout(function () {
     if (typeof is_debug_hud_saved === "function" && is_debug_hud_saved()) {
         set_debug_hud_enabled(true, false);
     }
 }, 250);
-
 function handle_debug_hud_keydown(vk) {
     if (vk === VK_OEM_3 && utils.IsKeyPressed(VK_CONTROL)) {
         set_debug_hud_enabled(!dbgHudEnabled, true);
@@ -391,7 +394,6 @@ function handle_debug_hud_keydown(vk) {
     }
     return false;
 }
-
 function handle_debug_hud_notify(name, info) {
     if (name === "dbg_hud_toggle") {
         set_debug_hud_enabled(info === "1", false);
@@ -422,7 +424,6 @@ function handle_debug_hud_notify(name, info) {
     }
     return false;
 }
-
 function get_dbg_hud_rect(w, h) {
     const hudW = Math.min(470, Math.max(280, w - 24));
     const hudH = 318;
@@ -441,7 +442,6 @@ function get_dbg_hud_rect(w, h) {
         }
     };
 }
-
 function handle_debug_hud_click(x, y) {
     if (!dbgHudEnabled || get_panel_role_internal() !== "pl")
         return false;
@@ -455,7 +455,6 @@ function handle_debug_hud_click(x, y) {
     }
     return false;
 }
-
 function rebuild_dbg_hud_bmp(hudW, hudH) {
     if (dbgHudBmp && typeof dbgHudBmp.Dispose === "function") {
         try {
@@ -472,21 +471,16 @@ function rebuild_dbg_hud_bmp(hudW, hudH) {
     }
     const fTitle = dbgFontTitle;
     const fMono = dbgFontMono;
-
     g.FillSolidRect(0, 0, hudW, hudH, 0x40000000);
     g.DrawRect(0, 0, hudW - 1, hudH - 1, 1, get_hud_accent());
-    // g.FillSolidRect(0, 0, hudW, hudH, 0xF00D1015);
-    // g.DrawRect(0, 0, hudW - 1, hudH - 1, 1, 0xCC00E5FF);
     g.GdiDrawText("RADOBAR PROFILER (Ctrl + ~)", fTitle, get_hud_accent(), 10, 5, hudW - 68, 18, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     g.FillSolidRect(hudW - 50, 5, 42, 18, 0x44FFFFFF);
     g.GdiDrawText("CLR", fMono, 0xFFFFFFFF, hudW - 50, 5, 42, 18, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     g.FillSolidRect(8, 27, hudW - 16, 1, 0x4400E5FF);
-
     const roles = ["vis", "pl", "np", "pm", "ctrl"];
     const labels = ["VIS ", "PL  ", "NP  ", "PM  ", "CTRL"];
     let curY = 32;
     const now = Date.now();
-
     for (let i = 0; i < roles.length; i++) {
         const rk = roles[i];
         const st = dbgPanelStats[rk];
@@ -506,7 +500,6 @@ function rebuild_dbg_hud_bmp(hudW, hudH) {
         g.GdiDrawText(lineTxt, fMono, col, 10, curY, hudW - 20, 17, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
         curY += 17;
     }
-
     let totalMsPerSec = 0;
     for (let i = 0; i < roles.length; i++) {
         const st = dbgPanelStats[roles[i]];
@@ -523,12 +516,10 @@ function rebuild_dbg_hud_bmp(hudW, hudH) {
     const uiTxt = "UI   : " + uiPct + "% (" + totalMsPerSec + " ms/s) | vis gap " + visGapStr;
     g.GdiDrawText(uiTxt, fMono, uiCol, 10, curY, hudW - 20, 17, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     curY += 17;
-
     const cCol = dbgPlCacheInfo.miss > 0 ? 0xFFFFB86C : 0xFF8BE9FD;
     const cacheTxt = "ROW  : hit " + dbgPlCacheInfo.hit + " | miss " + dbgPlCacheInfo.miss + " | dyn " + dbgPlCacheInfo.dyn + " | slots " + dbgPlCacheInfo.slots + "/" + dbgPlCacheInfo.maxSlots + " [" + dbgPlCacheInfo.reason + "]";
     g.GdiDrawText(cacheTxt, fMono, cCol, 10, curY, hudW - 20, 17, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     curY += 17;
-
     let ramStr = "n/a";
     let memCol = 0xFF8BE9FD;
     if (dbgMemInfo.resMb > 0) {
@@ -551,22 +542,16 @@ function rebuild_dbg_hud_bmp(hudW, hudH) {
     g.GdiDrawText(memTxt, fMono, memCol, 10, curY, hudW - 20, 17, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     curY += 17;
     curY += 4;
-
     g.FillSolidRect(8, curY, hudW - 16, 1, 0x44FFFFFF);
     curY += 6;
-
-
     for (let j = 0; j < dbgLogs.length; j++) {
         g.GdiDrawText(dbgLogs[j], fMono, 0xFFE2E8F0, 10, curY, hudW - 20, 16, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         curY += 16;
     }
-
     bmp.ReleaseGraphics(g);
     dbgHudBmp = bmp;
     dbgHudDirty = false;
 }
-
-
 function draw_debug_hud(gr, w, h) {
     if (!dbgHudEnabled || w <= 0 || h <= 0)
         return;

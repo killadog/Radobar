@@ -990,7 +990,7 @@ function is_bg_effect_animated() {
 function tick_bg_master_if_needed(now, audioPlaying, prebuiltFrame) {
     if (!is_bg_effect_animated())
         return;
-    const bgInterval = audioPlaying ? 85 : 65;
+    const bgInterval = 38;
     if (now - lastBgMasterTickMs < bgInterval)
         return;
     lastBgMasterTickMs = now;

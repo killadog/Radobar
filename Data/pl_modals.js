@@ -102,6 +102,8 @@ let confirmSpinnerStartMs = 0;
 let confirmSpinnerAngle = 0;
 let confirmSpinnerTimer = null;
 let updateCheckPollTimer = null;
+let confirmUpdateLinks = new Array();
+let confirmHoverLinkIdx = -1;
 
 function stop_confirm_spinner() {
     confirmSpinnerActive = false;
@@ -248,16 +250,30 @@ function start_radobar_update_check() {
             }
 
             if (res.hasUpdates) {
+                const sl = String.fromCharCode(47);
+                const dot = String.fromCharCode(46);
+                const proto = "https:" + sl + sl;
                 const updLines = new Array();
-                if (res.rbUpdate) updLines.push("• Radobar: " + res.rbCurrent + " -> " + res.rbRemote);
-                if (res.jsUpdate) updLines.push("• foo_js_panel: " + res.jsCurrent + " -> " + res.jsRemote);
-                if (res.fbUpdate) updLines.push("• foobar2000: " + res.fbCurrent + " -> " + res.fbRemote);
+                const updLinks = new Array();
+                if (res.rbUpdate) {
+                    updLines.push("• Radobar: " + res.rbCurrent + " -> " + res.rbRemote);
+                    updLinks.push(String(res.rbUrl || (proto + "github" + dot + "com" + sl + "killadog" + sl + "Radobar" + sl + "releases" + sl + "latest")));
+                }
+                if (res.jsUpdate) {
+                    updLines.push("• foo_js_panel: " + res.jsCurrent + " -> " + res.jsRemote);
+                    updLinks.push(String(res.jsUrl || (proto + "github" + dot + "com" + sl + "santiagorod92" + sl + "foo_js_panel" + sl + "releases" + sl + "latest")));
+                }
+                if (res.fbUpdate) {
+                    updLines.push("• foobar2000: " + res.fbCurrent + " -> " + res.fbRemote);
+                    updLinks.push(String(res.fbUrl || (proto + "www" + dot + "foobar2000" + dot + "org" + sl + "changelog")));
+                }
                 open_confirm_dialog({
                     title: L("upd_check_title"),
                     message: L("upd_available_msg", updLines.join("\n")),
                     yesText: L("btn_yes"),
                     noText: L("btn_cancel"),
-                    defaultYes: true
+                    defaultYes: true,
+                    updateLinks: updLinks
                 }, function () {
                     launch_radobar_updater_auto();
                 });
@@ -318,6 +334,27 @@ function launch_radobar_backup_bat(argsStr) {
     } catch (e) { }
 }
 
+function pad2_bkp(n) {
+    return n < 10 ? ("0" + n) : String(n);
+}
+
+function get_default_backup_name() {
+    const d = new Date();
+    return "radobar_backup_" +
+        d.getFullYear() +
+        pad2_bkp(d.getMonth() + 1) +
+        pad2_bkp(d.getDate()) + "_" +
+        pad2_bkp(d.getHours()) +
+        pad2_bkp(d.getMinutes()) +
+        pad2_bkp(d.getSeconds());
+}
+
+function sanitize_backup_base_name(rawName) {
+    let clean = String(rawName || "").replace(/\.zip$/i, "");
+    clean = clean.replace(/[\\/:*?"<>|]+/g, "_").replace(/^\.+|\.+$/g, "").trim();
+    return clean || get_default_backup_name();
+}
+
 function start_radobar_backup_create() {
     const srcBat = ROOT_DIR + "radobar_backup_restore.bat";
     if (!utils.IsFile(srcBat)) {
@@ -330,25 +367,34 @@ function start_radobar_backup_create() {
         }, null);
         return;
     }
-    open_confirm_dialog({
+    const defName = get_default_backup_name();
+    open_input_dialog({
         title: L("bkp_create_title"),
-        message: L("bkp_create_confirm"),
-        yesText: L("btn_yes"),
-        noText: L("btn_cancel"),
-        defaultYes: true
-    }, function () {
-        launch_radobar_backup_bat("backup auto");
+        prompt: L("bkp_name_prompt"),
+        value: defName
+    }, function (enteredName) {
+        const safeBase = sanitize_backup_base_name(enteredName);
+        open_confirm_dialog({
+            title: L("bkp_create_title"),
+            message: L("bkp_create_confirm", safeBase),
+            yesText: L("btn_yes"),
+            noText: L("btn_cancel"),
+            defaultYes: true
+        }, function () {
+            const qt = String.fromCharCode(34);
+            launch_radobar_backup_bat("backup " + qt + safeBase + qt + " auto");
+        });
     });
 }
 
-function format_backup_archive_label(fileName) {
-    const base = String(fileName || "").replace(/\.zip$/i, "");
-    const m = base.match(/(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})?$/);
-    if (m && m.length >= 6) {
-        const secPart = (m.length >= 7 && m.at(6)) ? (":" + m.at(6)) : "";
-        return m.at(1) + "-" + m.at(2) + "-" + m.at(3) + "  " + m.at(4) + ":" + m.at(5) + secPart;
-    }
-    return base;
+function format_backup_file_date(dateObj) {
+    try {
+        const d = new Date(dateObj);
+        if (!isNaN(d.getTime())) {
+            return d.getFullYear() + "-" + pad2_bkp(d.getMonth() + 1) + "-" + pad2_bkp(d.getDate()) + " " + pad2_bkp(d.getHours()) + ":" + pad2_bkp(d.getMinutes());
+        }
+    } catch (e) { }
+    return "";
 }
 
 function format_backup_size_mb(bytesVal) {
@@ -366,20 +412,29 @@ function scan_backup_archives() {
         const matches = utils.Glob(bkpDirNoSlash + BS + "*.zip");
         if (Array.isArray(matches)) {
             for (let i = 0; i < matches.length; i++) {
-                const fullPath = String(matches[i] || "");
+                const fullPath = String(matches.at(i) || "");
                 if (!fullPath || !fso.FileExists(fullPath))
                     continue;
                 const f = fso.GetFile(fullPath);
                 const name = String(f.Name || "");
+                const baseName = name.replace(/\.zip$/i, "");
+                let ts = 0;
+                try {
+                    const d = new Date(f.DateLastModified);
+                    if (!isNaN(d.getTime())) ts = d.getTime();
+                } catch (e) { }
                 out.push({
                     name: name,
                     path: fullPath,
-                    label: format_backup_archive_label(name),
-                    sizeStr: format_backup_size_mb(f.Size)
+                    label: baseName,
+                    dateStr: format_backup_file_date(f.DateLastModified),
+                    sizeStr: format_backup_size_mb(f.Size),
+                    mtime: ts
                 });
             }
         }
         out.sort(function (a, b) {
+            if (b.mtime !== a.mtime) return b.mtime - a.mtime;
             return b.name.localeCompare(a.name);
         });
     } catch (e) { }
@@ -573,7 +628,8 @@ function draw_restore_modal(gr, w, h) {
         const pillW = rowRight - rowLeft;
         const pillH = m.rowH - 4;
         const delW = 24;
-        const sizeW = 68;
+        const sizeW = 62;
+        const dateW = (pillW >= 360) ? 114 : 0;
         gr.SetSmoothingMode(4);
         for (let i = 0; i < m.visibleRows; i++) {
             const idx = restoreScroll + i;
@@ -595,8 +651,12 @@ function draw_restore_modal(gr, w, h) {
             }
             const textX = rowLeft + 6 + checkW;
             const sizeX = rowRight - delW - sizeW - 4;
-            const textW = Math.max(40, sizeX - textX - 6);
+            const dateX = sizeX - dateW - (dateW > 0 ? 6 : 0);
+            const textW = Math.max(50, dateX - textX - 8);
             gr.GdiDrawText(item.label, isHov ? fontPresetBold : fontPreset, rowTxtCol, textX, ry, textW, m.rowH, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            if (dateW > 0 && item.dateStr) {
+                gr.GdiDrawText(item.dateStr, fontChapTime, rowSubCol, dateX, ry, dateW, m.rowH, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+            }
             gr.GdiDrawText(item.sizeStr, fontChapTime, rowSubCol, sizeX, ry, sizeW, m.rowH, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
             const delCol = (restoreDeleteHoverIdx === idx)
                 ? PL_SETTINGS.presetDeleteHoverCol
@@ -996,6 +1056,8 @@ function open_confirm_dialog(opts, localCallback, cancelCallback) {
     confirmYesHover = false;
     confirmNoHover = false;
     confirmCloseHover = false;
+    confirmUpdateLinks = (opts && Array.isArray(opts.updateLinks)) ? opts.updateLinks : new Array();
+    confirmHoverLinkIdx = -1;
     confirmLocalCallback = (typeof localCallback === "function") ? localCallback : null;
     confirmCancelCallback = (typeof cancelCallback === "function") ? cancelCallback : null;
     confirmModalOpen = true;
@@ -1009,8 +1071,11 @@ function close_confirm_dialog(accepted) {
     const cancelCb = confirmCancelCallback;
     confirmModalOpen = false;
     confirmDialogId = "";
+    confirmUpdateLinks = new Array();
+    confirmHoverLinkIdx = -1;
     confirmLocalCallback = null;
     confirmCancelCallback = null;
+
     window.NotifyOthers("modal_closed", "");
     window.Repaint();
     if (accepted) {
@@ -1029,10 +1094,12 @@ function get_confirm_modal_layout(w, h) {
     const footerH = 38;
     const padX = 16;
     const padY = 12;
-    const mw = Math.min(440, Math.max(270, w - 32));
+    const hasLinks = (confirmUpdateLinks && confirmUpdateLinks.length > 0);
+    const mw = Math.min(hasLinks ? 460 : 440, Math.max(270, w - 32));
     const lines = confirmDialogMessage.split("\n");
-    const lineCount = Math.max(2, lines.length + 1);
-    const bodyH = Math.max(46, Math.min(h - headerH - footerH - 40, lineCount * 19 + 10));
+    const lineStep = 20;
+    const lineCount = Math.max(2, lines.length + (hasLinks ? 0 : 1));
+    const bodyH = Math.max(46, Math.min(h - headerH - footerH - 40, lineCount * lineStep + 10));
     const mh = headerH + padY + bodyH + padY + footerH;
     const mx = Math.floor((w - mw) / 2);
     const my = Math.max(12, Math.floor((h - mh) / 2));
@@ -1040,18 +1107,44 @@ function get_confirm_modal_layout(w, h) {
     const btnW = Math.floor((mw - padX * 2 - btnGap) / 2);
     const btnH = footerH - 10;
     const btnY = my + mh - footerH + 4;
+    const bodyRect = {
+        x: mx + padX,
+        y: my + headerH + padY,
+        w: mw - padX * 2,
+        h: bodyH
+    };
+    const linkRects = new Array();
+    if (hasLinks) {
+        const totalTxtH = lines.length * lineStep;
+        const startY = bodyRect.y + Math.max(2, Math.floor((bodyRect.h - totalTxtH) / 2));
+        const linkW = 96;
+        let linkIdx = 0;
+        for (let i = 0; i < lines.length; i++) {
+            const ln = String(lines.at(i) || "");
+            if (ln.indexOf("• ") === 0 && linkIdx < confirmUpdateLinks.length) {
+                const url = String(confirmUpdateLinks.at(linkIdx) || "");
+                if (url) {
+                    linkRects.push({
+                        x: bodyRect.x + bodyRect.w - linkW,
+                        y: startY + i * lineStep,
+                        w: linkW,
+                        h: lineStep,
+                        url: url
+                    });
+                }
+                linkIdx++;
+            }
+        }
+    }
     return {
         x: mx,
         y: my,
         w: mw,
         h: mh,
         headerH: headerH,
-        bodyRect: {
-            x: mx + padX,
-            y: my + headerH + padY,
-            w: mw - padX * 2,
-            h: bodyH
-        },
+        lineStep: lineStep,
+        bodyRect: bodyRect,
+        linkRects: linkRects,
         closeRect: {
             x: mx + mw - 32,
             y: my + 6,
@@ -1074,9 +1167,11 @@ function get_confirm_modal_layout(w, h) {
 }
 function draw_confirm_modal(gr, w, h) {
     const m = get_confirm_modal_layout(w, h);
-    const cKey = "confirm_" + m.w + "x" + m.h + "_" + confirmDialogTitle + "_" + confirmDialogMessage + "_" + get_modal_theme_sig();
+    const hasLinks = (m.linkRects && m.linkRects.length > 0);
+    const cKey = "confirm_" + m.w + "x" + m.h + "_" + (hasLinks ? 1 : 0) + "_" + confirmDialogTitle + "_" + confirmDialogMessage + "_" + get_modal_theme_sig();
     const txtRgb = uiTheme.text & 0x00FFFFFF;
     const subtleFill = ((28 << 24) | txtRgb) >>> 0;
+    const mutedCol = ((155 << 24) | txtRgb) >>> 0;
 
     const bmpW = m.w + 8;
     const bmpH = m.h + 8;
@@ -1095,13 +1190,35 @@ function draw_confirm_modal(gr, w, h) {
         draw_smooth_pill(bg, m.x - ox, m.y - oy, m.w, m.h, 6, modalBg, uiTheme.accent, PL_SETTINGS.presetBorderWidth);
         bg.GdiDrawText(confirmDialogTitle, fontPresetTitle, uiTheme.text, m.x - ox + 14, m.y - oy + 2, m.w - 50, m.headerH - 2, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         bg.FillSolidRect(m.x - ox + 12, m.y - oy + m.headerH, m.w - 24, 1, dividerCol);
-        bg.GdiDrawText(confirmDialogMessage, fontPreset, uiTheme.text, m.bodyRect.x - ox, m.bodyRect.y - oy, m.bodyRect.w, m.bodyRect.h, DT_LEFT | DT_VCENTER | DT_WORDBREAK);
+        if (hasLinks) {
+            const lines = confirmDialogMessage.split("\n");
+            const totalTxtH = lines.length * m.lineStep;
+            const startY = (m.bodyRect.y - oy) + Math.max(2, Math.floor((m.bodyRect.h - totalTxtH) / 2));
+            for (let i = 0; i < lines.length; i++) {
+                const ln = String(lines.at(i) || "");
+                const maxLineW = (ln.indexOf("• ") === 0) ? (m.bodyRect.w - 102) : m.bodyRect.w;
+                if (ln !== "") {
+                    bg.GdiDrawText(ln, fontPreset, uiTheme.text, m.bodyRect.x - ox, startY + i * m.lineStep, maxLineW, m.lineStep, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+                }
+            }
+        } else {
+            bg.GdiDrawText(confirmDialogMessage, fontPreset, uiTheme.text, m.bodyRect.x - ox, m.bodyRect.y - oy, m.bodyRect.w, m.bodyRect.h, DT_LEFT | DT_VCENTER | DT_WORDBREAK);
+        }
 
         bmp.ReleaseGraphics(bg);
         modalBaseBmp = bmp;
     }
     gr.SetInterpolationMode(0);
     gr.DrawImage(modalBaseBmp, m.x - 4, m.y - 2, bmpW, bmpH, 0, 0, bmpW, bmpH);
+
+    if (hasLinks) {
+        const linkLabel = L("upd_whats_new") + " \u2197";
+        for (let k = 0; k < m.linkRects.length; k++) {
+            const lr = m.linkRects.at(k);
+            const lCol = (confirmHoverLinkIdx === k) ? uiTheme.accent : mutedCol;
+            gr.GdiDrawText(linkLabel, fontChapTime, lCol, lr.x, lr.y, lr.w, lr.h, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+        }
+    }
 
     if (confirmSpinnerActive) {
         const spinTrack = ((45 << 24) | txtRgb) >>> 0;
@@ -2441,8 +2558,8 @@ function get_eq_preset_modal_layout(w, h) {
     const footerH = 36;
     const rowH = PL_SETTINGS.presetRowHeight;
     const padY = 8;
-    const maxPanelW = Math.max(250, w - 32);
-    const mw = Math.min(PL_SETTINGS.presetModalWidth, maxPanelW);
+    const maxPanelW = Math.max(280, w - 32);
+    const mw = Math.min(Math.max(PL_SETTINGS.presetModalWidth, 500), maxPanelW);
     const maxListH = Math.max(rowH * 3, h - headerH - footerH - padY * 2 - 32);
     const maxRowsByHeight = Math.max(3, Math.floor(maxListH / rowH));
     const targetRows = Math.max(4, Math.min(PL_SETTINGS.presetMaxVisibleRows, maxRowsByHeight));
@@ -5332,6 +5449,18 @@ function handle_modal_lbtn_down(x, y) {
             close_confirm_dialog(false);
             return true;
         }
+        if (m.linkRects && m.linkRects.length > 0) {
+            for (let k = 0; k < m.linkRects.length; k++) {
+                const lr = m.linkRects.at(k);
+                if (x >= lr.x && x <= lr.x + lr.w && y >= lr.y && y <= lr.y + lr.h) {
+                    try {
+                        const wsh = new ActiveXObject("WScript.Shell");
+                        wsh.Run(lr.url);
+                    } catch (e) { }
+                    return true;
+                }
+            }
+        }
         if (x >= m.closeRect.x && x <= m.closeRect.x + m.closeRect.w &&
             y >= m.closeRect.y && y <= m.closeRect.y + m.closeRect.h) {
             close_confirm_dialog(false);
@@ -5894,13 +6023,24 @@ function handle_modal_move(x, y, mask) {
     }
     if (confirmModalOpen) {
         const m = get_confirm_modal_layout(window.Width, window.Height);
+        let newLinkHov = -1;
+        if (m.linkRects && m.linkRects.length > 0) {
+            for (let k = 0; k < m.linkRects.length; k++) {
+                const lr = m.linkRects.at(k);
+                if (x >= lr.x && x <= lr.x + lr.w && y >= lr.y && y <= lr.y + lr.h) {
+                    newLinkHov = k;
+                    break;
+                }
+            }
+        }
         const cHov = (x >= m.closeRect.x && x <= m.closeRect.x + m.closeRect.w &&
             y >= m.closeRect.y && y <= m.closeRect.y + m.closeRect.h);
         const yHov = (x >= m.yesRect.x && x <= m.yesRect.x + m.yesRect.w &&
             y >= m.yesRect.y && y <= m.yesRect.y + m.yesRect.h);
         const nHov = (x >= m.noRect.x && x <= m.noRect.x + m.noRect.w &&
             y >= m.noRect.y && y <= m.noRect.y + m.noRect.h);
-        if (cHov !== confirmCloseHover || yHov !== confirmYesHover || nHov !== confirmNoHover) {
+        if (newLinkHov !== confirmHoverLinkIdx || cHov !== confirmCloseHover || yHov !== confirmYesHover || nHov !== confirmNoHover) {
+            confirmHoverLinkIdx = newLinkHov;
             confirmCloseHover = cHov;
             confirmYesHover = yHov;
             confirmNoHover = nHov;

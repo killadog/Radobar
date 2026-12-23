@@ -320,18 +320,25 @@ if ($dryMode) {
         }
         $rbNeedUpd = (-not $rbUpToDate)
 
+        $fbChgUrl = $proto + 'www.foobar2000.org/changelog'
+        $jsChgUrl = if ($jsRel.html_url) { [string]$jsRel.html_url } else { ($proto + 'github' + '.com/' + $jsPanelRepo + '/releases/latest') }
+        $rbChgUrl = if ($rbRel.html_url) { [string]$rbRel.html_url } else { ($proto + 'github' + '.com/' + $radobarRepo + '/releases/latest') }
+
         $resObj = [ordered]@{
             error = ''
             hasUpdates = [bool]($fbNeedUpd -or $jsNeedUpd -or $rbNeedUpd)
             fbCurrent = if ($localFbVer) { 'v' + $localFbVer } else { '-' }
             fbRemote = if ($remoteFbVer) { 'v' + $remoteFbVer } else { '-' }
             fbUpdate = $fbNeedUpd
+            fbUrl = $fbChgUrl
             jsCurrent = if ($localJsVer) { 'v' + $localJsVer } else { '-' }
             jsRemote = if ($remoteJsVer) { 'v' + $remoteJsVer } else { ([string]$jsRel.tag_name).Trim() }
             jsUpdate = $jsNeedUpd
+            jsUrl = $jsChgUrl
             rbCurrent = if ($localRbTag) { $localRbTag } else { '-' }
             rbRemote = if ($remoteRbTag) { $remoteRbTag } else { '-' }
             rbUpdate = $rbNeedUpd
+            rbUrl = $rbChgUrl
         }
         Set-Content -Path $dryTmp -Value ($resObj | ConvertTo-Json -Compress) -Encoding UTF8
         Move-Item -Path $dryTmp -Destination $dryOut -Force

@@ -4142,7 +4142,7 @@ function trigger_track_info_action(btnId) {
 function get_track_info_modal_layout(w, h) {
     const headerH = 0;
     const pad = 12;
-    const isDualCol = Boolean(trackInfoData.artist !== "" && w >= 660);
+    const isDualCol = Boolean(w >= 660);
     const mw = isDualCol
         ? Math.min(820, Math.max(620, w - 36))
         : Math.min(540, Math.max(320, w - 36));

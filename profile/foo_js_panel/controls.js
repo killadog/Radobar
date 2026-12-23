@@ -268,6 +268,9 @@ function open_theme_menu(btn) {
     settingsSubMenu.AppendMenuItem(netAllowedNow ? 0x0008 : 0, 20, L("menu_internet_allow"));
     settingsSubMenu.AppendMenuItem(0, 22, L("menu_check_updates"));
     settingsSubMenu.AppendMenuSeparator();
+    settingsSubMenu.AppendMenuItem(0, 23, L("menu_backup_create"));
+    settingsSubMenu.AppendMenuItem(0, 24, L("menu_backup_restore"));
+    settingsSubMenu.AppendMenuSeparator();
     settingsSubMenu.AppendMenuItem(hudEnabledNow ? 0x0008 : 0, 21, L("menu_debug_hud"));
 
     const langSubMenu = window.CreatePopupMenu();
@@ -323,6 +326,12 @@ function open_theme_menu(btn) {
     } else if (idx === 22) {
         isModalOpenInPlaylist = true;
         window.NotifyOthers("start_update_check", "");
+    } else if (idx === 23) {
+        isModalOpenInPlaylist = true;
+        window.NotifyOthers("start_backup_create", "");
+    } else if (idx === 24) {
+        isModalOpenInPlaylist = true;
+        window.NotifyOthers("open_backup_restore", "");
     } else if (idx >= 100 && idx < 100 + langsList.length) {
         const chosenCode = langsList[idx - 100].code;
         uiTheme.lang = chosenCode;

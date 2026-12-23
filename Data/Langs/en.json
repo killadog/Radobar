@@ -34,6 +34,18 @@
   "upd_available_msg": "Updates available:\n\n{0}\n\nClose foobar2000 and run updater?",
   "upd_err_msg": "Failed to check for updates:\n\n{0}",
   "upd_no_bat_msg": "radobar_install_update.bat was not found in the Radobar folder.",
+  "menu_backup_create": "Create backup...",
+  "menu_backup_restore": "Restore from backup...",
+  "bkp_create_title": "Create Backup",
+  "bkp_create_confirm": "Close foobar2000, save configuration to \\Backup and restart the player?",
+  "bkp_no_bat_msg": "radobar_backup_restore.bat was not found in the Radobar folder.",
+  "modal_restore_title": "Restore from Backup",
+  "modal_restore_empty": "No backup archives found in \\Backup",
+  "modal_restore_btn": "Restore",
+  "bkp_restore_confirm_title": "Restore Backup",
+  "bkp_restore_confirm_msg": "Restore settings from «{0}»?\n\nCurrent settings will be overwritten and foobar2000 will restart.",
+  "bkp_del_confirm_title": "Delete Backup",
+  "bkp_del_confirm_msg": "Delete backup archive «{0}»?",
   "modal_chapters_title": "Episode Chapters ({0})",
   "modal_chapters_title_ep": "Episode Chapters ({0}) · {1}",
   "chapter_default": "Chapter {0}",
@@ -180,5 +192,3 @@
   "modal_lyrics_web_short": "LRCLIB",
   "wiki_music_keywords": "music|song|album|band|singer|vocalist|guitarist|drummer|dj|composer|rapper|single|discography|label|concert|genre|rock|pop|electronic|jazz|hip hop|metal|musician"
 }
-
-

@@ -292,8 +292,332 @@ function start_radobar_update_check() {
 }
 
 /* ============================================================================
-   1.5. УНИВЕРСАЛЬНОЕ МОДАЛЬНОЕ ОКНО ВВОДА ТЕКСТА (INPUT DIALOG)
+   1.2. РЕЗЕРВНОЕ КОПИРОВАНИЕ И ВОССТАНОВЛЕНИЕ (BACKUP & RESTORE)
    ============================================================================ */
+let restoreModalOpen = false;
+let restoreBackupList = new Array();
+let restoreSelectedIdx = -1;
+let restoreHoverIdx = -1;
+let restoreDeleteHoverIdx = -1;
+let restoreApplyHover = false;
+let restoreCloseHover = false;
+let restoreScroll = 0;
+let restoreSbDrag = false;
+let restoreSbGrabOffset = 0;
+let restoreSbHover = false;
+
+function launch_radobar_backup_bat(argsStr) {
+    const srcBat = ROOT_DIR + "radobar_backup_restore.bat";
+    if (!utils.IsFile(srcBat))
+        return;
+    try {
+        const wsh = new ActiveXObject("WScript.Shell");
+        wsh.CurrentDirectory = ROOT_DIR.replace(/\\+$/, "");
+        const sl = String.fromCharCode(47);
+        wsh.Run('cmd.exe ' + sl + 'c ""' + srcBat + '" ' + argsStr + '"', 1, false);
+    } catch (e) { }
+}
+
+function start_radobar_backup_create() {
+    const srcBat = ROOT_DIR + "radobar_backup_restore.bat";
+    if (!utils.IsFile(srcBat)) {
+        open_confirm_dialog({
+            title: L("bkp_create_title"),
+            message: L("bkp_no_bat_msg"),
+            yesText: "OK",
+            noText: L("btn_cancel"),
+            defaultYes: true
+        }, null);
+        return;
+    }
+    open_confirm_dialog({
+        title: L("bkp_create_title"),
+        message: L("bkp_create_confirm"),
+        yesText: L("btn_yes"),
+        noText: L("btn_cancel"),
+        defaultYes: true
+    }, function () {
+        launch_radobar_backup_bat("backup auto");
+    });
+}
+
+function format_backup_archive_label(fileName) {
+    const base = String(fileName || "").replace(/\.zip$/i, "");
+    const m = base.match(/(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})?$/);
+    if (m && m.length >= 6) {
+        const secPart = (m.length >= 7 && m.at(6)) ? (":" + m.at(6)) : "";
+        return m.at(1) + "-" + m.at(2) + "-" + m.at(3) + "  " + m.at(4) + ":" + m.at(5) + secPart;
+    }
+    return base;
+}
+
+function format_backup_size_mb(bytesVal) {
+    const mb = (Number(bytesVal) || 0) / (1024 * 1024);
+    return mb.toFixed(1) + " " + L("unit_mb");
+}
+
+function scan_backup_archives() {
+    const out = new Array();
+    const bkpDirNoSlash = ROOT_DIR + "Backup";
+    try {
+        const fso = new ActiveXObject("Scripting.FileSystemObject");
+        if (!fso.FolderExists(bkpDirNoSlash))
+            return out;
+        const matches = utils.Glob(bkpDirNoSlash + BS + "*.zip");
+        if (Array.isArray(matches)) {
+            for (let i = 0; i < matches.length; i++) {
+                const fullPath = String(matches[i] || "");
+                if (!fullPath || !fso.FileExists(fullPath))
+                    continue;
+                const f = fso.GetFile(fullPath);
+                const name = String(f.Name || "");
+                out.push({
+                    name: name,
+                    path: fullPath,
+                    label: format_backup_archive_label(name),
+                    sizeStr: format_backup_size_mb(f.Size)
+                });
+            }
+        }
+        out.sort(function (a, b) {
+            return b.name.localeCompare(a.name);
+        });
+    } catch (e) { }
+    return out;
+}
+
+function open_backup_restore_modal() {
+    const srcBat = ROOT_DIR + "radobar_backup_restore.bat";
+    if (!utils.IsFile(srcBat)) {
+        open_confirm_dialog({
+            title: L("modal_restore_title"),
+            message: L("bkp_no_bat_msg"),
+            yesText: "OK",
+            noText: L("btn_cancel"),
+            defaultYes: true
+        }, null);
+        return;
+    }
+    inputModalOpen = false;
+    stop_input_caret_timer();
+    confirmModalOpen = false;
+    presetModalOpen = false;
+    chapModalOpen = false;
+    fontModalOpen = false;
+    effectModalOpen = false;
+    eqPresetModalOpen = false;
+    if (typeof close_track_info_modal === "function") {
+        close_track_info_modal(true);
+    }
+    if (typeof update_effect_preview_timer === "function") {
+        update_effect_preview_timer();
+    }
+    clear_preview_effect_cache();
+
+    restoreBackupList = scan_backup_archives();
+    restoreSelectedIdx = restoreBackupList.length > 0 ? 0 : -1;
+    restoreHoverIdx = -1;
+    restoreDeleteHoverIdx = -1;
+    restoreApplyHover = false;
+    restoreCloseHover = false;
+    restoreScroll = 0;
+    restoreSbDrag = false;
+    restoreModalOpen = true;
+    window.NotifyOthers("modal_opened", "");
+    window.Repaint();
+}
+
+function get_restore_modal_layout(w, h) {
+    const headerH = 34;
+    const footerH = 36;
+    const rowH = PL_SETTINGS.presetRowHeight;
+    const padY = 8;
+    const maxPanelW = Math.max(250, w - 32);
+    const mw = Math.min(PL_SETTINGS.presetModalWidth, maxPanelW);
+    const maxListH = Math.max(rowH * 3, h - headerH - footerH - padY * 2 - 32);
+    const maxRowsByHeight = Math.max(3, Math.floor(maxListH / rowH));
+    const targetRows = Math.max(4, Math.min(PL_SETTINGS.presetMaxVisibleRows, maxRowsByHeight));
+    const visibleRows = Math.min(Math.max(4, restoreBackupList.length), targetRows);
+    const listH = visibleRows * rowH;
+    const mh = headerH + padY + listH + padY + footerH;
+    const mx = Math.floor((w - mw) / 2);
+    const my = Math.max(12, Math.floor((h - mh) / 2));
+    const maxScroll = Math.max(0, restoreBackupList.length - visibleRows);
+    restoreScroll = Math.max(0, Math.min(restoreScroll, maxScroll));
+    const listY = my + headerH + padY;
+    const hasSb = maxScroll > 0;
+    const sbW = 8;
+    const sbX = mx + mw - sbW - 10;
+    const sbY = listY + 2;
+    const sbH = Math.max(20, listH - 4);
+    let thumbY = sbY;
+    let thumbH = sbH;
+    let maxThumbY = 0;
+    if (hasSb) {
+        thumbH = Math.max(20, Math.round(sbH * (visibleRows / restoreBackupList.length)));
+        maxThumbY = sbH - thumbH;
+        thumbY = sbY + Math.round((restoreScroll / maxScroll) * maxThumbY);
+    }
+    return {
+        x: mx,
+        y: my,
+        w: mw,
+        h: mh,
+        headerH: headerH,
+        footerH: footerH,
+        rowH: rowH,
+        listY: listY,
+        listH: listH,
+        visibleRows: visibleRows,
+        maxScroll: maxScroll,
+        hasSb: hasSb,
+        sbRect: {
+            x: sbX,
+            y: sbY,
+            w: sbW,
+            h: sbH,
+            thumbY: thumbY,
+            thumbH: thumbH,
+            maxThumbY: maxThumbY
+        },
+        contentRight: hasSb ? (sbX - 8) : (mx + mw - 10),
+        closeRect: {
+            x: mx + mw - 32,
+            y: my + 6,
+            w: 24,
+            h: 22
+        },
+        applyRect: {
+            x: mx + 12,
+            y: my + mh - footerH + 4,
+            w: mw - 24,
+            h: footerH - 10
+        }
+    };
+}
+
+function set_restore_scroll_from_y(y, m) {
+    if (!m.hasSb || m.sbRect.maxThumbY <= 0)
+        return;
+    const ratio = Math.max(0, Math.min(1, (y - m.sbRect.y - restoreSbGrabOffset) / m.sbRect.maxThumbY));
+    restoreScroll = Math.round(ratio * m.maxScroll);
+    window.Repaint();
+}
+
+function confirm_and_run_restore(idx) {
+    if (idx < 0 || idx >= restoreBackupList.length)
+        return;
+    const item = restoreBackupList.at(idx);
+    const zipName = item.name;
+    open_confirm_dialog({
+        title: L("bkp_restore_confirm_title"),
+        message: L("bkp_restore_confirm_msg", zipName),
+        yesText: L("btn_yes"),
+        noText: L("btn_cancel"),
+        defaultYes: true
+    }, function () {
+        const qt = String.fromCharCode(34);
+        launch_radobar_backup_bat("restore " + qt + zipName + qt + " auto");
+    }, function () {
+        restoreModalOpen = true;
+        window.NotifyOthers("modal_opened", "");
+        window.Repaint();
+    });
+}
+
+function draw_restore_modal(gr, w, h) {
+    const m = get_restore_modal_layout(w, h);
+    const txtRgb = uiTheme.text & 0x00FFFFFF;
+    const subtleFill = ((28 << 24) | txtRgb) >>> 0;
+    const mutedCol = ((145 << 24) | txtRgb) >>> 0;
+    const bKey = "restore_shell_" + m.w + "x" + m.h + "_" + get_modal_theme_sig();
+    const bmpW = m.w + 8;
+    const bmpH = m.h + 8;
+    if (!modalBaseBmp || modalBaseKey !== bKey) {
+        clear_modal_base_bmp();
+        modalBaseKey = bKey;
+        const bmp = gdi.CreateImage(bmpW, bmpH);
+        const bg = bmp.GetGraphics();
+        const ox = m.x - 4;
+        const oy = m.y - 2;
+        const bgAlpha = Math.max(0, Math.min(255, PL_SETTINGS.presetBgAlpha));
+        const modalBg = ((bgAlpha << 24) | (uiTheme.bg & 0x00FFFFFF)) >>> 0;
+        const dividerCol = ((45 << 24) | txtRgb) >>> 0;
+
+        draw_smooth_pill(bg, 0, 0, bmpW, bmpH, 8, 0x55000000);
+        draw_smooth_pill(bg, m.x - ox, m.y - oy, m.w, m.h, 6, modalBg, uiTheme.accent, PL_SETTINGS.presetBorderWidth);
+        bg.GdiDrawText(L("modal_restore_title"), fontPresetTitle, uiTheme.text, m.x - ox + 14, m.y - oy + 2, m.w - 50, m.headerH - 2, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        bg.FillSolidRect(m.x - ox + 12, m.y - oy + m.headerH, m.w - 24, 1, dividerCol);
+
+        bmp.ReleaseGraphics(bg);
+        modalBaseBmp = bmp;
+    }
+    gr.SetInterpolationMode(0);
+    gr.DrawImage(modalBaseBmp, m.x - 4, m.y - 2, bmpW, bmpH, 0, 0, bmpW, bmpH);
+
+    if (restoreCloseHover) {
+        draw_smooth_pill(gr, m.closeRect.x, m.closeRect.y, m.closeRect.w, m.closeRect.h, 4, subtleFill);
+    }
+    draw_modal_cross(gr, m.closeRect.x + m.closeRect.w / 2, m.closeRect.y + m.closeRect.h / 2, 4.5, 1.5, uiTheme.text);
+
+    const canApply = (restoreSelectedIdx >= 0 && restoreSelectedIdx < restoreBackupList.length);
+    const apBg = canApply ? (restoreApplyHover ? uiTheme.accent : subtleFill) : (((14 << 24) | txtRgb) >>> 0);
+    const apTxt = canApply ? (restoreApplyHover ? uiTheme.selText : uiTheme.text) : (((90 << 24) | txtRgb) >>> 0);
+    draw_smooth_pill(gr, m.applyRect.x, m.applyRect.y, m.applyRect.w, m.applyRect.h, 5, apBg);
+    gr.GdiDrawText(L("modal_restore_btn"), fontPresetBold, apTxt, m.applyRect.x + 4, m.applyRect.y, m.applyRect.w - 8, m.applyRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    if (restoreBackupList.length === 0) {
+        gr.GdiDrawText(L("modal_restore_empty"), fontPreset, mutedCol, m.x + 16, m.listY, m.w - 32, m.listH, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    } else {
+        const rowLeft = m.x + 10;
+        const rowRight = m.contentRight;
+        const pillW = rowRight - rowLeft;
+        const pillH = m.rowH - 4;
+        const delW = 24;
+        const sizeW = 68;
+        gr.SetSmoothingMode(4);
+        for (let i = 0; i < m.visibleRows; i++) {
+            const idx = restoreScroll + i;
+            if (idx >= restoreBackupList.length)
+                break;
+            const item = restoreBackupList.at(idx);
+            const ry = m.listY + i * m.rowH;
+            const isSel = (restoreSelectedIdx === idx);
+            const isHov = (restoreHoverIdx === idx || isSel);
+            if (isHov) {
+                gr.FillRoundRect(rowLeft, ry + 2, pillW, pillH, 5, 5, uiTheme.accent);
+            }
+            const rowTxtCol = isHov ? uiTheme.selText : uiTheme.text;
+            const rowSubCol = isHov ? (((210 << 24) | (uiTheme.selText & 0x00FFFFFF)) >>> 0) : mutedCol;
+            const checkW = 18;
+            if (isSel) {
+                const checkCol = isHov ? uiTheme.selText : uiTheme.accent;
+                draw_modal_check(gr, rowLeft + 4 + checkW / 2, ry + m.rowH / 2, 8, 1.8, checkCol);
+            }
+            const textX = rowLeft + 6 + checkW;
+            const sizeX = rowRight - delW - sizeW - 4;
+            const textW = Math.max(40, sizeX - textX - 6);
+            gr.GdiDrawText(item.label, isHov ? fontPresetBold : fontPreset, rowTxtCol, textX, ry, textW, m.rowH, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            gr.GdiDrawText(item.sizeStr, fontChapTime, rowSubCol, sizeX, ry, sizeW, m.rowH, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+            const delCol = (restoreDeleteHoverIdx === idx)
+                ? PL_SETTINGS.presetDeleteHoverCol
+                : (isHov ? uiTheme.selText : (((140 << 24) | txtRgb) >>> 0));
+            draw_modal_cross(gr, rowRight - delW / 2, ry + m.rowH / 2, 4, 1.4, delCol);
+        }
+    }
+    if (m.hasSb) {
+        const sb = m.sbRect;
+        const trackCol = (uiTheme.sliderBg !== undefined) ? uiTheme.sliderBg : 0xFF373A40;
+        gr.FillRoundRect(sb.x, sb.y, sb.w, sb.h, 3, 3, trackCol);
+        const rawAccent = (uiTheme.accent || 0xFFFF8C00) >>> 0;
+        const thumbAlpha = (restoreSbDrag || restoreSbHover) ? 0xFF : 0xDD;
+        const thumbCol = ((thumbAlpha << 24) | (rawAccent & 0x00FFFFFF)) >>> 0;
+        gr.FillRoundRect(sb.x + 1, sb.thumbY + 1, Math.max(2, sb.w - 2), Math.max(12, sb.thumbH - 2), 2, 2, thumbCol);
+    }
+}
+/* ============================================================================
+1.5. УНИВЕРСАЛЬНОЕ МОДАЛЬНОЕ ОКНО ВВОДА ТЕКСТА (INPUT DIALOG)
+============================================================================ */
+
 let inputModalOpen = false;
 let inputDialogId = "";
 let inputDialogTitle = "";
@@ -402,7 +726,7 @@ function get_char_index_at_rel_x(relX) {
 }
 
 function is_any_modal_open() {
-    return Boolean(presetModalOpen || chapModalOpen || fontModalOpen || effectModalOpen || confirmModalOpen || inputModalOpen || eqPresetModalOpen || trackInfoModalOpen);
+    return Boolean(presetModalOpen || chapModalOpen || fontModalOpen || effectModalOpen || confirmModalOpen || inputModalOpen || eqPresetModalOpen || trackInfoModalOpen || restoreModalOpen);
 }
 
 function stop_input_caret_timer() {
@@ -427,6 +751,7 @@ function start_input_caret_timer() {
 
 function open_input_dialog(opts, localCallback, cancelCallback) {
     confirmModalOpen = false;
+    restoreModalOpen = false;
     presetModalOpen = false;
     chapModalOpen = false;
     fontModalOpen = false;
@@ -649,6 +974,7 @@ function handle_modal_char(code) {
 function open_confirm_dialog(opts, localCallback, cancelCallback) {
     inputModalOpen = false;
     stop_input_caret_timer();
+    restoreModalOpen = false;
     presetModalOpen = false;
     chapModalOpen = false;
     fontModalOpen = false;
@@ -1772,6 +2098,8 @@ function close_effect_modal() {
 }
 
 function close_secondary_modals() {
+    restoreModalOpen = false;
+    restoreSbDrag = false;
     presetModalOpen = false;
     presetSbDrag = false;
     chapModalOpen = false;
@@ -3991,6 +4319,7 @@ function open_track_info_modal(payload) {
     inputModalOpen = false;
     stop_input_caret_timer();
     confirmModalOpen = false;
+    restoreModalOpen = false;
     presetModalOpen = false;
     chapModalOpen = false;
     fontModalOpen = false;
@@ -4656,6 +4985,8 @@ function draw_active_modal(gr, w, h) {
         draw_input_modal(gr, w, h);
     } else if (confirmModalOpen) {
         draw_confirm_modal(gr, w, h);
+    } else if (restoreModalOpen) {
+        draw_restore_modal(gr, w, h);
     } else if (presetModalOpen) {
         draw_preset_modal(gr, w, h);
     } else if (chapModalOpen) {
@@ -4921,8 +5252,82 @@ function handle_modal_lbtn_down(x, y) {
         return true;
     }
 
+    if (restoreModalOpen) {
+        const m = get_restore_modal_layout(window.Width, window.Height);
+        if (x < m.x || x > m.x + m.w || y < m.y || y > m.y + m.h) {
+            close_secondary_modals();
+            return true;
+        }
+        if (x >= m.closeRect.x && x <= m.closeRect.x + m.closeRect.w &&
+            y >= m.closeRect.y && y <= m.closeRect.y + m.closeRect.h) {
+            close_secondary_modals();
+            return true;
+        }
+        if (x >= m.applyRect.x && x <= m.applyRect.x + m.applyRect.w &&
+            y >= m.applyRect.y && y <= m.applyRect.y + m.applyRect.h) {
+            if (restoreSelectedIdx >= 0 && restoreSelectedIdx < restoreBackupList.length) {
+                confirm_and_run_restore(restoreSelectedIdx);
+            }
+            return true;
+        }
+        if (m.hasSb && x >= m.sbRect.x - 4 && x <= m.sbRect.x + m.sbRect.w + 4 &&
+            y >= m.sbRect.y && y <= m.sbRect.y + m.sbRect.h) {
+            restoreSbDrag = true;
+            if (y >= m.sbRect.thumbY && y <= m.sbRect.thumbY + m.sbRect.thumbH) {
+                restoreSbGrabOffset = y - m.sbRect.thumbY;
+            } else {
+                restoreSbGrabOffset = Math.round(m.sbRect.thumbH / 2);
+                set_restore_scroll_from_y(y, m);
+            }
+            window.Repaint();
+            return true;
+        }
+        if (y >= m.listY && y < m.listY + m.visibleRows * m.rowH && x >= m.x + 10 && x < m.contentRight) {
+            const row = Math.floor((y - m.listY) / m.rowH);
+            const idx = restoreScroll + row;
+            if (idx >= 0 && idx < restoreBackupList.length) {
+                const item = restoreBackupList.at(idx);
+                if (x >= m.contentRight - 26) {
+                    const delName = item.name;
+                    const delPath = item.path;
+                    open_confirm_dialog({
+                        title: L("bkp_del_confirm_title"),
+                        message: L("bkp_del_confirm_msg", delName)
+                    }, function () {
+                        try {
+                            const fso = new ActiveXObject("Scripting.FileSystemObject");
+                            if (delPath && fso.FileExists(delPath)) {
+                                fso.DeleteFile(delPath, true);
+                            }
+                        } catch (e) { }
+                        restoreBackupList = scan_backup_archives();
+                        if (restoreSelectedIdx >= restoreBackupList.length) {
+                            restoreSelectedIdx = restoreBackupList.length - 1;
+                        }
+                        restoreHoverIdx = -1;
+                        restoreDeleteHoverIdx = -1;
+                        restoreModalOpen = true;
+                        window.NotifyOthers("modal_opened", "");
+                        window.Repaint();
+                    }, function () {
+                        restoreHoverIdx = -1;
+                        restoreDeleteHoverIdx = -1;
+                        restoreModalOpen = true;
+                        window.NotifyOthers("modal_opened", "");
+                        window.Repaint();
+                    });
+                } else {
+                    restoreSelectedIdx = idx;
+                    window.Repaint();
+                }
+            }
+        }
+        return true;
+    }
+
     if (confirmModalOpen) {
         const m = get_confirm_modal_layout(window.Width, window.Height);
+
         if (x < m.x || x > m.x + m.w || y < m.y || y > m.y + m.h) {
             close_confirm_dialog(false);
             return true;
@@ -5168,6 +5573,13 @@ function handle_modal_lbtn_up() {
     if (confirmModalOpen) {
         return true;
     }
+    if (restoreModalOpen) {
+        if (restoreSbDrag) {
+            restoreSbDrag = false;
+            window.Repaint();
+        }
+        return true;
+    }
 
     if (presetModalOpen) {
         if (presetSbDrag) {
@@ -5337,7 +5749,7 @@ function repaint_modal_list_rows(m, scrollPos, visRows, idx1, idx2) {
 let lastModalMoveMs = 0;
 function handle_modal_move(x, y, mask) {
     const nowModalMs = Date.now();
-    if (!inputMouseSelecting && !trackInfoSelecting && !presetSbDrag && !chapSbDrag && !eqPresetSbDrag && !fontSbDrag && !effectSbDrag && !trackInfoSbDrag && !trackInfoBioSbDrag && (nowModalMs - lastModalMoveMs) < 35) {
+    if (!inputMouseSelecting && !trackInfoSelecting && !restoreSbDrag && !presetSbDrag && !chapSbDrag && !eqPresetSbDrag && !fontSbDrag && !effectSbDrag && !trackInfoSbDrag && !trackInfoBioSbDrag && (nowModalMs - lastModalMoveMs) < 35) {
         return true;
     }
     lastModalMoveMs = nowModalMs;
@@ -5440,6 +5852,43 @@ function handle_modal_move(x, y, mask) {
             inputOkHover = oHov;
             inputCancelHover = canHov;
             repaint_modal_rect(m);
+        }
+        return true;
+    }
+    if (restoreModalOpen) {
+        const m = get_restore_modal_layout(window.Width, window.Height);
+        if (restoreSbDrag) {
+            if (mask & 1)
+                set_restore_scroll_from_y(y, m);
+            else
+                restoreSbDrag = false;
+            return true;
+        }
+        const prevSbH = restoreSbHover, prevClH = restoreCloseHover, prevApH = restoreApplyHover;
+        restoreSbHover = (m.hasSb && x >= m.sbRect.x - 4 && x <= m.sbRect.x + m.sbRect.w + 4 &&
+            y >= m.sbRect.y && y <= m.sbRect.y + m.sbRect.h);
+        restoreCloseHover = (x >= m.closeRect.x && x <= m.closeRect.x + m.closeRect.w &&
+            y >= m.closeRect.y && y <= m.closeRect.y + m.closeRect.h);
+        restoreApplyHover = (x >= m.applyRect.x && x <= m.applyRect.x + m.applyRect.w &&
+            y >= m.applyRect.y && y <= m.applyRect.y + m.applyRect.h);
+        const prevHov = restoreHoverIdx;
+        const prevDelHov = restoreDeleteHoverIdx;
+        restoreHoverIdx = -1;
+        restoreDeleteHoverIdx = -1;
+        if (!restoreSbHover && y >= m.listY && y < m.listY + m.visibleRows * m.rowH && x >= m.x + 10 && x < m.contentRight) {
+            const row = Math.floor((y - m.listY) / m.rowH);
+            const idx = restoreScroll + row;
+            if (idx >= 0 && idx < restoreBackupList.length) {
+                restoreHoverIdx = idx;
+                if (x >= m.contentRight - 26) {
+                    restoreDeleteHoverIdx = idx;
+                }
+            }
+        }
+        if (prevSbH !== restoreSbHover || prevClH !== restoreCloseHover || prevApH !== restoreApplyHover) {
+            repaint_modal_rect(m);
+        } else if (prevHov !== restoreHoverIdx || prevDelHov !== restoreDeleteHoverIdx) {
+            repaint_modal_list_rows(m, restoreScroll, m.visibleRows, prevHov, restoreHoverIdx);
         }
         return true;
     }
@@ -5681,6 +6130,14 @@ function handle_modal_wheel(delta) {
     if (inputModalOpen || confirmModalOpen) {
         return true;
     }
+    if (restoreModalOpen) {
+        const m = get_restore_modal_layout(window.Width, window.Height);
+        if (m.hasSb) {
+            restoreScroll = Math.max(0, Math.min(m.maxScroll, restoreScroll - (delta > 0 ? 1 : -1)));
+            schedule_modal_wheel_repaint(m);
+        }
+        return true;
+    }
     if (presetModalOpen) {
         const m = get_preset_modal_layout(window.Width, window.Height);
         if (m.hasSb) {
@@ -5916,6 +6373,32 @@ function handle_modal_key_down(vk) {
         }
         return true;
     }
+    if (restoreModalOpen) {
+        if (vk === VK_SPACE)
+            return true;
+        if (vk === VK_ESCAPE) {
+            close_secondary_modals();
+            return true;
+        }
+        if ((vk === VK_UP || vk === VK_DOWN) && restoreBackupList.length > 0) {
+            const delta = (vk === VK_UP) ? -1 : 1;
+            const baseIdx = restoreSelectedIdx >= 0 ? restoreSelectedIdx : 0;
+            const nextIdx = Math.max(0, Math.min(restoreBackupList.length - 1, baseIdx + delta));
+            restoreSelectedIdx = nextIdx;
+            const m = get_restore_modal_layout(window.Width, window.Height);
+            if (nextIdx < restoreScroll)
+                restoreScroll = nextIdx;
+            else if (nextIdx >= restoreScroll + m.visibleRows)
+                restoreScroll = nextIdx - m.visibleRows + 1;
+            window.Repaint();
+            return true;
+        }
+        if (vk === VK_RETURN && restoreSelectedIdx >= 0 && restoreSelectedIdx < restoreBackupList.length) {
+            confirm_and_run_restore(restoreSelectedIdx);
+            return true;
+        }
+        return true;
+    }
     if (confirmModalOpen) {
         if (vk === VK_SPACE)
             return true;
@@ -6143,6 +6626,14 @@ function handle_modal_notify(name, info) {
         start_radobar_update_check();
         return true;
     }
+    if (name === "start_backup_create") {
+        start_radobar_backup_create();
+        return true;
+    }
+    if (name === "open_backup_restore") {
+        open_backup_restore_modal();
+        return true;
+    }
     if (name === "open_confirm_dialog") {
         try {
             const opts = JSON.parse(info);
@@ -6154,6 +6645,7 @@ function handle_modal_notify(name, info) {
         inputModalOpen = false;
         stop_input_caret_timer();
         confirmModalOpen = false;
+        restoreModalOpen = false;
         chapModalOpen = false;
         fontModalOpen = false;
         effectModalOpen = false;
@@ -6185,6 +6677,7 @@ function handle_modal_notify(name, info) {
         inputModalOpen = false;
         stop_input_caret_timer();
         confirmModalOpen = false;
+        restoreModalOpen = false;
         presetModalOpen = false;
         chapModalOpen = false;
         effectModalOpen = false;
@@ -6205,6 +6698,7 @@ function handle_modal_notify(name, info) {
         inputModalOpen = false;
         stop_input_caret_timer();
         confirmModalOpen = false;
+        restoreModalOpen = false;
         presetModalOpen = false;
         chapModalOpen = false;
         fontModalOpen = false;
@@ -6237,6 +6731,7 @@ function handle_modal_notify(name, info) {
                 inputModalOpen = false;
                 stop_input_caret_timer();
                 confirmModalOpen = false;
+                restoreModalOpen = false;
                 presetModalOpen = false;
                 fontModalOpen = false;
                 effectModalOpen = false;
@@ -6312,6 +6807,7 @@ function handle_modal_notify(name, info) {
             inputModalOpen = false;
             stop_input_caret_timer();
             confirmModalOpen = false;
+            restoreModalOpen = false;
             presetModalOpen = false;
             chapModalOpen = false;
             fontModalOpen = false;

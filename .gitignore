@@ -34,13 +34,11 @@
 !/Data/radio_names.json
 !/Data/eq_bridge.ps1
 !/Data/eq_launch.vbs
-!/Data/radobar.json
 !/Data/search.json
 
-# 5. Открываем папку Data/Radio_Covers, но оставляем в ней только .gitkeep
+# 5. Открываем папку Data/Radio_Covers
 !/Data/Radio_Covers/
 /Data/Radio_Covers/*
-# !/Data/Radio_Covers/.gitkeep
 !/Data/Radio_Covers/Liquid\ DnB\ Station.png
 !/Data/Radio_Covers/Mixadance\ Fm.jpg
 !/Data/Radio_Covers/Mixadance\ Relax.jpg

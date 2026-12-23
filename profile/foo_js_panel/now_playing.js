@@ -265,8 +265,174 @@ let fontTime = gdi.Font(NP_SETTINGS.fontFamily, NP_SETTINGS.timeFontSize, 0);
 const fontTooltip = gdi.Font(NP_SETTINGS.fontFamily, 11, 0);
 
 let uiTheme = load_theme();
+let baseManualTheme = load_theme();
 if (typeof set_active_language === "function") {
     set_active_language(uiTheme.lang || "en");
+}
+
+function rgb_to_hsl_obj(c) {
+    const r = ((c >> 16) & 0xFF) / 255;
+    const g = ((c >> 8) & 0xFF) / 255;
+    const b = (c & 0xFF) / 255;
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    let h = 0;
+    let s = 0;
+    const l = (max + min) / 2;
+    if (max !== min) {
+        const d = max - min;
+        s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+        if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+        else if (max === g) h = (b - r) / d + 2;
+        else h = (r - g) / d + 4;
+        h *= 60;
+    }
+    return { h: h, s: s, l: l };
+}
+
+function hsl_to_argb_np(h, s, l) {
+    h = ((h % 360) + 360) % 360;
+    s = Math.max(0, Math.min(1, s));
+    l = Math.max(0, Math.min(1, l));
+    const c = (1 - Math.abs(2 * l - 1)) * s;
+    const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+    const m = l - c / 2;
+    let r1 = 0, g1 = 0, b1 = 0;
+    if (h < 60) { r1 = c; g1 = x; b1 = 0; }
+    else if (h < 120) { r1 = x; g1 = c; b1 = 0; }
+    else if (h < 180) { r1 = 0; g1 = c; b1 = x; }
+    else if (h < 240) { r1 = 0; g1 = x; b1 = c; }
+    else if (h < 300) { r1 = x; g1 = 0; b1 = c; }
+    else { r1 = c; g1 = 0; b1 = x; }
+    const r = Math.round((r1 + m) * 255);
+    const g = Math.round((g1 + m) * 255);
+    const b = Math.round((b1 + m) * 255);
+    return ((0xFF << 24) | (r << 16) | (g << 8) | b) >>> 0;
+}
+
+function get_luma_np(col) {
+    const r = (col >> 16) & 0xFF;
+    const g = (col >> 8) & 0xFF;
+    const b = col & 0xFF;
+    return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+}
+
+function lerp_argb_np(c1, c2, t) {
+    const r1 = (c1 >> 16) & 0xFF, g1 = (c1 >> 8) & 0xFF, b1 = c1 & 0xFF;
+    const r2 = (c2 >> 16) & 0xFF, g2 = (c2 >> 8) & 0xFF, b2 = c2 & 0xFF;
+    const r = Math.round(r1 + (r2 - r1) * t);
+    const g = Math.round(g1 + (g2 - g1) * t);
+    const b = Math.round(b1 + (b2 - b1) * t);
+    return ((0xFF << 24) | (r << 16) | (g << 8) | b) >>> 0;
+}
+
+function build_adaptive_cover_palette(img) {
+    if (!img)
+        return null;
+    const domCol = extract_cover_glow_color(img, 0);
+    if (!domCol)
+        return null;
+    const hsl = rgb_to_hsl_obj(domCol);
+    const isMono = (hsl.s < 0.10);
+    const accentSat = isMono ? 0.08 : Math.max(0.62, Math.min(0.92, hsl.s * 1.15));
+    const accentLight = isMono ? 0.72 : Math.max(0.48, Math.min(0.64, hsl.l));
+    const accentCol = hsl_to_argb_np(hsl.h, accentSat, accentLight);
+
+    const bgSat = isMono ? 0.05 : Math.max(0.34, Math.min(0.58, hsl.s * 0.65));
+    const bgLight = isMono ? 0.11 : 0.155;
+    const bgCol = hsl_to_argb_np(hsl.h, bgSat, bgLight);
+    const textCol = 0xFFF4F5F7;
+    const selTextCol = get_luma_np(accentCol) > 0.54 ? 0xFF000000 : 0xFFFFFFFF;
+    const sliderBgCol = lerp_argb_np(bgCol, textCol, 0.22);
+
+    return {
+        bg: bgCol,
+        text: textCol,
+        accent: accentCol,
+        sliderFill: accentCol,
+        sliderBg: sliderBgCol,
+        selText: selTextCol
+    };
+}
+
+let adaptiveThemeAnimTimer = null;
+let adaptiveThemeFallbackTimer = null;
+
+function stop_adaptive_theme_timers() {
+    if (adaptiveThemeAnimTimer) {
+        window.ClearInterval(adaptiveThemeAnimTimer);
+        adaptiveThemeAnimTimer = null;
+    }
+    if (adaptiveThemeFallbackTimer) {
+        window.ClearTimeout(adaptiveThemeFallbackTimer);
+        adaptiveThemeFallbackTimer = null;
+    }
+}
+
+function animate_to_target_palette(targetPal) {
+    if (!targetPal)
+        return;
+    if (adaptiveThemeAnimTimer) {
+        window.ClearInterval(adaptiveThemeAnimTimer);
+        adaptiveThemeAnimTimer = null;
+    }
+    if ((uiTheme.bg >>> 0) === (targetPal.bg >>> 0) &&
+        (uiTheme.accent >>> 0) === (targetPal.accent >>> 0) &&
+        (uiTheme.text >>> 0) === (targetPal.text >>> 0)) {
+        return;
+    }
+
+    uiTheme.bg = targetPal.bg;
+    uiTheme.text = targetPal.text;
+    uiTheme.accent = targetPal.accent;
+    uiTheme.sliderFill = targetPal.sliderFill;
+    uiTheme.sliderBg = targetPal.sliderBg;
+    uiTheme.selText = targetPal.selText;
+
+    clear_np_scene_cache();
+    reset_matte_cache();
+    window.NotifyOthers("ui_theme_changed", JSON.stringify({
+        bg: targetPal.bg,
+        text: targetPal.text,
+        accent: targetPal.accent,
+        sliderFill: targetPal.sliderFill,
+        sliderBg: targetPal.sliderBg,
+        selText: targetPal.selText,
+        adaptiveCover: Boolean(uiTheme.adaptiveCover),
+        _isAdaptiveTick: true
+    }));
+    window.Repaint();
+}
+
+function update_adaptive_theme_for_cover(img) {
+    if (!uiTheme.adaptiveCover)
+        return;
+    if (adaptiveThemeFallbackTimer) {
+        window.ClearTimeout(adaptiveThemeFallbackTimer);
+        adaptiveThemeFallbackTimer = null;
+    }
+    if (img) {
+        const pal = build_adaptive_cover_palette(img);
+        if (pal) {
+            animate_to_target_palette(pal);
+        }
+    } else {
+        adaptiveThemeFallbackTimer = window.SetTimeout(function () {
+            adaptiveThemeFallbackTimer = null;
+            if (!uiTheme.adaptiveCover || currentArt)
+                return;
+            const freshBase = load_theme();
+            baseManualTheme = freshBase;
+            animate_to_target_palette({
+                bg: freshBase.bg,
+                text: freshBase.text,
+                accent: freshBase.accent,
+                sliderFill: freshBase.sliderFill || freshBase.accent,
+                sliderBg: freshBase.sliderBg || 0xFF373A40,
+                selText: freshBase.selText
+            });
+        }, 650);
+    }
 }
 
 let isModalOpenInPlaylist = false;
@@ -801,6 +967,7 @@ function start_cover_fade(newImg) {
     currentArtGlowCol = (newImg && NP_SETTINGS.coverGlowAutoColor)
         ? extract_cover_glow_color(newImg, uiTheme.accent)
         : null;
+    update_adaptive_theme_for_cover(newImg);
     artAlpha = 0;
     fadeTimer = window.SetInterval(function () {
         artAlpha += NP_SETTINGS.fadeSpeed;
@@ -1741,6 +1908,11 @@ function on_notify_data(name, info) {
     if (name === "ui_theme_changed") {
         try {
             const parsed = JSON.parse(info);
+            if (parsed._isAdaptiveTick) {
+                return;
+            }
+            const wasAdaptive = Boolean(uiTheme.adaptiveCover);
+            baseManualTheme = Object.assign({}, baseManualTheme, parsed);
             uiTheme = Object.assign(uiTheme, parsed);
             if (parsed._forceReloadEffect && typeof invalidate_effect_cache === "function") {
                 invalidate_effect_cache(uiTheme.effect);
@@ -1752,10 +1924,14 @@ function on_notify_data(name, info) {
             rebuild_np_fonts();
             clear_np_scene_cache();
             reset_matte_cache();
+            if (uiTheme.adaptiveCover && !wasAdaptive) {
+                update_adaptive_theme_for_cover(currentArt);
+            } else if (!uiTheme.adaptiveCover && wasAdaptive) {
+                stop_adaptive_theme_timers();
+            }
             window.Repaint();
         } catch (e) { }
     } else if (name === "modal_closed") {
-
         isModalOpenInPlaylist = false;
     } else if (name === "modal_opened" || name === "open_theme_presets" || name === "open_font_settings" || name === "open_effect_settings" || name === "open_input_dialog" || name === "open_confirm_dialog" || name === "open_eq_presets" || name === "open_track_info_modal") {
         isModalOpenInPlaylist = true;
@@ -1883,6 +2059,7 @@ if (fb.IsPlaying) {
 schedule_refresh_chapters(true);
 load_cover(true);
 function on_script_unload() {
+    stop_adaptive_theme_timers();
     stop_np_online_art_search();
     if (typeof clear_online_art_disk_cache === "function") {
         clear_online_art_disk_cache();

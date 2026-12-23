@@ -49,6 +49,14 @@ const CTRL_SETTINGS = {
 };
 
 let uiTheme = load_theme();
+window._ctrlManualPalette = {
+    bg: uiTheme.bg,
+    text: uiTheme.text,
+    accent: uiTheme.accent,
+    sliderFill: uiTheme.sliderFill,
+    sliderBg: uiTheme.sliderBg,
+    selText: uiTheme.selText
+};
 if (typeof set_active_language === "function") {
     set_active_language(uiTheme.lang || "en");
 }
@@ -292,6 +300,7 @@ function open_theme_menu(btn) {
     menu.AppendMenuSeparator();
     menu.AppendMenuItem(0, 10, L("menu_presets"));
     menu.AppendMenuItem(0, 11, L("menu_save_preset"));
+    menu.AppendMenuItem(uiTheme.adaptiveCover ? 0x0008 : 0, 13, L("menu_adaptive_theme"));
     menu.AppendMenuSeparator();
     menu.AppendMenuItem(0, 12, L("menu_font"));
     langSubMenu.AppendTo(menu, 0x0010, L("menu_lang"));
@@ -344,6 +353,13 @@ function open_theme_menu(btn) {
         window.NotifyOthers("open_theme_presets", "");
     } else if (idx === 11) {
         save_current_as_preset();
+    } else if (idx === 13) {
+        const nextAdaptive = !Boolean(uiTheme.adaptiveCover);
+        uiTheme.adaptiveCover = nextAdaptive;
+        if (!nextAdaptive && window._ctrlManualPalette) {
+            Object.assign(uiTheme, window._ctrlManualPalette);
+        }
+        save_and_broadcast_theme();
     } else if (idx === 12) {
         isModalOpenInPlaylist = true;
         window.NotifyOthers("open_font_settings", "");
@@ -1295,7 +1311,19 @@ function on_notify_data(name, info) {
     if (name === "ui_theme_changed") {
         try {
             const parsed = JSON.parse(info);
+            const isAdaptiveTick = Boolean(parsed._isAdaptiveTick);
+            delete parsed._isAdaptiveTick;
             uiTheme = Object.assign(uiTheme, parsed);
+            if (!isAdaptiveTick) {
+                window._ctrlManualPalette = {
+                    bg: uiTheme.bg,
+                    text: uiTheme.text,
+                    accent: uiTheme.accent,
+                    sliderFill: uiTheme.sliderFill,
+                    sliderBg: uiTheme.sliderBg,
+                    selText: uiTheme.selText
+                };
+            }
             if (parsed._forceReloadEffect && typeof invalidate_effect_cache === "function") {
                 invalidate_effect_cache(uiTheme.effect);
                 delete uiTheme._forceReloadEffect;

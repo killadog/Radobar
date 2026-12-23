@@ -1318,9 +1318,14 @@ function scroll_row_to_center(r, smooth) {
     const curRowH = get_row_h();
     const centerY = r * curRowH + curRowH / 2 - window.Height / 2;
     targetScrollY = Math.max(0, Math.min(centerY, max_scroll()));
-    if (smooth) {
+    const isLargeJump = Math.abs(targetScrollY - scrollY) > window.Height * 2.5;
+    if (smooth && !isLargeJump) {
         start_smooth_scroll();
     } else {
+        if (scrollTimer) {
+            window.ClearInterval(scrollTimer);
+            scrollTimer = null;
+        }
         scrollY = targetScrollY;
         wake_scrollbar();
         window.Repaint();
@@ -2664,7 +2669,8 @@ function on_playback_new_track() {
                 plman.SetPlaylistSelection(playPl, Array.of(playIdx), true);
                 plman.SetPlaylistFocusItem(playPl, playIdx);
                 anchor = playIdx;
-                scroll_row_to_center(playIdx, true);
+                const isAnyShufNow = Boolean(megaShuffleMode || (plman.PlaybackOrder >= 3 && plman.PlaybackOrder <= 6));
+                scroll_row_to_center(playIdx, !isAnyShufNow);
                 window.Repaint();
             }
         }
@@ -2782,24 +2788,28 @@ function on_notify_data(name, info) {
     if (name === "ui_theme_changed") {
         try {
             const parsed = JSON.parse(info);
+            const isAdaptiveTick = Boolean(parsed._isAdaptiveTick);
+            delete parsed._isAdaptiveTick;
             uiTheme = Object.assign(uiTheme, parsed);
-            if (parsed._forceReloadEffect && typeof invalidate_effect_cache === "function") {
-                invalidate_effect_cache(uiTheme.effect);
-                delete uiTheme._forceReloadEffect;
+            if (!isAdaptiveTick) {
+                if (parsed._forceReloadEffect && typeof invalidate_effect_cache === "function") {
+                    invalidate_effect_cache(uiTheme.effect);
+                    delete uiTheme._forceReloadEffect;
+                }
+                if (typeof set_active_language === "function" && uiTheme.lang) {
+                    set_active_language(uiTheme.lang);
+                }
+                if (typeof on_track_info_lang_changed === "function" && trackInfoModalOpen) {
+                    on_track_info_lang_changed();
+                }
+                if (effectModalOpen) {
+                    effectItemsList = scan_available_effects();
+                }
+                rebuild_pl_fonts();
+                clear_img_cache();
             }
-            if (typeof set_active_language === "function" && uiTheme.lang) {
-                set_active_language(uiTheme.lang);
-            }
-            if (typeof on_track_info_lang_changed === "function" && trackInfoModalOpen) {
-                on_track_info_lang_changed();
-            }
-            if (effectModalOpen) {
-                effectItemsList = scan_available_effects();
-            }
-            rebuild_pl_fonts();
             clear_pl_marquee_bmp();
             clear_pl_row_bmp_cache();
-            clear_img_cache();
             clear_smooth_pill_cache();
             if (typeof clear_track_info_round_caches === "function") clear_track_info_round_caches();
             if (typeof clear_eq_mini_bar_cache === "function") clear_eq_mini_bar_cache();

@@ -152,10 +152,7 @@ function on_bg_master_tick(bucketStr) {
     if (!inst || !inst.isAnimated)
         return;
     const seq = Number(bucketStr) || 0;
-    const isPlaying = (typeof fb !== "undefined") && fb.IsPlaying && !fb.IsPaused;
-    if (!isPlaying && (seq % 2) !== 0)
-        return;
-    if (role === "pl" && typeof is_any_modal_open === "function" && is_any_modal_open() && (seq % 3) !== 0)
+    if (role === "pl" && typeof is_any_modal_open === "function" && is_any_modal_open() && (seq % 2) !== 0)
         return;
     window.Repaint();
 }

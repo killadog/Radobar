@@ -4248,15 +4248,42 @@ function on_track_info_lang_changed() {
     window.Repaint();
 }
 
-function is_wiki_extract_relevant(extractText, minLen, requireMusic, pageTitle) {
+function get_dict_list_for_lang(langCode, keyName) {
+    let raw = "";
+    const curUiLang = (typeof uiTheme !== "undefined" && uiTheme && uiTheme.lang) ? String(uiTheme.lang).toLowerCase() : "en";
+    if (langCode === curUiLang) {
+        raw = tr_ti(keyName, "");
+    } else if (typeof ROOT_DIR !== "undefined" && typeof BS !== "undefined") {
+        try {
+            const fPath = ROOT_DIR + "Data" + BS + "Langs" + BS + langCode + ".json";
+            if (utils.IsFile(fPath)) {
+                const obj = JSON.parse(String(utils.ReadTextFile(fPath) || "").replace(/^\uFEFF/, ""));
+                if (obj && obj[keyName]) {
+                    raw = String(obj[keyName]);
+                }
+            }
+        } catch (e) { }
+    }
+    if (!raw)
+        return new Array();
+    const parts = raw.split("|");
+    const out = new Array();
+    for (let i = 0; i < parts.length; i++) {
+        const item = String(parts.at(i) || "").trim();
+        if (item) out.push(item);
+    }
+    return out;
+}
+
+function is_wiki_extract_relevant(extractText, minLen, requireMusic, pageTitle, articleLang) {
     const clean = String(extractText || "").trim();
     if (clean.length < minLen)
         return false;
     if (!requireMusic)
         return true;
+    const lg = String(articleLang || "en").toLowerCase();
     const titleLow = String(pageTitle || "").toLowerCase();
-    const localSuf = tr_ti("wiki_disambig_suffixes", "");
-    const sufList = (localSuf ? localSuf.split("|") : new Array()).concat(new Array("(band)", "(musician)", "(singer)", "(dj)", "(producer)", "(rapper)"));
+    const sufList = get_dict_list_for_lang(lg, "wiki_disambig_suffixes");
     for (let s = 0; s < sufList.length; s++) {
         const suf = String(sufList.at(s) || "").trim().toLowerCase();
         if (suf && titleLow.indexOf(suf) >= 0) {
@@ -4264,9 +4291,7 @@ function is_wiki_extract_relevant(extractText, minLen, requireMusic, pageTitle) 
         }
     }
     const introLow = clean.slice(0, 900).toLowerCase();
-    const localKw = tr_ti("wiki_music_keywords", "");
-    const enKw = "music|song|album|band|singer|vocalist|guitarist|drummer|dj|composer|rapper|single|discography|label|concert|genre|rock|pop|electronic|jazz|hip hop|metal|musician";
-    const kwList = (localKw ? localKw.split("|") : new Array()).concat(enKw.split("|"));
+    const kwList = get_dict_list_for_lang(lg, "wiki_music_keywords");
     for (let i = 0; i < kwList.length; i++) {
         const kw = String(kwList.at(i) || "").trim().toLowerCase();
         if (kw && introLow.indexOf(kw) >= 0) {
@@ -4366,28 +4391,22 @@ function start_wikipedia_bio_fetch(artist, explicitLang, isFallbackPass) {
     const thumbSz = (wikiCfg && wikiCfg.thumb_size) ? Number(wikiCfg.thumb_size) : 240;
     const minExtractLen = (wikiCfg && wikiCfg.min_extract_len !== undefined) ? Number(wikiCfg.min_extract_len) : 110;
     const requireMusicCtx = (wikiCfg && wikiCfg.require_music_context !== undefined) ? Boolean(wikiCfg.require_music_context) : true;
-    const userAgentStr = String((wikiCfg && wikiCfg.user_agent) || "Radobar/1.0 (https://github.com)");
+    const appVer = (typeof load_radobar_config === "function" && load_radobar_config().version) || "1.0";
+    const userAgentStr = String((wikiCfg && wikiCfg.user_agent) || ("Radobar" + sl + appVer));
     const rawSteps = (wikiCfg && Array.isArray(wikiCfg.steps) && wikiCfg.steps.length > 0)
         ? wikiCfg.steps.slice().sort(function (a, b) { return (Number(a.priority) || 99) - (Number(b.priority) || 99); })
         : [
             { mode: "exact", template: "{artist}" },
             { mode: "disambig", template: "{artist} {suffix}" },
-            { mode: "search", template: "\"{artist}\" {search_hint}" }
+            { mode: "search", template: "\"{artist}\"" }
         ];
-
-    const localSuffixesRaw = tr_ti("wiki_disambig_suffixes", "");
-    const localSuffixes = localSuffixesRaw ? localSuffixesRaw.split("|") : new Array();
-    const enFallbackSuffixes = new Array("(band)", "(musician)", "(singer)");
-    const localSearchHint = tr_ti("wiki_search_hint", "band musician singer");
-    const enSearchHint = "band musician singer";
-    const localMarkersRaw = tr_ti("wiki_disambig_markers", "");
-    const enMarkersRaw = "may refer to:|disambiguation";
-    const allDisambigMarkers = (localMarkersRaw ? localMarkersRaw.split("|") : new Array()).concat(enMarkersRaw.split("|"));
 
     const lg = targetLang;
     const queryPrefix = build_wiki_api_url(wikiCfg, "query_path", lg, "", exChars, thumbSz);
-    const suffixes = (lg === uiLangCode && localSuffixes.length > 0) ? localSuffixes : (lg === "en" ? enFallbackSuffixes : new Array());
-    const hint = (lg === uiLangCode) ? localSearchHint : enSearchHint;
+    const suffixes = get_dict_list_for_lang(lg, "wiki_disambig_suffixes");
+    const hintList = get_dict_list_for_lang(lg, "wiki_search_hint");
+    const hint = hintList.length > 0 ? hintList.at(0) : "";
+    const allDisambigMarkers = get_dict_list_for_lang(lg, "wiki_disambig_markers");
 
     const candidates = new Array();
     for (let st = 0; st < rawSteps.length; st++) {
@@ -4432,9 +4451,11 @@ function start_wikipedia_bio_fetch(artist, explicitLang, isFallbackPass) {
         '    HttpGetUtf8 = ""',
         '    Err.Clear',
         '    Set http = CreateObject("WinHttp.WinHttpRequest.5.1")',
+        '    http.Option(9) = 2048',
         '    http.SetTimeouts 4000, 4000, 6500, 6500',
         '    http.Open "GET", u, False',
         '    http.SetRequestHeader "User-Agent", "' + userAgentStr + '"',
+        '    http.SetRequestHeader "Api-User-Agent", "' + userAgentStr + '"',
         '    http.Send',
         '    If Err.Number = 0 And http.Status = 200 Then',
         '        Set stm = CreateObject("ADODB.Stream")',
@@ -4618,7 +4639,7 @@ function start_wikipedia_bio_fetch(artist, explicitLang, isFallbackPass) {
                                 const pObj = pages[pageKeys[pk]];
                                 if (pObj && pObj.extract) {
                                     const candText = String(pObj.extract).trim();
-                                    if (is_wiki_extract_relevant(candText, minExtractLen, requireMusicCtx, pObj.title)) {
+                                    if (is_wiki_extract_relevant(candText, minExtractLen, requireMusicCtx, pObj.title, resolvedLang)) {
                                         bioExtract = candText;
                                         if (pObj.title) {
                                             const slug = encodeURIComponent(String(pObj.title).replace(/ /g, "_"));

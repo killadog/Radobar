@@ -41,9 +41,9 @@
       "enabled": true,
       "host": "{lang}.wikipedia.org",
       "query_path": "/w/api.php?action=query&prop=extracts%7Cpageimages%7Cpageprops&explaintext=1&exchars={extract_chars}&pithumbsize={thumb_size}&redirects=1&format=json&titles={query}",
-      "search_path": "/w/api.php?action=query&list=search&srlimit=3&srnamespace=0&format=json&srsearch={query}",
+      "search_path": "/w/api.php?action=query&list=search&srlimit=5&srnamespace=0&format=json&srsearch={query}",
       "page_url": "https://{lang}.wikipedia.org/wiki/{title_slug}",
-      "user_agent": "Radobar/1.0 (https://github.com/killadog/Radobar)",
+      "user_agent": "Radobar/1.1.7 (https://github.com/killadog/Radobar)",
       "extract_chars": 3000,
       "thumb_size": 240,
       "min_extract_len": 65,
@@ -64,7 +64,7 @@
         {
           "priority": 3,
           "mode": "search",
-          "template": "\"{artist}\" {search_hint}"
+          "template": "\"{artist}\""
         }
       ]
     },
@@ -112,7 +112,7 @@
     },
     "artwork": {
       "enabled": true,
-      "user_agent": "Radobar/1.0 (https://github.com/killadog/Radobar)",
+      "user_agent": "Radobar/1.1.7 (https://github.com/killadog/Radobar)",
       "itunes_size": "500x500bb",
       "steps": [
         {

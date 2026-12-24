@@ -195,7 +195,7 @@
     "modal_bio_loading": "Поиск биографии...",
     "modal_bio_not_found": "Биография не найдена.",
     "wiki_disambig_suffixes": "(группа)|(музыкант)|(певец)|(певица)",
-    "wiki_search_hint": "музыкант группа певец",
+    "wiki_search_hint": "(музыкант OR группа OR певец)",
     "wiki_disambig_markers": "многозначный термин|имя собственное",
     "modal_lyrics_tag_short": "Тег",
     "modal_lyrics_web_short": "LRCLIB",

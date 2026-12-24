@@ -46,7 +46,7 @@
       "user_agent": "Radobar/1.0 (https://github.com/killadog/Radobar)",
       "extract_chars": 3000,
       "thumb_size": 240,
-      "min_extract_len": 110,
+      "min_extract_len": 65,
       "require_music_context": true,
       "fallback_lang": "en",
       "extra_fallback_langs": [],
@@ -88,19 +88,31 @@
           "priority": 3,
           "type": "search",
           "host": "lrclib.net",
-          "path": "/api/search?q={artist}+{title}"
+          "path": "/api/search?artist_name={artist}&track_name={title}"
         },
         {
           "priority": 4,
           "type": "search",
           "host": "lrclib.net",
-          "path": "/api/search?q={artist}+{title_clean}"
+          "path": "/api/search?artist_name={artist}&track_name={title_clean}"
+        },
+        {
+          "priority": 5,
+          "type": "search",
+          "host": "lrclib.net",
+          "path": "/api/search?q={query}"
+        },
+        {
+          "priority": 6,
+          "type": "search",
+          "host": "lrclib.net",
+          "path": "/api/search?q={query_clean}"
         }
       ]
     },
     "artwork": {
       "enabled": true,
-      "user_agent": "Radobar/1.0 (https://github.com)",
+      "user_agent": "Radobar/1.0 (https://github.com/killadog/Radobar)",
       "itunes_size": "500x500bb",
       "steps": [
         {

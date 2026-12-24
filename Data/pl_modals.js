@@ -1054,11 +1054,13 @@ function get_colors_modal_layout(w, h) {
     const halfW = Math.floor((mw - padX * 2 - centerGap) / 2);
     const gridY = my + headerH + padY;
     // 4-колоночная сетка: [1: Название] [2: Квадратик + HEX + Палочка] |промежуток| [3: Название] [4: Квадратик + HEX + Палочка]
+    const sideInset = 4;
     const swSize = 24;
     const hexW = 74;
     const wandW = 24;
     const ctrlColW = swSize + 6 + hexW + 5 + wandW;
-    const labelColW = Math.max(64, halfW - ctrlColW - 6);
+    const labelColW = Math.max(64, halfW - ctrlColW - sideInset * 2 - 4);
+
     const slots = new Array();
     for (let i = 0; i < COLOR_SLOT_DEFS.length; i++) {
         const sideIdx = Math.floor(i / rowsPerCol); // 0 = левая пара колонок, 1 = правая пара колонок
@@ -1066,7 +1068,7 @@ function get_colors_modal_layout(w, h) {
         const baseX = mx + padX + sideIdx * (halfW + centerGap);
         const sy = gridY + rowIdx * rowH;
         const itemH = rowH - 4;
-        const ctrlX = baseX + halfW - ctrlColW;
+        const ctrlX = baseX + halfW - sideInset - ctrlColW;
         const swX = ctrlX;
         const hexX = swX + swSize + 6;
         const wandX = hexX + hexW + 5;
@@ -1191,8 +1193,8 @@ function draw_colors_modal(gr, w, h) {
             const wandCol = autoHov
                 ? (uiTheme.selText || get_contrast_text_for_bg(aBg))
                 : effBtnIcon;
-            gr.FillRoundRect(ar.x, ar.y, ar.w, ar.h, 4, 4, aBg);
-            gr.DrawRoundRect(ar.x, ar.y, ar.w - 1, ar.h - 1, 4, 4, (autoHov || isAutoNow) ? 1.2 : 1.0, aBorder);
+            const aBw = (autoHov || isAutoNow) ? 1.5 : 1.0;
+            draw_smooth_pill(gr, ar.x, ar.y, ar.w, ar.h, 4, aBg, aBorder, aBw);
             const wandBox = 18;
             const wandBmp = get_smooth_magic_wand_bmp(wandBox, wandCol);
             if (wandBmp) {
@@ -3490,6 +3492,7 @@ let trackInfoSelPane = "";
 let trackInfoSelAnchor = -1;
 let trackInfoSelFocus = -1;
 let trackInfoSelecting = false;
+let trackInfoLyrHoverIdx = -1;
 
 const TRACK_INFO_FADE_MS = 180; // Длительность плавного появления текста (мс)
 let trackInfoBioAlpha = 255;
@@ -3978,6 +3981,7 @@ function close_track_info_modal(silent) {
     trackInfoSbDrag = false;
     trackInfoBioSbDrag = false;
     trackInfoSelecting = false;
+    trackInfoLyrHoverIdx = -1;
     trackInfoSelPane = "";
     trackInfoSelAnchor = -1;
     trackInfoSelFocus = -1;
@@ -4244,18 +4248,27 @@ function on_track_info_lang_changed() {
     window.Repaint();
 }
 
-function is_wiki_extract_relevant(extractText, minLen, requireMusic) {
+function is_wiki_extract_relevant(extractText, minLen, requireMusic, pageTitle) {
     const clean = String(extractText || "").trim();
     if (clean.length < minLen)
         return false;
     if (!requireMusic)
         return true;
-    const introLow = clean.slice(0, 420).toLowerCase();
+    const titleLow = String(pageTitle || "").toLowerCase();
+    const localSuf = tr_ti("wiki_disambig_suffixes", "");
+    const sufList = (localSuf ? localSuf.split("|") : new Array()).concat(new Array("(band)", "(musician)", "(singer)", "(dj)", "(producer)", "(rapper)"));
+    for (let s = 0; s < sufList.length; s++) {
+        const suf = String(sufList.at(s) || "").trim().toLowerCase();
+        if (suf && titleLow.indexOf(suf) >= 0) {
+            return true;
+        }
+    }
+    const introLow = clean.slice(0, 900).toLowerCase();
     const localKw = tr_ti("wiki_music_keywords", "");
     const enKw = "music|song|album|band|singer|vocalist|guitarist|drummer|dj|composer|rapper|single|discography|label|concert|genre|rock|pop|electronic|jazz|hip hop|metal|musician";
     const kwList = (localKw ? localKw.split("|") : new Array()).concat(enKw.split("|"));
     for (let i = 0; i < kwList.length; i++) {
-        const kw = String(kwList[i] || "").trim().toLowerCase();
+        const kw = String(kwList.at(i) || "").trim().toLowerCase();
         if (kw && introLow.indexOf(kw) >= 0) {
             return true;
         }
@@ -4459,18 +4472,29 @@ function start_wikipedia_bio_fetch(artist, explicitLang, isFallbackPass) {
         '    End If',
         'End Function',
         'Function EncodeUriSimple(s)',
+        '    EncodeUriSimple = ""',
+        '    If s = "" Then Exit Function',
+        '    Set stm = CreateObject("ADODB.Stream")',
+        '    stm.Type = 2',
+        '    stm.Charset = "utf-8"',
+        '    stm.Open',
+        '    stm.WriteText s',
+        '    stm.Position = 0',
+        '    stm.Type = 1',
+        '    If stm.Size > 3 Then stm.Position = 3',
         '    res = ""',
-        '    For i = 1 To Len(s)',
-        '        ch = Mid(s, i, 1)',
-        '        code = AscW(ch)',
-        '        If (code >= 48 And code <= 57) Or (code >= 65 And code <= 90) Or (code >= 97 And code <= 122) Or ch = "-" Or ch = "_" Or ch = "." Then',
-        '            res = res & ch',
-        '        ElseIf ch = " " Then',
+        '    Do While Not stm.EOS',
+        '        bArr = stm.Read(1)',
+        '        bVal = AscB(bArr)',
+        '        If (bVal >= 48 And bVal <= 57) Or (bVal >= 65 And bVal <= 90) Or (bVal >= 97 And bVal <= 122) Or bVal = 45 Or bVal = 95 Or bVal = 46 Or bVal = 126 Then',
+        '            res = res & Chr(bVal)',
+        '        ElseIf bVal = 32 Then',
         '            res = res & "%20"',
         '        Else',
-        '            res = res & ch',
+        '            res = res & "%" & Right("0" & Hex(bVal), 2)',
         '        End If',
-        '    Next',
+        '    Loop',
+        '    stm.Close',
         '    EncodeUriSimple = res',
         'End Function',
         'Function SearchAndFetchWiki(searchUrl, qPrefix)',
@@ -4594,7 +4618,7 @@ function start_wikipedia_bio_fetch(artist, explicitLang, isFallbackPass) {
                                 const pObj = pages[pageKeys[pk]];
                                 if (pObj && pObj.extract) {
                                     const candText = String(pObj.extract).trim();
-                                    if (is_wiki_extract_relevant(candText, minExtractLen, requireMusicCtx)) {
+                                    if (is_wiki_extract_relevant(candText, minExtractLen, requireMusicCtx, pObj.title)) {
                                         bioExtract = candText;
                                         if (pObj.title) {
                                             const slug = encodeURIComponent(String(pObj.title).replace(/ /g, "_"));
@@ -4773,7 +4797,57 @@ function get_track_info_duration_sec() {
     return 0;
 }
 
-function pick_best_lrclib_result(parsed, targetDur, toleranceSec, maxDiffSec) {
+function normalize_lrc_match_str(str) {
+    return String(str || "")
+        .toLowerCase()
+        .replace(/[\(\[][^\)\]]*[\)\]]/g, " ")
+        .replace(/[^\p{L}\p{N}\s]+/gu, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+}
+
+function normalize_lrc_match_fallback(str) {
+    return String(str || "")
+        .toLowerCase()
+        .replace(/[\(\[][^\)\]]*[\)\]]/g, " ")
+        .replace(/[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~«»—–·]+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+}
+
+function clean_match_text(str) {
+    try {
+        return normalize_lrc_match_str(str);
+    } catch (e) {
+        return normalize_lrc_match_fallback(str);
+    }
+}
+
+function calc_token_overlap(aStr, bStr) {
+    const a = clean_match_text(aStr);
+    const b = clean_match_text(bStr);
+    if (!a || !b)
+        return 0;
+    if (a === b)
+        return 1.0;
+    const aTokens = a.split(" ");
+    const bTokens = b.split(" ");
+    let matched = 0;
+    for (let i = 0; i < aTokens.length; i++) {
+        const tok = aTokens.at(i);
+        if (tok && bTokens.indexOf(tok) >= 0) {
+            matched++;
+        }
+    }
+    return matched / Math.max(aTokens.length, bTokens.length);
+}
+
+function has_alt_version_tag(str) {
+    const low = String(str || "").toLowerCase();
+    return /\b(live|concert|acoustic|unplugged|remix|mix|edit|cover|karaoke|instrumental|demo|session|bootleg|tribute)\b/.test(low);
+}
+
+function pick_best_lrclib_result(parsed, targetDur, toleranceSec, maxDiffSec, targetArtist, targetTitle, targetAlbum) {
     if (!parsed)
         return null;
     const list = Array.isArray(parsed) ? parsed : new Array(parsed);
@@ -4783,8 +4857,10 @@ function pick_best_lrclib_result(parsed, targetDur, toleranceSec, maxDiffSec) {
     let bestScore = -9999;
     const tol = Math.max(1, Number(toleranceSec) || 6);
     const maxDiff = Math.max(tol, Number(maxDiffSec) || 15);
+    const wantAltVersion = has_alt_version_tag(targetTitle) || has_alt_version_tag(targetAlbum);
+
     for (let i = 0; i < list.length; i++) {
-        const it = list[i];
+        const it = list.at(i);
         if (!it || typeof it !== "object")
             continue;
         const hasSynced = Boolean(it.syncedLyrics && String(it.syncedLyrics).trim() !== "");
@@ -4796,26 +4872,55 @@ function pick_best_lrclib_result(parsed, targetDur, toleranceSec, maxDiffSec) {
             if (diff > maxDiff)
                 continue;
         }
+
+        const candTitle = String(it.trackName || it.name || "");
+        const candArtist = String(it.artistName || "");
+        const candAlbum = String(it.albumName || "");
+
+        const titleSim = targetTitle ? calc_token_overlap(targetTitle, candTitle) : 1.0;
+        if (targetTitle && titleSim < 0.5)
+            continue;
+
+        const artistSim = targetArtist ? calc_token_overlap(targetArtist, candArtist) : 1.0;
+        if (targetArtist && artistSim < 0.45)
+            continue;
+
         let score = 0;
+        score += Math.round(titleSim * 45);
+        score += Math.round(artistSim * 35);
+
         if (!it.instrumental)
-            score += 20;
+            score += 15;
         if (hasSynced)
             score += 15;
         if (hasPlain)
             score += 5;
+
+        const candIsAlt = has_alt_version_tag(candTitle) || has_alt_version_tag(candAlbum);
+        if (!wantAltVersion && candIsAlt) {
+            score -= 40;
+        } else if (wantAltVersion && candIsAlt) {
+            score += 15;
+        }
+
+        if (targetAlbum && candAlbum && clean_match_text(targetAlbum) === clean_match_text(candAlbum)) {
+            score += 14;
+        }
+
         if (targetDur > 0 && Number(it.duration) > 0) {
             const diff = Math.abs(Number(it.duration) - targetDur);
             if (diff <= tol)
                 score += 25 - diff * 2;
             else
-                score -= Math.min(20, Math.floor(diff / 3));
+                score -= Math.min(20, Math.floor(diff / 2));
         }
+
         if (score > bestScore) {
             bestScore = score;
             bestItem = it;
         }
     }
-    return bestItem;
+    return (bestScore >= 35) ? bestItem : null;
 }
 
 function start_online_lyrics_fetch(artist, title, fallbackTagText) {
@@ -4878,16 +4983,21 @@ function start_online_lyrics_fetch(artist, title, fallbackTagText) {
         ? lrcCfg.steps.slice().sort(function (a, b) { return (Number(a.priority) || 99) - (Number(b.priority) || 99); })
         : defaultSteps;
 
+    const qFull = (primaryArtist && title) ? (primaryArtist + " " + title) : (title || primaryArtist);
+    const qClean = (primaryArtist && cleanTitle && cleanTitle !== title) ? (primaryArtist + " " + cleanTitle) : "";
     const urlsToTry = new Array();
     for (let i = 0; i < rawSteps.length; i++) {
-        const st = rawSteps[i];
+        const st = rawSteps.at(i);
         const tpl = (typeof build_url_from_cfg_entry === "function") ? build_url_from_cfg_entry(st) : String(st.url || "");
         if (!tpl) continue;
         if (tpl.indexOf("{album}") >= 0 && !albumStr) continue;
         if (tpl.indexOf("{duration}") >= 0 && durSec <= 0) continue;
         if (tpl.indexOf("{title_clean}") >= 0 && (!cleanTitle || cleanTitle === title)) continue;
+        if (tpl.indexOf("{query_clean}") >= 0 && !qClean) continue;
 
         const u = tpl
+            .split("{query}").join(encodeURIComponent(qFull))
+            .split("{query_clean}").join(encodeURIComponent(qClean))
             .split("{artist}").join(encodeURIComponent(primaryArtist))
             .split("{title}").join(encodeURIComponent(title))
             .split("{title_clean}").join(encodeURIComponent(cleanTitle))
@@ -4964,7 +5074,7 @@ function start_online_lyrics_fetch(artist, title, fallbackTagText) {
                 if (rawJson) {
                     try {
                         const parsed = JSON.parse(rawJson);
-                        const obj = pick_best_lrclib_result(parsed, durSec, tolSec, maxDiffSec);
+                        const obj = pick_best_lrclib_result(parsed, durSec, tolSec, maxDiffSec, primaryArtist, title, albumStr);
                         if (obj) {
                             if (obj.plainLyrics && String(obj.plainLyrics).trim() !== "") {
                                 plainStr = String(obj.plainLyrics).trim();
@@ -5060,6 +5170,7 @@ function open_track_info_modal(payload) {
     trackInfoSelAnchor = -1;
     trackInfoSelFocus = -1;
     trackInfoSelecting = false;
+    trackInfoLyrHoverIdx = -1;
     trackInfoBioAlpha = 255;
     trackInfoLyricsAlpha = 255;
     clear_modal_base_bmp();
@@ -5626,9 +5737,11 @@ function draw_track_info_modal(gr, w, h) {
             (Math.round(lBgG + (((rawAccent >> 8) & 0xFF) - lBgG) * lyrFadeT) << 8) |
             Math.round(lBgB + ((rawAccent & 0xFF) - lBgB) * lyrFadeT)) >>> 0;
         const lyrSelBg = ((Math.round(70 * lyrFadeT) << 24) | (rawAccent & 0x00FFFFFF)) >>> 0;
+        const lyrHovBg = ((Math.round(24 * lyrFadeT) << 24) | txtRgb) >>> 0;
         const hasLyrSel = (trackInfoSelPane === "lyrics" && trackInfoSelAnchor >= 0 && trackInfoSelFocus >= 0);
         const lyrSelA = hasLyrSel ? Math.min(trackInfoSelAnchor, trackInfoSelFocus) : -1;
         const lyrSelB = hasLyrSel ? Math.max(trackInfoSelAnchor, trackInfoSelFocus) : -1;
+        const canSeekLrc = Boolean(trackInfoSyncedLines.length > 0 && is_track_info_target_playing());
         const firstLine = Math.max(0, Math.floor(trackInfoScroll / m.lineH));
         for (let l = firstLine; l < trackInfoLyricsLines.length; l++) {
             const ly = br.y + 6 + l * m.lineH - trackInfoScroll;
@@ -5636,14 +5749,24 @@ function draw_track_info_modal(gr, w, h) {
                 break;
             if (ly < br.y + 2)
                 continue;
+            const isLyrHov = Boolean(canSeekLrc && !trackInfoSelecting && l === trackInfoLyrHoverIdx && l < trackInfoSyncedLines.length);
             if (hasLyrSel && l >= lyrSelA && l <= lyrSelB) {
                 gr.FillSolidRect(br.x + 8, ly, textAreaW + 4, m.lineH, lyrSelBg);
+            } else if (isLyrHov) {
+                gr.FillSolidRect(br.x + 8, ly, textAreaW + 4, m.lineH, lyrHovBg);
             }
-            const lineTxt = trackInfoLyricsLines[l];
+            const lineTxt = trackInfoLyricsLines.at(l);
             if (lineTxt) {
                 const isLineActive = (l === trackInfoActiveLineIdx);
-                const lineCol = isLineActive ? lyrActCol : lyrNormCol;
-                gr.GdiDrawText(lineTxt, inpFont, lineCol, br.x + 10, ly, textAreaW, m.lineH, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+                const lineCol = (isLineActive || isLyrHov) ? lyrActCol : lyrNormCol;
+                let lineDrawW = textAreaW;
+                if (isLyrHov) {
+                    const timeStr = format_duration_sec(trackInfoSyncedLines.at(l).time);
+                    const timeW = 40;
+                    lineDrawW = Math.max(30, textAreaW - timeW - 4);
+                    gr.GdiDrawText(timeStr, fontChapTime, mutedCol, br.x + 10 + textAreaW - timeW, ly, timeW, m.lineH, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+                }
+                gr.GdiDrawText(lineTxt, inpFont, lineCol, br.x + 10, ly, lineDrawW, m.lineH, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
             }
         }
     }
@@ -6407,9 +6530,17 @@ function handle_modal_lbtn_up() {
         if (trackInfoSelecting) {
             trackInfoSelecting = false;
             if (trackInfoSelAnchor === trackInfoSelFocus) {
+                const clickedPane = trackInfoSelPane;
+                const clickedIdx = trackInfoSelAnchor;
                 trackInfoSelPane = "";
                 trackInfoSelAnchor = -1;
                 trackInfoSelFocus = -1;
+                if (clickedPane === "lyrics" && clickedIdx >= 0 && clickedIdx < trackInfoSyncedLines.length && is_track_info_target_playing()) {
+                    const targetSec = Math.max(0, Number(trackInfoSyncedLines.at(clickedIdx).time) || 0);
+                    fb.PlaybackTime = targetSec;
+                    trackInfoAutoScroll = true;
+                    tick_track_info_autoscroll(false);
+                }
                 window.Repaint();
             }
         }
@@ -6576,6 +6707,7 @@ function handle_modal_move(x, y, mask) {
         const prevBioLink = trackInfoBioLinkHover;
         const prevLyrLink = trackInfoLyrLinkHover;
         const prevBtn = trackInfoHoverBtnId;
+        const prevLyrHov = trackInfoLyrHoverIdx;
 
         trackInfoCloseHover = (x >= m.closeRect.x && x <= m.closeRect.x + m.closeRect.w &&
             y >= m.closeRect.y && y <= m.closeRect.y + m.closeRect.h);
@@ -6602,9 +6734,13 @@ function handle_modal_move(x, y, mask) {
         if (trackInfoPressedBtnId !== "" && trackInfoHoverBtnId !== trackInfoPressedBtnId) {
             trackInfoPressedBtnId = "";
         }
+        trackInfoLyrHoverIdx = (trackInfoSyncedLines.length > 0 && is_track_info_target_playing() && !trackInfoSbHover && trackInfoHoverBtnId === "")
+            ? get_track_info_line_at("lyrics", x, y, m)
+            : -1;
         if (prevCl !== trackInfoCloseHover || prevSb !== trackInfoSbHover ||
             prevBioSb !== trackInfoBioSbHover || prevBioLink !== trackInfoBioLinkHover ||
-            prevLyrLink !== trackInfoLyrLinkHover || prevBtn !== trackInfoHoverBtnId) {
+            prevLyrLink !== trackInfoLyrLinkHover || prevBtn !== trackInfoHoverBtnId ||
+            prevLyrHov !== trackInfoLyrHoverIdx) {
             repaint_modal_rect(m);
         }
         return true;

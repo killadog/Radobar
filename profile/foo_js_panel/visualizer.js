@@ -836,6 +836,7 @@ if (typeof set_active_language === "function") {
     set_active_language(uiTheme.lang || "en");
 }
 let isModalOpenInPlaylist = false;
+let isColorsModalOpen = false;
 if (uiTheme.visMode === "spectrum" || uiTheme.visMode === "meter" || uiTheme.visMode === "both") {
     VIS_SETTINGS.mode = uiTheme.visMode;
 }
@@ -1421,7 +1422,9 @@ function on_mouse_lbtn_down(x, y) {
         return;
     }
     if (stHit === "text") {
-        broadcast_eq_presets_modal();
+        if (!isColorsModalOpen) {
+            broadcast_eq_presets_modal();
+        }
         return;
     }
     if (x <= STATUS_BAR_W) {
@@ -1559,8 +1562,9 @@ function on_mouse_rbtn_up(x, y) {
         return false;
     const menu = window.CreatePopupMenu();
     if (eqModeActive) {
-        menu.AppendMenuItem(0, 14, L("eq_ctx_presets_modal"));
-        menu.AppendMenuItem(0, 15, L("eq_ctx_save_preset"));
+        const eqModalLock = isColorsModalOpen ? 0x0001 : 0;
+        menu.AppendMenuItem(eqModalLock, 14, L("eq_ctx_presets_modal"));
+        menu.AppendMenuItem(eqModalLock, 15, L("eq_ctx_save_preset"));
         menu.AppendMenuSeparator();
         menu.AppendMenuItem(0, 11, L("eq_ctx_reset"));
         menu.AppendMenuSeparator();
@@ -1609,7 +1613,9 @@ function on_notify_data(name, info) {
     if (handle_panel_geom_notify(name, info))
         return;
     if (name === "toggle_vis_eq_mode") {
-        broadcast_eq_presets_modal();
+        if (!isColorsModalOpen) {
+            broadcast_eq_presets_modal();
+        }
         return;
     }
     if (name === "input_dialog_result") {
@@ -1722,8 +1728,13 @@ function on_notify_data(name, info) {
         } catch (e) { }
         return;
     }
+    if (name === "colors_modal_state") {
+        isColorsModalOpen = (info === "1");
+        return;
+    }
     if (name === "modal_closed") {
         isModalOpenInPlaylist = false;
+        isColorsModalOpen = false;
         return;
     }
     if (name === "modal_opened" || name === "open_theme_presets" || name === "open_font_settings" || name === "open_effect_settings" || name === "open_eq_presets" || name === "open_input_dialog" || name === "open_confirm_dialog" || name === "open_track_info_modal") {

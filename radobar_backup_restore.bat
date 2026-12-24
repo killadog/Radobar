@@ -32,6 +32,17 @@ $arg1 = [string]$env:ARG1
 $arg2 = [string]$env:ARG2
 $arg3 = [string]$env:ARG3
 
+function Sanitize-BackupBaseName([string]$rawName) {
+    $clean = [string]$rawName
+    $clean = $clean -replace '\.zip$', ''
+    $clean = $clean -replace '[\\/:*?"<>|]+', '_'
+    $clean = $clean.Trim().Trim('.')
+    if (-not $clean) {
+        $clean = 'radobar_backup_' + (Get-Date -Format 'yyyyMMdd_HHmmss')
+    }
+    return $clean
+}
+
 function Invoke-RobocopySafe {
     param(
         [string]$Source,
@@ -89,16 +100,30 @@ function Start-FoobarIfPresent {
 }
 
 function Run-BackupMode {
-    param([bool]$AutoMode)
+    param(
+        [string]$CustomName,
+        [bool]$AutoMode
+    )
     $backupDir = $null
     try {
+        $defaultBase = 'radobar_backup_' + (Get-Date -Format 'yyyyMMdd_HHmmss')
+        $chosenBase = $defaultBase
+        if ($CustomName) {
+            $chosenBase = Sanitize-BackupBaseName $CustomName
+        } elseif (-not $AutoMode) {
+            $entered = Read-Host ('Backup name (Enter for "' + $defaultBase + '")')
+            Write-Host ''
+            if ($entered -and $entered.Trim()) {
+                $chosenBase = Sanitize-BackupBaseName $entered
+            }
+        }
+
         Stop-FoobarInstances
 
         Write-Host '[2/6] Preparing backup staging folder...'
-        $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
         $backupRoot = Join-Path $targetDir 'Backup'
-        $baseName = 'radobar_backup_' + $stamp
-        $backupDir = Join-Path $backupRoot $baseName
+        $baseName = $chosenBase
+        $backupDir = Join-Path $backupRoot ('_tmp_' + $baseName + '_' + [guid]::NewGuid().ToString('N').Substring(0, 6))
         $zipPath = Join-Path $backupRoot ($baseName + '.zip')
         if (Test-Path $backupDir) { Remove-Item -Path $backupDir -Recurse -Force -ErrorAction SilentlyContinue }
         if (Test-Path $zipPath) { Remove-Item -Path $zipPath -Force -ErrorAction SilentlyContinue }
@@ -203,7 +228,7 @@ function Run-RestoreMode {
         throw ('Backup folder not found: "' + $backupRoot + '".')
     }
 
-    $archives = @(Get-ChildItem -Path $backupRoot -Filter '*.zip' -File | Sort-Object Name -Descending)
+    $archives = @(Get-ChildItem -Path $backupRoot -Filter '*.zip' -File | Sort-Object LastWriteTime -Descending)
     if ($archives.Count -eq 0) {
         throw ('No .zip backup archives found in "' + $backupRoot + '".')
     }
@@ -221,23 +246,24 @@ function Run-RestoreMode {
         Write-Host ''
         for ($i = 0; $i -lt $archives.Count; $i++) {
             $f = $archives[$i]
-            $szMb = [string]::Format([System.Globalization.CultureInfo]::InvariantCulture, '{0:0.0} MB', ($f.Length / 1MB))
-            Write-Host ('  [' + ($i + 1) + '] ' + $f.Name + '  (' + $szMb + ')')
-        }
-        Write-Host ''
-        $pick = Read-Host ('Enter backup number (1-' + $archives.Count + ') or press Enter to cancel')
-        if (-not $pick) {
-            Write-Host 'Restore cancelled.' -ForegroundColor Yellow
-            return
-        }
-        $num = 0
-        if (-not [int]::TryParse($pick, [ref]$num) -or $num -lt 1 -or $num -gt $archives.Count) {
-            throw 'Invalid backup number.'
-        }
-        $selectedZip = $archives[$num - 1]
-        Write-Host ''
-        $confirm = Read-Host ('Restore from "' + $selectedZip.Name + '"? Current settings will be overwritten [y/N]')
-        if ($confirm -ne 'y' -and $confirm -ne 'Y') {
+$szMb = [string]::Format([System.Globalization.CultureInfo]::InvariantCulture, '{0:0.0} MB', ($f.Length / 1MB))
+$dtStr = $f.LastWriteTime.ToString('yyyy-MM-dd HH:mm')
+Write-Host ('  [' + ($i + 1) + '] ' + $f.Name + '  (' + $dtStr + ', ' + $szMb + ')')
+}
+Write-Host ''
+$pick = Read-Host ('Enter backup number (1-' + $archives.Count + ') or press Enter to cancel')
+if (-not $pick) {
+Write-Host 'Restore cancelled.' -ForegroundColor Yellow
+return
+}
+$num = 0
+if (-not [int]::TryParse($pick, [ref]$num) -or $num -lt 1 -or $num -gt $archives.Count) {
+throw 'Invalid backup number.'
+}
+$selectedZip = $archives[$num - 1]
+Write-Host ''
+$confirm = Read-Host ('Restore from "' + $selectedZip.Name + '"? Current settings will be overwritten [y/N]')
+if ($confirm -ne 'y' -and $confirm -ne 'Y') {
 Write-Host 'Restore cancelled.' -ForegroundColor Yellow
 return
 }
@@ -333,8 +359,9 @@ if (Test-Path $stageDir) { Remove-Item -Path $stageDir -Recurse -Force -ErrorAct
 try {
 $cmd = $arg1.ToLowerInvariant()
 if ($cmd -eq 'backup') {
-$isAuto = ($arg2.ToLowerInvariant() -eq 'auto')
-Run-BackupMode -AutoMode $isAuto
+$isAuto = ($arg3.ToLowerInvariant() -eq 'auto' -or $arg2.ToLowerInvariant() -eq 'auto')
+$bkpName = if ($arg2.ToLowerInvariant() -eq 'auto') { '' } else { $arg2 }
+Run-BackupMode -CustomName $bkpName -AutoMode $isAuto
 } elseif ($cmd -eq 'restore') {
 $isAuto = ($arg3.ToLowerInvariant() -eq 'auto' -or $arg2.ToLowerInvariant() -eq 'auto')
 $zipTarget = if ($arg2.ToLowerInvariant() -eq 'auto') { '' } else { $arg2 }
@@ -342,26 +369,26 @@ Run-RestoreMode -ZipArg $zipTarget -AutoMode $isAuto
 } else {
 $backupRoot = Join-Path $targetDir 'Backup'
 $existingZips = if (Test-Path $backupRoot) { @(Get-ChildItem -Path $backupRoot -Filter '*.zip' -File) } else { @() }
-        Write-Host 'Select action:' -ForegroundColor Cyan
-        Write-Host '  [1] Create new backup (default)'
-        if ($existingZips.Count -gt 0) {
-            Write-Host ('  [2] Restore from backup (' + $existingZips.Count + ' available)')
-        } else {
-            Write-Host '  [2] Restore from backup (no backups yet)' -ForegroundColor DarkGray
-        }
-        Write-Host '  [0] Exit'
-        Write-Host ''
-        $choice = Read-Host 'Your choice [1/2/0]'
-        Write-Host ''
-        if ($choice -eq '0') {
-            Write-Host 'Cancelled.' -ForegroundColor Yellow
-        } elseif ($choice -eq '2') {
-            Run-RestoreMode -ZipArg '' -AutoMode $false
-        } elseif ($choice -eq '' -or $choice -eq '1') {
-            Run-BackupMode -AutoMode $false
-        } else {
-            throw ('Invalid choice: "' + $choice + '".')
-        }
+Write-Host 'Select action:' -ForegroundColor Cyan
+Write-Host '  [1] Create new backup (default)'
+if ($existingZips.Count -gt 0) {
+Write-Host ('  [2] Restore from backup (' + $existingZips.Count + ' available)')
+} else {
+Write-Host '  [2] Restore from backup (no backups yet)' -ForegroundColor DarkGray
+}
+Write-Host '  [0] Exit'
+Write-Host ''
+$choice = Read-Host 'Your choice [1/2/0]'
+Write-Host ''
+if ($choice -eq '0') {
+Write-Host 'Cancelled.' -ForegroundColor Yellow
+} elseif ($choice -eq '2') {
+Run-RestoreMode -ZipArg '' -AutoMode $false
+} elseif ($choice -eq '' -or $choice -eq '1') {
+Run-BackupMode -CustomName '' -AutoMode $false
+} else {
+throw ('Invalid choice: "' + $choice + '".')
+}
 }
 } catch {
 Write-Host ''

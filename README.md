@@ -46,18 +46,18 @@
 * **Single-Component Architecture & Crisp Vector UI:** All logic and UI run purely on `foo_js_panel` without legacy 32-bit plugins, external utilities, or bitmap icon packs — all control icons are rendered procedurally via supersampled GDI+ vector primitives.
 * **Seamless Background & Effects:** A unified coordinate grid synchronizes static and animated background effects (`Data\Effects\*.js`) across all 5 panels with zero seams or borders.
 * **Live 18-Band Visualizer & Built-in Graphic Equalizer:** Real-time 18-band FFT spectrum analyzer, dB peak meter, and an integrated 18-band graphic equalizer with `.feq` preset manager (`Data\EQ-Presets\`), curve drawing, and a vertical status sidebar.
-* **Themes, Magic Roulette & Cover Glow:** Built-in color scheme presets, a **Magic** random theme & effect generator, a custom color picker, dynamic ambient glow around the album art matching its colors, and on-the-fly font switching.
+* **Themes, Adaptive Cover Mode & Unified Color Editor:** Built-in color scheme presets, **Adaptive theme (from cover)** that extracts a multi-swatch palette from the active track or radio cover art, an all-in-one **Colors...** modal with live preview, inline HEX editing (`#RRGGBB` / `#AARRGGBB`), auto-contrast magic wand toggles, **Magic** palette generator, dynamic ambient cover glow, and on-the-fly font switching.
 * **3-Mode Shuffle & Mega Shuffle:** Switch between Off, standard playlist Shuffle, and **Mega Shuffle** (randomly plays tracks across all music playlists while automatically excluding podcasts and internet radio).
 * **Per-Playlist Playback Memory:** Automatically remembers the last played track and playback timestamp for every playlist so you can resume right where you left off (pressing **Stop** resets the saved timestamp).
 * **Smart Podcast Mode:** Remembers playback position per episode, displays individual progress bars and a "Played" badge in the list (hovering over a played episode reveals its full duration), auto-stops after the current episode finishes and skips directly to the next unplayed episode, and parses **ID3v2 CHAP** chapters with interactive seeking.
 * **Internet Radio & Online Track Search:** Tracks session and total listening time/traffic, lets you manually rename radio stations (`F2` or Right-click -> *Rename station...*, stored in `Data\radio_names.json`), loads custom station covers from `Data\Radio_Covers\`, and searches information about playing or selected tracks on **Discogs**, **MusicBrainz**, **YouTube**, **Yandex Music**, and **Google**.
-* **Interactive Track Info Card & Configurable Lookups:** Clicking the top *Now Playing* bar (or *Right-click -> Track info & lyrics...*) opens a two-column card with artist biography (Wikipedia with photo and language toggle), synced/plain lyrics (embedded tags or LRCLIB), mouse text selection (`Ctrl + C`), and quick search buttons. Query templates, priorities, and relevance filters are customizable via `Data\search.json`. *Note: Because public APIs rely on file metadata and heuristic filtering, online lookup results are best-effort and do not guarantee 100% accuracy for every track or artist.*
+* **Interactive Track Info Card & Configurable Lookups:** Clicking the top *Now Playing* bar (or *Right-click -> Track info & lyrics...*) opens a two-column card with artist biography (Wikipedia with photo and language toggle), synced/plain lyrics (embedded tags or LRCLIB) with click-to-seek on synced LRC lines, mouse text selection (`Ctrl + C`), and quick search buttons.
 * **Offline Mode & In-App Update Checker (`Data\radobar.json`):** Toggle **Internet access** on/off or run **Check for updates...** directly from the **Gear -> Settings** submenu (all core settings, EQ state, HUD state, and version info are stored cleanly in `Data\radobar.json`).
 * **Playlist Protection & Management:** Lock playlists against accidental changes (lock icon), rename playlists (`F2`), and delete tracks directly from disk to the Recycle Bin via the context menu.
 * **Visual Hierarchy & Missing File Alerts:** Dimmed display of secondary tags (album and year) for easier scanning of artists and track titles, plus automatic highlighting (**`×`**) of missing local files with instant updates when window focus returns.
 * **Folder Auto-Sync & Portability:** Link playlists to local folders (`Data\Music\...`) with recursive subfolder scanning and automatic path repair when moving Radobar to another drive or PC.
 * **Multilingual Interface:** Instant switching between **English** and **Russian** (`Data\Langs\`), with easy support for adding custom language dictionaries.
-* **Backup & Restore:** Create timestamped `.zip` backups and restore your entire configuration, databases, and playlists directly from **Gear -> Settings** or via the standalone `radobar_backup_restore.bat` script.
+* **Backup & Restore:** Create custom-named or timestamped `.zip` backups and restore your entire configuration, databases, and playlists from a 3-column manager directly under **Gear -> Settings** or via the standalone `radobar_backup_restore.bat` script.
 
 ---
 
@@ -151,8 +151,8 @@ To display clean station logos both in the playlist and in the top panel:
 │   ├── eq_bridge.ps1            # Background PowerShell bridge for native DSP Equalizer sync
 │   ├── eq_launch.vbs            # Windowless launcher for the DSP Equalizer bridge
 │   ├── i18n.js                  # Localization engine
-│   ├── pl_modals.js             # Custom theme-adaptive modals (presets, Magic roulette,
-|   |                              chapters, fonts, effects, input/confirm dialogs)
+│   ├── pl_modals.js             # Custom theme-adaptive modals (colors editor, presets, Magic roulette,
+|   |                              track info & lyrics, backup/restore, chapters, fonts, effects)
 │   ├── read_chapters.vbs        # Fast ID3v2 CHAP podcast chapter parser
 │   ├── radobar.json             # Unified settings, version, EQ state & offline toggle
 │   ├── search.json              # Configurable search URLs & API lookup priorities
@@ -211,18 +211,18 @@ To display clean station logos both in the playlist and in the top panel:
 * **Архитектура на одном компоненте и векторный UI:** Вся логика и интерфейс работают на `foo_js_panel` без устаревших 32-битных плагинов, внешних утилит и растровых иконок — все кнопки отрисовываются процедурно через векторные примитивы GDI+ со сглаживанием.
 * **Бесшовный фон и эффекты:** Единая координатная сетка синхронизирует статичные и анимированные фоновые эффекты (`Data\Effects\*.js`) между всеми 5 панелями без стыков и рамок.
 * **Живой 18-полосный визуализатор и встроенный эквалайзер:** Частотный FFT-анализатор спектра, пик-метр в дБ и встроенный 18-полосный графический эквалайзер с менеджером `.feq`-пресетов (`Data\EQ-Presets\`) и боковой статус-панелью.
-* **Темы, Magic-рулетка:** Встроенные пресеты цветовых схем, кнопка **Magic** для случайной генерации гармоничных цветов и эффектов, палитра настроек, динамическое свечение вокруг обложки в тон арта и смена шрифтов на лету.
+* **Темы, адаптивная палитра и редактор цветов:** Встроенные пресеты цветовых схем, **Адаптивная тема (по обложке)**, автоматически подбирающая палитру интерфейса под обложку трека или радиостанции, единое окно **Цвета...** с живым предпросмотром, инлайн-редактированием HEX (`#RRGGBB` / `#AARRGGBB`), автоподбором зависимых цветов (кнопка волшебной палочки), генератором **Magic**, динамическим свечением вокруг обложки и сменой шрифтов на лету.
 * **Трёхрежимный Shuffle:** Переключение между режимами «Выкл», обычным случайным порядком в текущем плейлисте и **Мегашаффлом** (случайный выбор треков по всем музыкальным плейлистам с автоматическим исключением подкастов и радио).
 * **Память позиции в каждом плейлисте:** Для каждого плейлиста автоматически запоминается последний проигранный трек и позиция воспроизведения в нём (кнопка **Stop** сбрасывает сохранённую позицию текущего трека).
 * **Умный режим подкастов:** Запоминание позиции воспроизведения каждого выпуска, индивидуальные прогресс-бары и отметка «Прослушано» в списке (при наведении на прослушанный выпуск показывается его полная длительность), автостоп после окончания выпуска с автоматическим переходом к следующему непрослушанному выпуску, а также чтение глав **ID3v2 CHAP** с навигацией.
 * **Интернет-радио и поиск треков в сети:** Подсчёт трафика и времени прослушивания, ручное переименование радиостанций (`F2` или ПКМ -> *Переименовать станцию...* с сохранением в `Data\radio_names.json`), подхват логотипов из `Data\Radio_Covers\` и быстрый поиск информации об играющих или выбранных треках на **Discogs**, **MusicBrainz**, **YouTube**, **Яндекс Музыка** и **Google**.
-* **Карточка трека и настраиваемый онлайн-поиск:** Клик по верхней панели *Now Playing* (или *ПКМ -> Информация и текст трека...*) открывает двухколоночную карточку с биографией артиста (Wikipedia с фото и переключателем языка), обычным или синхронизированным текстом песни (вшитые теги или LRCLIB), выделением текста (`Ctrl + C`) и кнопками быстрого поиска. Шаблоны запросов, приоритеты и фильтры релевантности гибко настраиваются в `Data\search.json`. *Примечание: онлайн-поиск опирается на метаданные файлов и эвристическую фильтрацию публичных баз, поэтому носит справочный характер и не гарантирует 100% точность совпадений для любого трека или исполнителя.*
+* **Карточка трека и настраиваемый онлайн-поиск:** Клик по верхней панели *Now Playing* (или *ПКМ -> Информация и текст трека...*) открывает двухколоночную карточку с биографией артиста (Wikipedia с фото и переключателем языка), обычным или синхронизированным текстом песни (вшитые теги или LRCLIB) с перемоткой по клику на LRC-строчки, выделением текста (`Ctrl + C`) и кнопками быстрого поиска.
 * **Оффлайн-режим и проверка обновлений из меню (`Data\radobar.json`):** В подменю **Шестерёнка -> Настройки** можно в один клик включать/отключать **Доступ в интернет**, проверять наличие обновлений всех компонентов и переключать **Профайлер HUD** (все системные настройки, версия сборки и состояние эквалайзера хранятся в едином файле `Data\radobar.json`).
 * **Защита и управление плейлистами:** Блокировка плейлистов от случайных изменений (иконка замка), переименование плейлистов (`F2`), удаление треков с диска в Корзину из контекстного меню.
 * **Визуальная иерархия и индикация пропавших файлов:** Приглушённое отображение второстепенных тегов (альбом и год) для быстрой читаемости исполнителя и названия трека, а также автоматическая пометка недоступных локальных файлов (**`×`**) с мгновенным обновлением при возврате фокуса в окно плеера.
 * **Автосинхронизация с папками и портативность:** Привязка плейлистов к папкам (`Data\Music\...`) с рекурсивным сканированием подпапок и автоматическим восстановлением путей при переносе Radobar на другой диск или ПК.
 * **Мультиязычный интерфейс:** Мгновенное переключение между **русским** и **английским** языками (`Data\Langs\`) с возможностью легко добавить свой словарь.
-* **Резервное копирование и восстановление:** Создание `.zip`-копий сборки и откат к любой точке прямо из меню **Шестерёнка -> Настройки** или автономно через `radobar_backup_restore.bat`.
+* **Резервное копирование и восстановление:** Создание именованных или датированных `.zip`-копий сборки и откат к любой точке из удобного списка прямо в меню **Шестерёнка -> Настройки** или автономно через `radobar_backup_restore.bat`.
 
 ---
 
@@ -318,8 +318,8 @@ To display clean station logos both in the playlist and in the top panel:
 │   ├── eq_bridge.ps1            # Фоновый PowerShell-мост синхронизации со штатным DSP Equalizer
 │   ├── eq_launch.vbs            # Скрытый запуск моста эквалайзера без мелькания окна
 │   ├── i18n.js                  # Движок локализации
-│   ├── pl_modals.js             # Адаптивные модальные окна (пресеты, Magic-рулетка, главы,
-|   |                              шрифты, эффекты, диалоги ввода/подтверждения)
+│   ├── pl_modals.js             # Адаптивные модальные окна (цвета, пресеты, Magic-рулетка,
+|   |                              карточка трека, бэкапы, главы, шрифты, эффекты)
 │   ├── read_chapters.vbs        # Быстрый парсер глав подкастов ID3v2 CHAP
 │   ├── radobar.json             # Единый файл настроек, версии, состояния EQ и сетевого режима
 │   ├── search.json              # Конфигурация поисковых ссылок и приоритетов API

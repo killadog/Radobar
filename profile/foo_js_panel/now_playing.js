@@ -326,22 +326,153 @@ function lerp_argb_np(c1, c2, t) {
     return ((0xFF << 24) | (r << 16) | (g << 8) | b) >>> 0;
 }
 
+function hue_distance_deg(h1, h2) {
+    const d = Math.abs(((h1 - h2) % 360 + 360) % 360);
+    return d > 180 ? (360 - d) : d;
+}
+
 function build_adaptive_cover_palette(img) {
     if (!img)
         return null;
-    const domCol = extract_cover_glow_color(img, 0);
-    if (!domCol)
-        return null;
-    const hsl = rgb_to_hsl_obj(domCol);
-    const isMono = (hsl.s < 0.10);
-    const accentSat = isMono ? 0.08 : Math.max(0.62, Math.min(0.92, hsl.s * 1.15));
-    const accentLight = isMono ? 0.72 : Math.max(0.48, Math.min(0.64, hsl.l));
-    const accentCol = hsl_to_argb_np(hsl.h, accentSat, accentLight);
+    let tiny = null;
+    const swatches = new Array();
+    try {
+        const sampleSz = Math.min(96, Math.max(32, Math.min(img.Width, img.Height)));
+        tiny = img.Resize(sampleSz, sampleSz);
+        if (tiny) {
+            const raw = tiny.GetColourSchemeJSON(16);
+            const list = JSON.parse(raw);
+            if (Array.isArray(list)) {
+                for (let i = 0; i < list.length; i++) {
+                    const item = list.at(i);
+                    if (!item || typeof item.col !== "number")
+                        continue;
+                    const c = item.col >>> 0;
+                    const freq = typeof item.freq === "number" ? item.freq : 0.05;
+                    const hsl = rgb_to_hsl_obj(c);
+                    swatches.push({
+                        col: c,
+                        freq: freq,
+                        h: hsl.h,
+                        s: hsl.s,
+                        l: hsl.l
+                    });
+                }
+            }
+        }
+    } catch (e) { }
+    finally {
+        if (tiny && typeof tiny.Dispose === "function") {
+            try { tiny.Dispose(); } catch (e) { }
+        }
+    }
 
-    const bgSat = isMono ? 0.05 : Math.max(0.34, Math.min(0.58, hsl.s * 0.65));
-    const bgLight = isMono ? 0.11 : 0.155;
-    const bgCol = hsl_to_argb_np(hsl.h, bgSat, bgLight);
-    const textCol = 0xFFF4F5F7;
+    if (swatches.length === 0) {
+        const fallback = extract_cover_glow_color(img, 0);
+        if (!fallback)
+            return null;
+        const fh = rgb_to_hsl_obj(fallback);
+        swatches.push({ col: fallback, freq: 1.0, h: fh.h, s: fh.s, l: fh.l });
+    }
+
+    // 1. Фон берём от цвета, занимающего наибольшую площадь (с учётом светлых и тёмных обложек)
+    let bgPick = swatches.at(0);
+    let bestBgScore = -1;
+    let lightArea = 0;
+    for (let i = 0; i < swatches.length; i++) {
+        const sw = swatches.at(i);
+        if (sw.l > 0.68)
+            lightArea += sw.freq;
+        if (sw.l < 0.03 || sw.l > 0.97)
+            continue;
+        const satBonus = sw.s >= 0.14 ? (1.0 + sw.s * 1.35) : 0.65;
+        const score = sw.freq * satBonus;
+        if (score > bestBgScore) {
+            bestBgScore = score;
+            bgPick = sw;
+        }
+    }
+    const isLightTheme = Boolean(lightArea >= 0.58 && bgPick.l >= 0.62);
+    const bgHasHue = (bgPick.s >= 0.14);
+
+    // 2. Акцент ищем среди насыщенных цветов обложки (если фон цветной — с другим оттенком)
+    let accPick = null;
+    let bestAccScore = -1;
+    for (let j = 0; j < swatches.length; j++) {
+        const sw = swatches.at(j);
+        if (sw.freq < 0.005 || sw.l < 0.08 || sw.l > 0.93 || sw.s < 0.16)
+            continue;
+        const hDiff = bgHasHue ? hue_distance_deg(sw.h, bgPick.h) : 90;
+        if (bgHasHue && hDiff < 25)
+            continue;
+        const diffFactor = Math.min(1.75, 0.85 + (hDiff / 160));
+        const lumaFactor = 1.0 - Math.abs(sw.l - 0.50) * 0.45;
+        const score = Math.pow(sw.s, 1.55) * Math.pow(sw.freq, 0.30) * diffFactor * lumaFactor;
+        if (score > bestAccScore) {
+            bestAccScore = score;
+            accPick = sw;
+        }
+    }
+
+    // Если отдельного второго оттенка нет — берём самый насыщенный цвет с обложки (не серый фон)
+    if (!accPick) {
+        let bestChromaScore = -1;
+        for (let k = 0; k < swatches.length; k++) {
+            const sw = swatches.at(k);
+            if (sw.freq < 0.004 || sw.l < 0.08 || sw.l > 0.93 || sw.s < 0.14)
+                continue;
+            const score = Math.pow(sw.s, 1.5) * Math.pow(sw.freq, 0.35);
+            if (score > bestChromaScore) {
+                bestChromaScore = score;
+                accPick = sw;
+            }
+        }
+    }
+    if (!accPick)
+        accPick = bgPick;
+
+    // 3. Цвет основного шрифта (ищем 3-й цвет обложки или тонируем от акцента/фона с гарантией контраста)
+    let txtPick = null;
+    let bestTxtScore = -1;
+    for (let m = 0; m < swatches.length; m++) {
+        const sw = swatches.at(m);
+        if (sw.freq < 0.02 || sw.s < 0.16)
+            continue;
+        const diffBg = hue_distance_deg(sw.h, bgPick.h);
+        const diffAcc = hue_distance_deg(sw.h, accPick.h);
+        if (diffBg >= 32 && diffAcc >= 30) {
+            const score = sw.s * Math.sqrt(sw.freq) * (1.0 + diffBg / 180);
+            if (score > bestTxtScore) {
+                bestTxtScore = score;
+                txtPick = sw;
+            }
+        }
+    }
+    if (!txtPick) {
+        txtPick = (accPick.s >= 0.18) ? accPick : bgPick;
+    }
+
+    const isBgMono = (bgPick.s < 0.12);
+    const bgSat = isBgMono
+        ? (isLightTheme ? 0.05 : 0.04)
+        : (isLightTheme ? Math.max(0.14, Math.min(0.28, bgPick.s * 0.36)) : Math.max(0.24, Math.min(0.42, bgPick.s * 0.48)));
+    const bgLight = isLightTheme
+        ? (isBgMono ? 0.92 : 0.89)
+        : (isBgMono ? 0.095 : 0.112);
+    const bgCol = hsl_to_argb_np(bgPick.h, bgSat, bgLight);
+
+    const isAccMono = (accPick.s < 0.12);
+    const accSat = isAccMono ? 0.10 : Math.max(0.66, Math.min(0.95, accPick.s * 1.15));
+    const accLight = isLightTheme
+        ? (isAccMono ? 0.28 : Math.max(0.38, Math.min(0.52, accPick.l)))
+        : (isAccMono ? 0.74 : Math.max(0.52, Math.min(0.66, accPick.l)));
+    const accentCol = hsl_to_argb_np(accPick.h, accSat, accLight);
+
+    const isTxtMono = (txtPick.s < 0.14);
+    const txtSat = isTxtMono ? 0.06 : Math.max(0.24, Math.min(0.44, txtPick.s * 0.55));
+    const txtLight = isLightTheme ? 0.15 : 0.88;
+    const textCol = hsl_to_argb_np(txtPick.h, txtSat, txtLight);
+
     const selTextCol = get_luma_np(accentCol) > 0.54 ? 0xFF000000 : 0xFFFFFFFF;
     const sliderBgCol = lerp_argb_np(bgCol, textCol, 0.22);
 
@@ -1911,8 +2042,12 @@ function on_notify_data(name, info) {
             if (parsed._isAdaptiveTick) {
                 return;
             }
+            const isColorPreview = Boolean(parsed._isColorPreview);
+            delete parsed._isColorPreview;
             const wasAdaptive = Boolean(uiTheme.adaptiveCover);
-            baseManualTheme = Object.assign({}, baseManualTheme, parsed);
+            if (!isColorPreview) {
+                baseManualTheme = Object.assign({}, baseManualTheme, parsed);
+            }
             uiTheme = Object.assign(uiTheme, parsed);
             if (parsed._forceReloadEffect && typeof invalidate_effect_cache === "function") {
                 invalidate_effect_cache(uiTheme.effect);

@@ -55,7 +55,9 @@ window._ctrlManualPalette = {
     accent: uiTheme.accent,
     sliderFill: uiTheme.sliderFill,
     sliderBg: uiTheme.sliderBg,
-    selText: uiTheme.selText
+    selText: uiTheme.selText,
+    btnBg: uiTheme.btnBg || 0,
+    btnIcon: uiTheme.btnIcon || 0
 };
 if (typeof set_active_language === "function") {
     set_active_language(uiTheme.lang || "en");
@@ -100,6 +102,7 @@ function save_and_broadcast_theme() {
 }
 
 let isModalOpenInPlaylist = false;
+let isColorsModalOpen = false;
 let megaShuffleActive = Boolean(window.GetProperty("MegaShuffle", false));
 let megaShuffleBusy = false;
 let megaLastKey = "";
@@ -273,11 +276,12 @@ function open_theme_menu(btn) {
     const settingsSubMenu = window.CreatePopupMenu();
     const netAllowedNow = (typeof is_internet_allowed === "function") ? is_internet_allowed() : true;
     const hudEnabledNow = (typeof dbgHudEnabled !== "undefined") ? Boolean(dbgHudEnabled) : false;
+    const modalLockFlag = isColorsModalOpen ? 0x0001 : 0;
     settingsSubMenu.AppendMenuItem(netAllowedNow ? 0x0008 : 0, 20, L("menu_internet_allow"));
-    settingsSubMenu.AppendMenuItem(0, 22, L("menu_check_updates"));
+    settingsSubMenu.AppendMenuItem(modalLockFlag, 22, L("menu_check_updates"));
     settingsSubMenu.AppendMenuSeparator();
-    settingsSubMenu.AppendMenuItem(0, 23, L("menu_backup_create"));
-    settingsSubMenu.AppendMenuItem(0, 24, L("menu_backup_restore"));
+    settingsSubMenu.AppendMenuItem(modalLockFlag, 23, L("menu_backup_create"));
+    settingsSubMenu.AppendMenuItem(modalLockFlag, 24, L("menu_backup_restore"));
     settingsSubMenu.AppendMenuSeparator();
     settingsSubMenu.AppendMenuItem(hudEnabledNow ? 0x0008 : 0, 21, L("menu_debug_hud"));
 
@@ -296,25 +300,17 @@ function open_theme_menu(btn) {
 
     settingsSubMenu.AppendTo(menu, 0x0010, L("menu_settings"));
     menu.AppendMenuSeparator();
-    menu.AppendMenuItem(0, 5, L("menu_reset_colors"));
+    menu.AppendMenuItem(modalLockFlag, 5, L("menu_reset_colors"));
     menu.AppendMenuSeparator();
-    menu.AppendMenuItem(0, 10, L("menu_presets"));
-    menu.AppendMenuItem(0, 11, L("menu_save_preset"));
-    menu.AppendMenuItem(uiTheme.adaptiveCover ? 0x0008 : 0, 13, L("menu_adaptive_theme"));
+    menu.AppendMenuItem(modalLockFlag, 10, L("menu_presets"));
+    menu.AppendMenuItem(modalLockFlag, 11, L("menu_save_preset"));
+    menu.AppendMenuItem((uiTheme.adaptiveCover ? 0x0008 : 0) | modalLockFlag, 13, L("menu_adaptive_theme"));
     menu.AppendMenuSeparator();
-    menu.AppendMenuItem(0, 12, L("menu_font"));
+    menu.AppendMenuItem(0, 1, L("menu_colors"));
+    menu.AppendMenuItem(modalLockFlag, 12, L("menu_font"));
     langSubMenu.AppendTo(menu, 0x0010, L("menu_lang"));
     menu.AppendMenuSeparator();
-    menu.AppendMenuItem(0, 1, L("menu_col_bg"));
-    menu.AppendMenuItem(0, 2, L("menu_col_accent"));
-    menu.AppendMenuSeparator();
-    menu.AppendMenuItem(0, 7, L("menu_col_slider_fill"));
-    menu.AppendMenuItem(0, 8, L("menu_col_slider_bg"));
-    menu.AppendMenuSeparator();
-    menu.AppendMenuItem(0, 3, L("menu_col_text"));
-    menu.AppendMenuItem(0, 4, L("menu_col_sel_text"));
-    menu.AppendMenuSeparator();
-    menu.AppendMenuItem(0, 6, L("menu_effects"));
+    menu.AppendMenuItem(modalLockFlag, 6, L("menu_effects"));
 
     const idx = menu.TrackPopupMenu(btn.x, btn.y);
     if (idx === 20) {
@@ -364,41 +360,8 @@ function open_theme_menu(btn) {
         isModalOpenInPlaylist = true;
         window.NotifyOthers("open_font_settings", "");
     } else if (idx === 1) {
-        const c = utils.ColourPicker(window.ID, uiTheme.bg);
-        if (c !== undefined && c !== null) {
-            uiTheme.bg = c;
-            save_and_broadcast_theme();
-        }
-    } else if (idx === 2) {
-        const c = utils.ColourPicker(window.ID, uiTheme.accent);
-        if (c !== undefined && c !== null) {
-            uiTheme.accent = c;
-            save_and_broadcast_theme();
-        }
-    } else if (idx === 7) {
-        const c = utils.ColourPicker(window.ID, uiTheme.sliderFill || uiTheme.accent);
-        if (c !== undefined && c !== null) {
-            uiTheme.sliderFill = c;
-            save_and_broadcast_theme();
-        }
-    } else if (idx === 8) {
-        const c = utils.ColourPicker(window.ID, uiTheme.sliderBg || RGB(55, 58, 64));
-        if (c !== undefined && c !== null) {
-            uiTheme.sliderBg = c;
-            save_and_broadcast_theme();
-        }
-    } else if (idx === 3) {
-        const c = utils.ColourPicker(window.ID, uiTheme.text);
-        if (c !== undefined && c !== null) {
-            uiTheme.text = c;
-            save_and_broadcast_theme();
-        }
-    } else if (idx === 4) {
-        const c = utils.ColourPicker(window.ID, uiTheme.selText);
-        if (c !== undefined && c !== null) {
-            uiTheme.selText = c;
-            save_and_broadcast_theme();
-        }
+        isModalOpenInPlaylist = true;
+        window.NotifyOthers("open_colors_modal", "");
     } else if (idx === 6) {
         isModalOpenInPlaylist = true;
         window.NotifyOthers("open_effect_settings", "");
@@ -743,14 +706,15 @@ function getSmoothCtrlVecIcon(btnSize, strokeCol, kind, extraState) {
 }
 
 function draw_vec_icon_with_hover(gr, bx, by, bw, bh, kind, hoverT, extraState) {
-    const baseBmp = getSmoothCtrlVecIcon(bw, CTRL_SETTINGS.gearIdleColor, kind, extraState);
+    const dyn = get_ctrl_adaptive_btn_colors();
+    const baseBmp = getSmoothCtrlVecIcon(bw, dyn.iconIdle, kind, extraState);
     if (hoverT > 0.01) {
         const hoverAlpha = Math.round(255 * Math.min(1, hoverT));
         const baseAlpha = 255 - hoverAlpha;
         if (baseAlpha > 0) {
             gr.DrawImage(baseBmp, bx, by, bw, bh, 0, 0, baseBmp.Width, baseBmp.Height, 0, baseAlpha);
         }
-        const hoverBmp = getSmoothCtrlVecIcon(bw, CTRL_SETTINGS.gearHoverColor, kind, extraState);
+        const hoverBmp = getSmoothCtrlVecIcon(bw, dyn.iconHover, kind, extraState);
         gr.DrawImage(hoverBmp, bx, by, bw, bh, 0, 0, hoverBmp.Width, hoverBmp.Height, 0, hoverAlpha);
     } else {
         gr.DrawImage(baseBmp, bx, by, bw, bh, 0, 0, baseBmp.Width, baseBmp.Height, 0, 255);
@@ -761,15 +725,44 @@ function resolveBtnColor(val) {
     return val === "accent" ? uiTheme.accent : val;
 }
 
+function get_ctrl_adaptive_btn_colors() {
+    const bg = (uiTheme.bg || 0xFF18191C) >>> 0;
+    const acc = (uiTheme.accent || 0xFFFF8C00) >>> 0;
+    const txt = (uiTheme.text || 0xFFF4F5F7) >>> 0;
+    const isLightBg = (((bg >> 16) & 0xFF) * 0.299 + ((bg >> 8) & 0xFF) * 0.587 + (bg & 0xFF) * 0.114) > 138;
+    const hasCustomBtnBg = Boolean(uiTheme.btnBg && (uiTheme.btnBg >>> 0) !== 0);
+    const hasCustomBtnIcon = Boolean(uiTheme.btnIcon && (uiTheme.btnIcon >>> 0) !== 0);
+    const idleBg = hasCustomBtnBg ? (uiTheme.btnBg >>> 0) : blendColor(bg, isLightBg ? 0xFF000000 : 0xFFFFFFFF, isLightBg ? 0.08 : 0.09);
+    const idleBorder = blendColor(idleBg, txt, 0.28);
+    const activeBg = blendColor(idleBg, acc, 0.26);
+    const hoverBg = blendColor(idleBg, acc, 0.85);
+    const activeHoverBg = blendColor(idleBg, acc, 0.95);
+    const iconIdle = hasCustomBtnIcon ? (uiTheme.btnIcon >>> 0) : blendColor(txt, bg, 0.12);
+    const iconHover = uiTheme.selText || (isLightBg ? 0xFFFFFFFF : 0xFF141414);
+    return {
+        idleBg: idleBg,
+        idleBorder: idleBorder,
+        hoverBg: hoverBg,
+        hoverBorder: acc,
+        activeBg: activeBg,
+        activeBorder: acc,
+        activeHoverBg: activeHoverBg,
+        activeHoverBorder: acc,
+        iconIdle: iconIdle,
+        iconHover: iconHover
+    };
+}
+
 function drawAnimatedButtonCircle(gr, x, y, size, isActive, hoverT) {
-    const colIdleBg = resolveBtnColor(CTRL_SETTINGS.btnIdleBg);
-    const colIdleBorder = resolveBtnColor(CTRL_SETTINGS.btnIdleBorder);
-    const colHoverBg = resolveBtnColor(CTRL_SETTINGS.btnHoverBg);
-    const colHoverBorder = resolveBtnColor(CTRL_SETTINGS.btnHoverBorder);
-    const colActiveBg = resolveBtnColor(CTRL_SETTINGS.btnActiveBg);
-    const colActiveBorder = resolveBtnColor(CTRL_SETTINGS.btnActiveBorder);
-    const colActiveHoverBg = resolveBtnColor(CTRL_SETTINGS.btnActiveHoverBg);
-    const colActiveHoverBorder = resolveBtnColor(CTRL_SETTINGS.btnActiveHoverBorder);
+    const dyn = get_ctrl_adaptive_btn_colors();
+    const colIdleBg = dyn.idleBg;
+    const colIdleBorder = dyn.idleBorder;
+    const colHoverBg = dyn.hoverBg;
+    const colHoverBorder = dyn.hoverBorder;
+    const colActiveBg = dyn.activeBg;
+    const colActiveBorder = dyn.activeBorder;
+    const colActiveHoverBg = dyn.activeHoverBg;
+    const colActiveHoverBorder = dyn.activeHoverBorder;
     const bgCol = isActive
         ? blendColor(colActiveBg, colActiveHoverBg, hoverT)
         : blendColor(colIdleBg, colHoverBg, hoverT);
@@ -1108,34 +1101,37 @@ function on_paint(gr) {
             isActive = true;
         drawAnimatedButtonCircle(gr, bx, by, bw, isActive, t);
         if (b.id === "palette") {
-            const baseGear = getSmoothGear(bw, CTRL_SETTINGS.gearIdleColor);
+            const dynG = get_ctrl_adaptive_btn_colors();
+            const baseGear = getSmoothGear(bw, dynG.iconIdle);
             if (t > 0.01) {
                 const hoverAlpha = Math.round(255 * Math.min(1, t));
                 const baseAlpha = 255 - hoverAlpha;
                 if (baseAlpha > 0) {
                     gr.DrawImage(baseGear, bx, by, bw, bh, 0, 0, baseGear.Width, baseGear.Height, 0, baseAlpha);
                 }
-                const hoverGear = getSmoothGear(bw, CTRL_SETTINGS.gearHoverColor);
+                const hoverGear = getSmoothGear(bw, dynG.iconHover);
                 gr.DrawImage(hoverGear, bx, by, bw, bh, 0, 0, hoverGear.Width, hoverGear.Height, 0, hoverAlpha);
             } else {
                 gr.DrawImage(baseGear, bx, by, bw, bh, 0, 0, baseGear.Width, baseGear.Height, 0, 255);
             }
         } else if (b.id === "repeat") {
+            const dynR = get_ctrl_adaptive_btn_colors();
             const ordNow = plman.PlaybackOrder;
             const repMode = (ordNow === 1 || ordNow === 2) ? ordNow : 0;
-            const baseRep = getSmoothRepeatIcon(bw, CTRL_SETTINGS.gearIdleColor, repMode);
+            const baseRep = getSmoothRepeatIcon(bw, dynR.iconIdle, repMode);
             if (t > 0.01) {
                 const hoverAlpha = Math.round(255 * Math.min(1, t));
                 const baseAlpha = 255 - hoverAlpha;
                 if (baseAlpha > 0) {
                     gr.DrawImage(baseRep, bx, by, bw, bh, 0, 0, baseRep.Width, baseRep.Height, 0, baseAlpha);
                 }
-                const hoverRep = getSmoothRepeatIcon(bw, CTRL_SETTINGS.gearHoverColor, repMode);
+                const hoverRep = getSmoothRepeatIcon(bw, dynR.iconHover, repMode);
                 gr.DrawImage(hoverRep, bx, by, bw, bh, 0, 0, hoverRep.Width, hoverRep.Height, 0, hoverAlpha);
             } else {
                 gr.DrawImage(baseRep, bx, by, bw, bh, 0, 0, baseRep.Width, baseRep.Height, 0, 255);
             }
-        } else if (b.vecKind) {
+        }
+        else if (b.vecKind) {
             const extraSt = (b.vecKind === "shuffle") ? (b.active ? "1" : "0") : "";
             draw_vec_icon_with_hover(gr, bx, by, bw, bh, b.vecKind, t, extraSt);
             if (b.id === "shuffle" && megaShuffleActive) {
@@ -1311,8 +1307,9 @@ function on_notify_data(name, info) {
     if (name === "ui_theme_changed") {
         try {
             const parsed = JSON.parse(info);
-            const isAdaptiveTick = Boolean(parsed._isAdaptiveTick);
+            const isAdaptiveTick = Boolean(parsed._isAdaptiveTick || parsed._isColorPreview);
             delete parsed._isAdaptiveTick;
+            delete parsed._isColorPreview;
             uiTheme = Object.assign(uiTheme, parsed);
             if (!isAdaptiveTick) {
                 window._ctrlManualPalette = {
@@ -1321,7 +1318,9 @@ function on_notify_data(name, info) {
                     accent: uiTheme.accent,
                     sliderFill: uiTheme.sliderFill,
                     sliderBg: uiTheme.sliderBg,
-                    selText: uiTheme.selText
+                    selText: uiTheme.selText,
+                    btnBg: uiTheme.btnBg || 0,
+                    btnIcon: uiTheme.btnIcon || 0
                 };
             }
             if (parsed._forceReloadEffect && typeof invalidate_effect_cache === "function") {
@@ -1336,8 +1335,11 @@ function on_notify_data(name, info) {
             reset_matte_cache();
             window.Repaint();
         } catch (e) { }
+    } else if (name === "colors_modal_state") {
+        isColorsModalOpen = (info === "1");
     } else if (name === "modal_closed") {
         isModalOpenInPlaylist = false;
+        isColorsModalOpen = false;
     } else if (name === "modal_opened" || name === "open_podcast_chapters" || name === "open_eq_presets" || name === "open_track_info_modal") {
         isModalOpenInPlaylist = true;
     } else if (name === "manual_track_switch") {

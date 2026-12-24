@@ -675,9 +675,553 @@ function draw_restore_modal(gr, w, h) {
     }
 }
 /* ============================================================================
+1.3. МОДАЛЬНОЕ ОКНО НАСТРОЙКИ ЦВЕТОВ (COLORS DIALOG)
+============================================================================ */
+let colorsModalOpen = false;
+let colorsDraft = null;
+let colorsAutoMap = null;
+let colorsBackupSnapshot = null;
+let colorsHoverSlotIdx = -1;
+let colorsHoverPart = ""; // "swatch" | "hex" | "auto"
+let colorsMagicHover = false;
+let colorsApplyHover = false;
+let colorsCancelHover = false;
+let colorsCloseHover = false;
+
+function apply_magic_to_colors_draft() {
+    if (!colorsDraft)
+        return;
+    const isLight = Math.random() < 0.22;
+    const baseHue = Math.floor(Math.random() * 360);
+    const bgSat = isLight ? (0.08 + Math.random() * 0.22) : (0.06 + Math.random() * 0.30);
+    const bgLight = isLight ? (0.87 + Math.random() * 0.08) : (0.06 + Math.random() * 0.09);
+    const bgCol = hsl_to_argb_int(baseHue, bgSat, bgLight);
+    const textCol = isLight ? 0xFF141518 : 0xFFF4F5F7;
+
+    const shiftOptions = new Array(35, 95, 145, 180, 215, 265, 315);
+    const hueShift = shiftOptions.at(Math.floor(Math.random() * shiftOptions.length));
+    const accentHue = (baseHue + hueShift + Math.floor(Math.random() * 24) - 12 + 360) % 360;
+    const accentSat = 0.68 + Math.random() * 0.28;
+    const accentLight = isLight ? (0.42 + Math.random() * 0.14) : (0.48 + Math.random() * 0.16);
+    const accentCol = hsl_to_argb_int(accentHue, accentSat, accentLight);
+
+    colorsDraft.bg = bgCol;
+    colorsDraft.text = textCol;
+    colorsDraft.accent = accentCol;
+    if (colorsAutoMap) {
+        colorsAutoMap.selText = true;
+        colorsAutoMap.sliderFill = true;
+        colorsAutoMap.sliderBg = true;
+        colorsAutoMap.btnBg = true;
+        colorsAutoMap.btnIcon = true;
+    }
+    recompute_auto_colors_in_draft();
+    broadcast_colors_preview_state(colorsDraft);
+}
+let colorsEditSlotIdx = -1;
+let colorsEditText = "";
+let colorsEditCursor = 0;
+let colorsEditSelectedAll = false;
+let colorsEditCaretVisible = true;
+let colorsEditCaretTimer = null;
+
+const COLOR_SLOT_DEFS = new Array(
+    { key: "bg", labelKey: "col_slot_bg", canAuto: false },
+    { key: "text", labelKey: "col_slot_text", canAuto: false },
+    { key: "accent", labelKey: "col_slot_accent", canAuto: false },
+    { key: "selText", labelKey: "col_slot_sel_text", canAuto: true },
+    { key: "sliderFill", labelKey: "col_slot_slider_fill", canAuto: true },
+    { key: "sliderBg", labelKey: "col_slot_slider_bg", canAuto: true },
+    { key: "btnBg", labelKey: "col_slot_btn_bg", canAuto: true },
+    { key: "btnIcon", labelKey: "col_slot_btn_icon", canAuto: true }
+);
+
+const colorsWandIconCache = {};
+
+function clear_colors_wand_cache() {
+    for (const k in colorsWandIconCache) {
+        if (Object.prototype.hasOwnProperty.call(colorsWandIconCache, k)) {
+            const bmp = colorsWandIconCache[k];
+            if (bmp && typeof bmp.Dispose === "function") {
+                try { bmp.Dispose(); } catch (e) { }
+            }
+            delete colorsWandIconCache[k];
+        }
+    }
+}
+
+function get_smooth_magic_wand_bmp(size, col) {
+    const s = Math.max(10, Math.round(size));
+    const c = col >>> 0;
+    const key = s + "_" + c;
+    if (!colorsWandIconCache[key]) {
+        const scale = 4;
+        const big = s * scale;
+        const bmp = gdi.CreateImage(big, big);
+        const g = bmp.GetGraphics();
+        g.SetSmoothingMode(4);
+        const shift = -2;
+
+        // Толстый наклонный стержень палочки со скруглёнными концами
+        const x1 = 2.6 * scale + shift;
+        const y1 = (s - 2.6) * scale + shift;
+        const x2 = (s - 6.0) * scale + shift;
+        const y2 = 6.0 * scale + shift;
+        const rCap = 1.15 * scale;
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        const len = Math.max(1, Math.sqrt(dx * dx + dy * dy));
+        const nx = (-dy / len) * rCap;
+        const ny = (dx / len) * rCap;
+
+        g.FillPolygon(c, 0, [
+            x1 + nx, y1 + ny,
+            x2 + nx, y2 + ny,
+            x2 - nx, y2 - ny,
+            x1 - nx, y1 - ny
+        ]);
+        g.FillEllipse(x1 - rCap, y1 - rCap, rCap * 2, rCap * 2, c);
+        g.FillEllipse(x2 - rCap, y2 - rCap, rCap * 2, rCap * 2, c);
+
+        // Четырёхлучевая звёздочка (ромб с вогнутыми гранями)
+        const drawStar4 = function (cx, cy, rOut) {
+            const rIn = rOut * 0.34;
+            g.FillPolygon(c, 0, [
+                cx, cy - rOut,
+                cx + rIn, cy - rIn,
+                cx + rOut, cy,
+                cx + rIn, cy + rIn,
+                cx, cy + rOut,
+                cx - rIn, cy + rIn,
+                cx - rOut, cy,
+                cx - rIn, cy - rIn
+            ]);
+        };
+
+        // От самой маленькой справа (ближе к основанию) -> средней слева -> самой большой сверху-вправо
+        drawStar4((s - 5.7) * scale + shift, 11.0 * scale + shift, 1.85 * scale);
+        drawStar4((s - 10.2) * scale + shift, 4.4 * scale + shift, 2.35 * scale);
+        drawStar4((s - 3.3) * scale + shift, 2.5 * scale + shift, 3.05 * scale);
+
+        bmp.ReleaseGraphics(g);
+        colorsWandIconCache[key] = bmp;
+    }
+    return colorsWandIconCache[key];
+}
+
+function compute_auto_color_for_key(key, draftObj) {
+    const bg = ((draftObj && draftObj.bg) || 0xFF18191C) >>> 0;
+    const txt = ((draftObj && draftObj.text) || 0xFFF4F5F7) >>> 0;
+    const acc = ((draftObj && draftObj.accent) || 0xFFFF8C00) >>> 0;
+    if (key === "selText") {
+        return get_contrast_text_for_bg(acc);
+    }
+    if (key === "sliderFill") {
+        return acc;
+    }
+    if (key === "sliderBg") {
+        return mix_rgb_colors(bg, txt, 0.22);
+    }
+    if (key === "btnBg") {
+        const luma = (((bg >> 16) & 0xFF) * 0.299 + ((bg >> 8) & 0xFF) * 0.587 + (bg & 0xFF) * 0.114);
+        return mix_rgb_colors(bg, luma > 138 ? 0xFF000000 : 0xFFFFFFFF, luma > 138 ? 0.08 : 0.09);
+    }
+    if (key === "btnIcon") {
+        return mix_rgb_colors(txt, bg, 0.12);
+    }
+    return 0xFF888888;
+}
+
+function recompute_auto_colors_in_draft() {
+    if (!colorsDraft || !colorsAutoMap)
+        return;
+    for (let i = 0; i < COLOR_SLOT_DEFS.length; i++) {
+        const def = COLOR_SLOT_DEFS.at(i);
+        if (def.canAuto && colorsAutoMap[def.key]) {
+            if (def.key === "btnBg" || def.key === "btnIcon") {
+                colorsDraft[def.key] = 0;
+            } else {
+                colorsDraft[def.key] = compute_auto_color_for_key(def.key, colorsDraft);
+            }
+        }
+    }
+}
+
+function get_draft_effective_color(key) {
+    if (!colorsDraft)
+        return 0xFF888888;
+    if (colorsAutoMap && colorsAutoMap[key]) {
+        return compute_auto_color_for_key(key, colorsDraft);
+    }
+    const v = (Number(colorsDraft[key]) || 0) >>> 0;
+    if ((key === "btnBg" || key === "btnIcon") && v === 0) {
+        return compute_auto_color_for_key(key, colorsDraft);
+    }
+    return v;
+}
+
+function format_argb_hex_str(colVal) {
+    const c = (Number(colVal) || 0) >>> 0;
+    const a = (c >>> 24) & 0xFF;
+    const rgbHex = (c & 0x00FFFFFF).toString(16).toUpperCase().padStart(6, "0");
+    if (a === 0xFF)
+        return "#" + rgbHex;
+    const aHex = a.toString(16).toUpperCase().padStart(2, "0");
+    return "#" + aHex + rgbHex;
+}
+
+function parse_argb_hex_str(rawStr, fallbackCol) {
+    let s = String(rawStr || "").trim().replace(/^0x/i, "").replace(/^#/, "");
+    if (!s)
+        return fallbackCol;
+    if (/^[0-9a-fA-F]{6}$/.test(s)) {
+        return ((0xFF << 24) | parseInt(s, 16)) >>> 0;
+    }
+    if (/^[0-9a-fA-F]{8}$/.test(s)) {
+        return parseInt(s, 16) >>> 0;
+    }
+    return fallbackCol;
+}
+
+function stop_colors_edit_caret() {
+    if (colorsEditCaretTimer) {
+        window.ClearInterval(colorsEditCaretTimer);
+        colorsEditCaretTimer = null;
+    }
+}
+
+function start_colors_edit_caret() {
+    stop_colors_edit_caret();
+    colorsEditCaretVisible = true;
+    colorsEditCaretTimer = window.SetInterval(function () {
+        if (!colorsModalOpen || colorsEditSlotIdx < 0) {
+            stop_colors_edit_caret();
+            return;
+        }
+        colorsEditCaretVisible = !colorsEditCaretVisible;
+        window.Repaint();
+    }, 520);
+}
+
+function commit_colors_inline_edit(applyValue) {
+    if (colorsEditSlotIdx < 0 || colorsEditSlotIdx >= COLOR_SLOT_DEFS.length) {
+        colorsEditSlotIdx = -1;
+        stop_colors_edit_caret();
+        return;
+    }
+    if (applyValue && colorsDraft) {
+        const def = COLOR_SLOT_DEFS.at(colorsEditSlotIdx);
+        const curEff = get_draft_effective_color(def.key);
+        const parsed = parse_argb_hex_str(colorsEditText, curEff);
+        colorsDraft[def.key] = parsed;
+        if (def.canAuto && colorsAutoMap) {
+            colorsAutoMap[def.key] = false;
+        }
+        recompute_auto_colors_in_draft();
+        broadcast_colors_preview_state(colorsDraft);
+    }
+    colorsEditSlotIdx = -1;
+    colorsEditText = "";
+    colorsEditCursor = 0;
+    colorsEditSelectedAll = false;
+    stop_colors_edit_caret();
+}
+
+function broadcast_colors_preview_state(targetObj) {
+    if (!targetObj)
+        return;
+    uiTheme.bg = targetObj.bg;
+    uiTheme.text = targetObj.text;
+    uiTheme.accent = targetObj.accent;
+    uiTheme.sliderFill = targetObj.sliderFill;
+    uiTheme.sliderBg = targetObj.sliderBg;
+    uiTheme.selText = targetObj.selText;
+    uiTheme.btnBg = targetObj.btnBg || 0;
+    uiTheme.btnIcon = targetObj.btnIcon || 0;
+    reset_matte_cache();
+    clear_smooth_pill_cache();
+    clear_pl_row_bmp_cache();
+    window.NotifyOthers("ui_theme_changed", JSON.stringify({
+        bg: uiTheme.bg,
+        text: uiTheme.text,
+        accent: uiTheme.accent,
+        sliderFill: uiTheme.sliderFill,
+        sliderBg: uiTheme.sliderBg,
+        selText: uiTheme.selText,
+        btnBg: uiTheme.btnBg,
+        btnIcon: uiTheme.btnIcon,
+        _isColorPreview: true
+    }));
+    window.Repaint();
+}
+
+function open_colors_modal() {
+    inputModalOpen = false;
+    stop_input_caret_timer();
+    confirmModalOpen = false;
+    restoreModalOpen = false;
+    presetModalOpen = false;
+    chapModalOpen = false;
+    fontModalOpen = false;
+    effectModalOpen = false;
+    eqPresetModalOpen = false;
+    if (typeof close_track_info_modal === "function") {
+        close_track_info_modal(true);
+    }
+    if (typeof update_effect_preview_timer === "function") {
+        update_effect_preview_timer();
+    }
+    clear_preview_effect_cache();
+
+    const snap = {
+        bg: (uiTheme.bg || DEFAULT_THEME.bg) >>> 0,
+        text: (uiTheme.text || DEFAULT_THEME.text) >>> 0,
+        accent: (uiTheme.accent || DEFAULT_THEME.accent) >>> 0,
+        selText: (uiTheme.selText || DEFAULT_THEME.selText) >>> 0,
+        sliderFill: (uiTheme.sliderFill || uiTheme.accent || DEFAULT_THEME.sliderFill) >>> 0,
+        sliderBg: (uiTheme.sliderBg || DEFAULT_THEME.sliderBg) >>> 0,
+        btnBg: (uiTheme.btnBg || 0) >>> 0,
+        btnIcon: (uiTheme.btnIcon || 0) >>> 0
+    };
+    colorsBackupSnapshot = Object.assign({}, snap);
+    colorsDraft = Object.assign({}, snap);
+    colorsAutoMap = {
+        selText: (snap.selText >>> 0) === (compute_auto_color_for_key("selText", snap) >>> 0),
+        sliderFill: (snap.sliderFill >>> 0) === (compute_auto_color_for_key("sliderFill", snap) >>> 0),
+        sliderBg: (snap.sliderBg >>> 0) === (compute_auto_color_for_key("sliderBg", snap) >>> 0),
+        btnBg: (snap.btnBg >>> 0) === 0,
+        btnIcon: (snap.btnIcon >>> 0) === 0
+    };
+    colorsHoverSlotIdx = -1;
+    colorsHoverPart = "";
+    colorsMagicHover = false;
+    colorsApplyHover = false;
+    colorsCancelHover = false;
+    colorsCloseHover = false;
+    commit_colors_inline_edit(false);
+    colorsModalOpen = true;
+    window.NotifyOthers("colors_modal_state", "1");
+    window.NotifyOthers("modal_opened", "");
+    window.Repaint();
+}
+
+function close_colors_modal(applyChanges) {
+    commit_colors_inline_edit(applyChanges);
+    colorsModalOpen = false;
+    window.NotifyOthers("colors_modal_state", "0");
+    if (applyChanges && colorsDraft) {
+        recompute_auto_colors_in_draft();
+        uiTheme.bg = colorsDraft.bg;
+        uiTheme.text = colorsDraft.text;
+        uiTheme.accent = colorsDraft.accent;
+        uiTheme.selText = colorsDraft.selText;
+        uiTheme.sliderFill = colorsDraft.sliderFill;
+        uiTheme.sliderBg = colorsDraft.sliderBg;
+        uiTheme.btnBg = (colorsAutoMap && colorsAutoMap.btnBg) ? 0 : (colorsDraft.btnBg || 0);
+        uiTheme.btnIcon = (colorsAutoMap && colorsAutoMap.btnIcon) ? 0 : (colorsDraft.btnIcon || 0);
+        uiTheme.adaptiveCover = false;
+        colorsDraft = null;
+        colorsAutoMap = null;
+        colorsBackupSnapshot = null;
+        clear_modal_base_bmp();
+        window.NotifyOthers("modal_closed", "");
+        save_and_broadcast_theme();
+    } else {
+        if (colorsBackupSnapshot) {
+            broadcast_colors_preview_state(colorsBackupSnapshot);
+        }
+        colorsDraft = null;
+        colorsAutoMap = null;
+        colorsBackupSnapshot = null;
+        clear_modal_base_bmp();
+        window.NotifyOthers("modal_closed", "");
+        window.Repaint();
+    }
+}
+function get_colors_modal_layout(w, h) {
+    const headerH = 34;
+    const footerH = 38;
+    const padX = 16;
+    const padY = 10;
+    const centerGap = 32; // Ощутимый промежуток между левой и правой половинами
+    const rowH = 40;
+    const rowsPerCol = 4;
+    const mw = Math.min(620, Math.max(460, w - 28));
+    const gridH = rowsPerCol * rowH;
+    const mh = headerH + padY + gridH + padY + footerH;
+    const mx = Math.floor((w - mw) / 2);
+    const my = Math.max(12, Math.floor((h - mh) / 2));
+    const halfW = Math.floor((mw - padX * 2 - centerGap) / 2);
+    const gridY = my + headerH + padY;
+    // 4-колоночная сетка: [1: Название] [2: Квадратик + HEX + Палочка] |промежуток| [3: Название] [4: Квадратик + HEX + Палочка]
+    const swSize = 24;
+    const hexW = 74;
+    const wandW = 24;
+    const ctrlColW = swSize + 6 + hexW + 5 + wandW;
+    const labelColW = Math.max(64, halfW - ctrlColW - 6);
+    const slots = new Array();
+    for (let i = 0; i < COLOR_SLOT_DEFS.length; i++) {
+        const sideIdx = Math.floor(i / rowsPerCol); // 0 = левая пара колонок, 1 = правая пара колонок
+        const rowIdx = i % rowsPerCol;
+        const baseX = mx + padX + sideIdx * (halfW + centerGap);
+        const sy = gridY + rowIdx * rowH;
+        const itemH = rowH - 4;
+        const ctrlX = baseX + halfW - ctrlColW;
+        const swX = ctrlX;
+        const hexX = swX + swSize + 6;
+        const wandX = hexX + hexW + 5;
+        slots.push({
+            idx: i,
+            x: baseX,
+            y: sy,
+            w: halfW,
+            h: itemH,
+            labelRect: { x: baseX + 4, y: sy, w: labelColW, h: itemH },
+            swatchRect: { x: swX, y: sy + Math.floor((itemH - swSize) / 2), w: swSize, h: swSize },
+            hexRect: { x: hexX, y: sy + 6, w: hexW, h: itemH - 12 },
+            autoRect: COLOR_SLOT_DEFS.at(i).canAuto ? { x: wandX, y: sy + 6, w: wandW, h: itemH - 12 } : null
+        });
+    }
+    const btnGap = 10;
+    const totalBtnW = mw - padX * 2;
+    const magW = Math.max(84, Math.floor((totalBtnW - btnGap * 2) * 0.28));
+    const remBtnW = totalBtnW - magW - btnGap * 2;
+    const okW = Math.floor(remBtnW / 2);
+    const canW = remBtnW - okW;
+    const btnY = my + mh - footerH + 4;
+    const btnH = footerH - 10;
+
+    return {
+        x: mx,
+        y: my,
+        w: mw,
+        h: mh,
+        headerH: headerH,
+        gridY: gridY,
+        gridH: gridH,
+        centerDividerX: mx + padX + halfW + Math.floor(centerGap / 2),
+        slots: slots,
+        closeRect: { x: mx + mw - 32, y: my + 6, w: 24, h: 22 },
+        okRect: { x: mx + padX, y: btnY, w: okW, h: btnH },
+        magicRect: { x: mx + padX + okW + btnGap, y: btnY, w: magW, h: btnH },
+        cancelRect: { x: mx + padX + okW + btnGap + magW + btnGap, y: btnY, w: canW, h: btnH }
+    };
+}
+function draw_colors_modal(gr, w, h) {
+    const m = get_colors_modal_layout(w, h);
+    const txtRgb = uiTheme.text & 0x00FFFFFF;
+    const subtleFill = ((28 << 24) | txtRgb) >>> 0;
+    const subtleBorder = ((85 << 24) | txtRgb) >>> 0;
+    const dividerCol = ((42 << 24) | txtRgb) >>> 0;
+    const bKey = "colors_shell_" + m.w + "x" + m.h + "_" + get_modal_theme_sig();
+    const bmpW = m.w + 8;
+    const bmpH = m.h + 8;
+    if (!modalBaseBmp || modalBaseKey !== bKey) {
+        clear_modal_base_bmp();
+        modalBaseKey = bKey;
+        const bmp = gdi.CreateImage(bmpW, bmpH);
+        const bg = bmp.GetGraphics();
+        const ox = m.x - 4;
+        const oy = m.y - 2;
+        const bgAlpha = Math.max(0, Math.min(255, PL_SETTINGS.presetBgAlpha));
+        const modalBg = ((bgAlpha << 24) | (uiTheme.bg & 0x00FFFFFF)) >>> 0;
+        draw_modal_shadow(bg, m.x - ox, m.y - oy, m.w, m.h, 6);
+        draw_smooth_pill(bg, m.x - ox, m.y - oy, m.w, m.h, 6, modalBg, uiTheme.accent, PL_SETTINGS.presetBorderWidth);
+        bg.GdiDrawText(L("modal_colors_title"), fontPresetTitle, uiTheme.text, m.x - ox + 14, m.y - oy + 2, m.w - 50, m.headerH - 2, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        bg.FillSolidRect(m.x - ox + 12, m.y - oy + m.headerH, m.w - 24, 1, dividerCol);
+        bg.FillSolidRect(m.centerDividerX - ox, m.gridY - oy + 4, 1, m.gridH - 12, dividerCol);
+        bmp.ReleaseGraphics(bg);
+        modalBaseBmp = bmp;
+    }
+    gr.SetInterpolationMode(0);
+    gr.DrawImage(modalBaseBmp, m.x - 4, m.y - 2, bmpW, bmpH, 0, 0, bmpW, bmpH);
+    if (colorsCloseHover) {
+        draw_smooth_pill(gr, m.closeRect.x, m.closeRect.y, m.closeRect.w, m.closeRect.h, 4, subtleFill);
+    }
+    draw_modal_cross(gr, m.closeRect.x + m.closeRect.w / 2, m.closeRect.y + m.closeRect.h / 2, 4.5, 1.5, uiTheme.text);
+    gr.SetSmoothingMode(4);
+    for (let i = 0; i < m.slots.length; i++) {
+        const slObj = m.slots.at(i);
+        const def = COLOR_SLOT_DEFS.at(i);
+        const isRowHov = (colorsHoverSlotIdx === i);
+        if (isRowHov) {
+            gr.FillRoundRect(slObj.x, slObj.y, slObj.w, slObj.h, 5, 5, ((16 << 24) | txtRgb) >>> 0);
+        }
+        // Колонка 1 / 3: Название параметра
+        gr.GdiDrawText(L(def.labelKey), fontPreset, uiTheme.text, slObj.labelRect.x, slObj.labelRect.y, slObj.labelRect.w, slObj.labelRect.h, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        // Колонка 2 / 4: Квадратик цвета + HEX-поле + Волшебная палочка
+        const effCol = get_draft_effective_color(def.key);
+        const sw = slObj.swatchRect;
+        const swHov = (isRowHov && colorsHoverPart === "swatch");
+        const swBorder = swHov ? uiTheme.accent : subtleBorder;
+        const swBw = swHov ? 1.5 : 1.0;
+        draw_smooth_pill(gr, sw.x, sw.y, sw.w, sw.h, 4, effCol, swBorder, swBw);
+        const hr = slObj.hexRect;
+        const isEditingThis = (colorsEditSlotIdx === i);
+        const hexHov = isEditingThis || (isRowHov && colorsHoverPart === "hex");
+        gr.FillRoundRect(hr.x, hr.y, hr.w, hr.h, 4, 4, hexHov ? uiTheme.accent : subtleFill);
+        if (isEditingThis) {
+            const txtCol = uiTheme.selText;
+            const fullW = Math.ceil(gr.CalcTextWidth(colorsEditText, fontChapTime));
+            const startX = hr.x + Math.max(4, Math.floor((hr.w - fullW) / 2));
+            if (colorsEditSelectedAll && colorsEditText.length > 0) {
+                const selBg = ((65 << 24) | (txtCol & 0x00FFFFFF)) >>> 0;
+                gr.FillSolidRect(startX - 1, hr.y + 4, Math.min(hr.w - 6, fullW + 2), hr.h - 8, selBg);
+            }
+            gr.GdiDrawText(colorsEditText, fontChapTime, txtCol, hr.x + 2, hr.y, hr.w - 4, hr.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            if (!colorsEditSelectedAll && colorsEditCaretVisible) {
+                const beforeW = Math.ceil(gr.CalcTextWidth(colorsEditText.slice(0, colorsEditCursor), fontChapTime));
+                const cx = Math.max(hr.x + 3, Math.min(hr.x + hr.w - 4, startX + beforeW));
+                gr.FillSolidRect(cx, hr.y + 5, 1.5, hr.h - 10, txtCol);
+            }
+        } else {
+            const hexTxt = format_argb_hex_str(effCol);
+            gr.GdiDrawText(hexTxt, fontChapTime, hexHov ? uiTheme.selText : uiTheme.text, hr.x + 2, hr.y, hr.w - 4, hr.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        }
+        if (slObj.autoRect) {
+            const ar = slObj.autoRect;
+            const autoHov = (isRowHov && colorsHoverPart === "auto");
+            const isAutoNow = Boolean(colorsAutoMap && colorsAutoMap[def.key]);
+            const effBtnBg = get_draft_effective_color("btnBg");
+            const effBtnIcon = get_draft_effective_color("btnIcon");
+            const aBg = autoHov
+                ? mix_rgb_colors(effBtnBg, uiTheme.accent, 0.85)
+                : (isAutoNow ? mix_rgb_colors(effBtnBg, uiTheme.accent, 0.26) : effBtnBg);
+            const aBorder = (autoHov || isAutoNow) ? uiTheme.accent : subtleBorder;
+            const wandCol = autoHov
+                ? (uiTheme.selText || get_contrast_text_for_bg(aBg))
+                : effBtnIcon;
+            gr.FillRoundRect(ar.x, ar.y, ar.w, ar.h, 4, 4, aBg);
+            gr.DrawRoundRect(ar.x, ar.y, ar.w - 1, ar.h - 1, 4, 4, (autoHov || isAutoNow) ? 1.2 : 1.0, aBorder);
+            const wandBox = 18;
+            const wandBmp = get_smooth_magic_wand_bmp(wandBox, wandCol);
+            if (wandBmp) {
+                gr.SetInterpolationMode(7);
+                gr.DrawImage(wandBmp, Math.round(ar.x + (ar.w - wandBox) / 2), Math.round(ar.y + (ar.h - wandBox) / 2), wandBox, wandBox, 0, 0, wandBmp.Width, wandBmp.Height);
+            }
+        }
+    }
+    const magBg = colorsMagicHover
+        ? uiTheme.accent
+        : (((215 << 24) | (uiTheme.accent & 0x00FFFFFF)) >>> 0);
+    const magTxt = uiTheme.selText;
+    draw_smooth_pill(gr, m.magicRect.x, m.magicRect.y, m.magicRect.w, m.magicRect.h, 5, magBg, uiTheme.accent, 1.0);
+    gr.GdiDrawText(L("modal_presets_magic"), fontPresetBold, magTxt, m.magicRect.x + 4, m.magicRect.y, m.magicRect.w - 8, m.magicRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+    const okBg = colorsApplyHover ? uiTheme.accent : subtleFill;
+    const okTxt = colorsApplyHover ? uiTheme.selText : uiTheme.text;
+    draw_smooth_pill(gr, m.okRect.x, m.okRect.y, m.okRect.w, m.okRect.h, 5, okBg);
+    gr.GdiDrawText("OK", fontPresetBold, okTxt, m.okRect.x + 4, m.okRect.y, m.okRect.w - 8, m.okRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+    const canBg = colorsCancelHover ? uiTheme.accent : subtleFill;
+    const canTxt = colorsCancelHover ? uiTheme.selText : uiTheme.text;
+    draw_smooth_pill(gr, m.cancelRect.x, m.cancelRect.y, m.cancelRect.w, m.cancelRect.h, 5, canBg);
+    gr.GdiDrawText(L("btn_cancel"), fontPresetBold, canTxt, m.cancelRect.x + 4, m.cancelRect.y, m.cancelRect.w - 8, m.cancelRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+}
+
+/* ============================================================================
 1.5. УНИВЕРСАЛЬНОЕ МОДАЛЬНОЕ ОКНО ВВОДА ТЕКСТА (INPUT DIALOG)
 ============================================================================ */
-
 let inputModalOpen = false;
 let inputDialogId = "";
 let inputDialogTitle = "";
@@ -786,7 +1330,7 @@ function get_char_index_at_rel_x(relX) {
 }
 
 function is_any_modal_open() {
-    return Boolean(presetModalOpen || chapModalOpen || fontModalOpen || effectModalOpen || confirmModalOpen || inputModalOpen || eqPresetModalOpen || trackInfoModalOpen || restoreModalOpen);
+    return Boolean(presetModalOpen || chapModalOpen || fontModalOpen || effectModalOpen || confirmModalOpen || inputModalOpen || eqPresetModalOpen || trackInfoModalOpen || restoreModalOpen || colorsModalOpen);
 }
 
 function stop_input_caret_timer() {
@@ -812,6 +1356,7 @@ function start_input_caret_timer() {
 function open_input_dialog(opts, localCallback, cancelCallback) {
     confirmModalOpen = false;
     restoreModalOpen = false;
+    colorsModalOpen = false;
     presetModalOpen = false;
     chapModalOpen = false;
     fontModalOpen = false;
@@ -985,7 +1530,6 @@ function draw_input_modal(gr, w, h) {
         }
         inputScrollX = Math.max(0, Math.min(fullW - innerW + 6, inputScrollX));
     }
-
     const textBmp = gdi.CreateImage(innerW, bh);
     const tg = textBmp.GetGraphics();
     if (has_input_selection()) {
@@ -1007,19 +1551,43 @@ function draw_input_modal(gr, w, h) {
     textBmp.ReleaseGraphics(tg);
     gr.DrawImage(textBmp, innerX, by, innerW, bh, 0, 0, innerW, bh);
     textBmp.Dispose();
-
     const okBg = inputOkHover ? uiTheme.accent : subtleFill;
     const okTxt = inputOkHover ? uiTheme.selText : uiTheme.text;
     draw_smooth_pill(gr, m.okRect.x, m.okRect.y, m.okRect.w, m.okRect.h, 5, okBg);
     gr.GdiDrawText("OK", fontPresetBold, okTxt, m.okRect.x + 4, m.okRect.y, m.okRect.w - 8, m.okRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-
     const canBg = inputCancelHover ? uiTheme.accent : subtleFill;
     const canTxt = inputCancelHover ? uiTheme.selText : uiTheme.text;
     draw_smooth_pill(gr, m.cancelRect.x, m.cancelRect.y, m.cancelRect.w, m.cancelRect.h, 5, canBg);
     gr.GdiDrawText(L("btn_cancel"), fontPresetBold, canTxt, m.cancelRect.x + 4, m.cancelRect.y, m.cancelRect.w - 8, m.cancelRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 }
-
 function handle_modal_char(code) {
+    if (colorsModalOpen && colorsEditSlotIdx >= 0) {
+        if (code < 32)
+            return true;
+        const ch = String.fromCharCode(code);
+        if (!/[#0-9a-fA-F]/.test(ch))
+            return true;
+        if (colorsEditSelectedAll) {
+            colorsEditText = ch.toUpperCase();
+            colorsEditCursor = 1;
+            colorsEditSelectedAll = false;
+        } else if (colorsEditText.length < 9) {
+            colorsEditText = colorsEditText.slice(0, colorsEditCursor) + ch.toUpperCase() + colorsEditText.slice(colorsEditCursor);
+            colorsEditCursor++;
+        }
+        const def = COLOR_SLOT_DEFS.at(colorsEditSlotIdx);
+        if (def && colorsDraft) {
+            colorsDraft[def.key] = parse_argb_hex_str(colorsEditText, get_draft_effective_color(def.key));
+            if (def.canAuto && colorsAutoMap) {
+                colorsAutoMap[def.key] = false;
+            }
+            recompute_auto_colors_in_draft();
+            broadcast_colors_preview_state(colorsDraft);
+        }
+        colorsEditCaretVisible = true;
+        window.Repaint();
+        return true;
+    }
     if (!inputModalOpen)
         return false;
     if (code < 32)
@@ -1648,8 +2216,10 @@ function draw_preset_modal(gr, w, h) {
     draw_smooth_pill(gr, m.overwriteRect.x, m.overwriteRect.y, m.overwriteRect.w, m.overwriteRect.h, 5, owBg);
     gr.GdiDrawText(L("modal_presets_overwrite"), fontPresetBold, owTxt, m.overwriteRect.x + 4, m.overwriteRect.y, m.overwriteRect.w - 8, m.overwriteRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 
-    const magBg = presetMagicHover ? uiTheme.accent : subtleFill;
-    const magTxt = presetMagicHover ? uiTheme.selText : uiTheme.text;
+    const magBg = presetMagicHover
+        ? uiTheme.accent
+        : (((215 << 24) | (uiTheme.accent & 0x00FFFFFF)) >>> 0);
+    const magTxt = uiTheme.selText;
     draw_smooth_pill(gr, m.magicRect.x, m.magicRect.y, m.magicRect.w, m.magicRect.h, 5, magBg, uiTheme.accent, 1.0);
     gr.GdiDrawText(L("modal_presets_magic"), fontPresetBold, magTxt, m.magicRect.x + 4, m.magicRect.y, m.magicRect.w - 8, m.magicRect.h, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 
@@ -2225,6 +2795,7 @@ function close_secondary_modals() {
     fontSbDrag = false;
     eqPresetModalOpen = false;
     eqPresetSbDrag = false;
+    close_colors_modal(false);
     clear_modal_base_bmp();
     schedule_safe_gc();
     window.NotifyOthers("modal_closed", "");
@@ -4886,10 +5457,8 @@ function draw_track_info_modal(gr, w, h) {
         const modalBg = ((bgAlpha << 24) | (uiTheme.bg & 0x00FFFFFF)) >>> 0;
         const boxFill = ((18 << 24) | txtRgb) >>> 0;
         const bw = PL_SETTINGS.presetBorderWidth || 1.5;
-        bg.SetSmoothingMode(4);
-        bg.FillRoundRect(0, 0, bmpW, bmpH, 8, 8, 0x55000000);
-        bg.FillRoundRect(m.x - ox, m.y - oy, m.w, m.h, 6, 6, modalBg);
-        bg.DrawRoundRect(m.x - ox + bw * 0.5, m.y - oy + bw * 0.5, m.w - bw, m.h - bw, 6, 6, bw, uiTheme.accent);
+        draw_modal_shadow(bg, m.x - ox, m.y - oy, m.w, m.h, 6);
+        draw_smooth_pill(bg, m.x - ox, m.y - oy, m.w, m.h, 6, modalBg, uiTheme.accent, bw);
 
         if (m.isDualCol) {
             const bbr = m.bioBodyRect;
@@ -5104,6 +5673,8 @@ function draw_active_modal(gr, w, h) {
         draw_confirm_modal(gr, w, h);
     } else if (restoreModalOpen) {
         draw_restore_modal(gr, w, h);
+    } else if (colorsModalOpen) {
+        draw_colors_modal(gr, w, h);
     } else if (presetModalOpen) {
         draw_preset_modal(gr, w, h);
     } else if (chapModalOpen) {
@@ -5368,7 +5939,90 @@ function handle_modal_lbtn_down(x, y) {
         }
         return true;
     }
+    if (colorsModalOpen) {
+        const m = get_colors_modal_layout(window.Width, window.Height);
+        if (x < m.x || x > m.x + m.w || y < m.y || y > m.y + m.h) {
+            return true;
+        }
+        if (colorsEditSlotIdx >= 0) {
+            const activeSl = m.slots.at(colorsEditSlotIdx);
+            const inActiveHex = (activeSl && x >= activeSl.hexRect.x && x <= activeSl.hexRect.x + activeSl.hexRect.w &&
+                y >= activeSl.hexRect.y && y <= activeSl.hexRect.y + activeSl.hexRect.h);
+            if (!inActiveHex) {
+                commit_colors_inline_edit(true);
+            }
+        }
+        if (x >= m.closeRect.x && x <= m.closeRect.x + m.closeRect.w &&
+            y >= m.closeRect.y && y <= m.closeRect.y + m.closeRect.h) {
+            close_colors_modal(false);
+            return true;
+        }
+        if (x >= m.magicRect.x && x <= m.magicRect.x + m.magicRect.w &&
+            y >= m.magicRect.y && y <= m.magicRect.y + m.magicRect.h) {
+            apply_magic_to_colors_draft();
+            return true;
+        }
+        if (x >= m.okRect.x && x <= m.okRect.x + m.okRect.w &&
+            y >= m.okRect.y && y <= m.okRect.y + m.okRect.h) {
+            close_colors_modal(true);
+            return true;
+        }
+        if (x >= m.cancelRect.x && x <= m.cancelRect.x + m.cancelRect.w &&
+            y >= m.cancelRect.y && y <= m.cancelRect.y + m.cancelRect.h) {
+            close_colors_modal(false);
+            return true;
+        }
+        for (let i = 0; i < m.slots.length; i++) {
+            const slObj = m.slots.at(i);
+            const def = COLOR_SLOT_DEFS.at(i);
+            if (slObj.autoRect &&
+                x >= slObj.autoRect.x && x <= slObj.autoRect.x + slObj.autoRect.w &&
+                y >= slObj.autoRect.y && y <= slObj.autoRect.y + slObj.autoRect.h) {
+                if (colorsDraft && colorsAutoMap) {
+                    if (!colorsAutoMap[def.key]) {
+                        colorsAutoMap[def.key] = true;
+                        recompute_auto_colors_in_draft();
+                        broadcast_colors_preview_state(colorsDraft);
+                    }
+                }
+                return true;
+            }
+            if (x >= slObj.hexRect.x && x <= slObj.hexRect.x + slObj.hexRect.w &&
+                y >= slObj.hexRect.y && y <= slObj.hexRect.y + slObj.hexRect.h) {
+                if (colorsEditSlotIdx === i) {
+                    colorsEditSelectedAll = !colorsEditSelectedAll;
+                    colorsEditCursor = colorsEditText.length;
+                    colorsEditCaretVisible = true;
+                } else {
+                    colorsEditSlotIdx = i;
+                    colorsEditText = format_argb_hex_str(get_draft_effective_color(def.key));
+                    colorsEditCursor = colorsEditText.length;
+                    colorsEditSelectedAll = true;
+                    start_colors_edit_caret();
+                }
+                window.Repaint();
+                return true;
+            }
+            if ((x >= slObj.swatchRect.x && x <= slObj.swatchRect.x + slObj.swatchRect.w &&
+                y >= slObj.swatchRect.y && y <= slObj.swatchRect.y + slObj.swatchRect.h) ||
+                (x >= slObj.labelRect.x && x <= slObj.labelRect.x + slObj.labelRect.w &&
+                    y >= slObj.labelRect.y && y <= slObj.labelRect.y + slObj.labelRect.h)) {
+                const startCol = get_draft_effective_color(def.key);
+                const picked = utils.ColourPicker(window.ID, startCol);
+                if (picked !== undefined && picked !== null && colorsDraft) {
+                    colorsDraft[def.key] = picked >>> 0;
+                    if (def.canAuto && colorsAutoMap) {
+                        colorsAutoMap[def.key] = false;
+                    }
+                    recompute_auto_colors_in_draft();
+                    broadcast_colors_preview_state(colorsDraft);
+                }
+                return true;
+            }
 
+        }
+        return true;
+    }
     if (restoreModalOpen) {
         const m = get_restore_modal_layout(window.Width, window.Height);
         if (x < m.x || x > m.x + m.w || y < m.y || y > m.y + m.h) {
@@ -5702,6 +6356,10 @@ function handle_modal_lbtn_up() {
     if (confirmModalOpen) {
         return true;
     }
+    if (colorsModalOpen) {
+        return true;
+    }
+
     if (restoreModalOpen) {
         if (restoreSbDrag) {
             restoreSbDrag = false;
@@ -5980,6 +6638,36 @@ function handle_modal_move(x, y, mask) {
             inputCloseHover = cHov;
             inputOkHover = oHov;
             inputCancelHover = canHov;
+            repaint_modal_rect(m);
+        }
+        return true;
+    }
+    if (colorsModalOpen) {
+        const m = get_colors_modal_layout(window.Width, window.Height);
+        const prevCl = colorsCloseHover, prevMg = colorsMagicHover, prevOk = colorsApplyHover, prevCan = colorsCancelHover;
+        const prevSlot = colorsHoverSlotIdx, prevPart = colorsHoverPart;
+        colorsCloseHover = (x >= m.closeRect.x && x <= m.closeRect.x + m.closeRect.w && y >= m.closeRect.y && y <= m.closeRect.y + m.closeRect.h);
+        colorsMagicHover = (x >= m.magicRect.x && x <= m.magicRect.x + m.magicRect.w && y >= m.magicRect.y && y <= m.magicRect.y + m.magicRect.h);
+        colorsApplyHover = (x >= m.okRect.x && x <= m.okRect.x + m.okRect.w && y >= m.okRect.y && y <= m.okRect.y + m.okRect.h);
+        colorsCancelHover = (x >= m.cancelRect.x && x <= m.cancelRect.x + m.cancelRect.w && y >= m.cancelRect.y && y <= m.cancelRect.y + m.cancelRect.h);
+        colorsHoverSlotIdx = -1;
+        colorsHoverPart = "";
+        for (let i = 0; i < m.slots.length; i++) {
+            const slObj = m.slots.at(i);
+            if (x >= slObj.x && x <= slObj.x + slObj.w && y >= slObj.y && y <= slObj.y + slObj.h) {
+                colorsHoverSlotIdx = i;
+                if (slObj.autoRect && x >= slObj.autoRect.x && x <= slObj.autoRect.x + slObj.autoRect.w && y >= slObj.autoRect.y && y <= slObj.autoRect.y + slObj.autoRect.h) {
+                    colorsHoverPart = "auto";
+                } else if (x >= slObj.hexRect.x && x <= slObj.hexRect.x + slObj.hexRect.w && y >= slObj.hexRect.y && y <= slObj.hexRect.y + slObj.hexRect.h) {
+                    colorsHoverPart = "hex";
+                } else {
+                    colorsHoverPart = "swatch";
+                }
+                break;
+            }
+        }
+        if (prevCl !== colorsCloseHover || prevMg !== colorsMagicHover || prevOk !== colorsApplyHover || prevCan !== colorsCancelHover ||
+            prevSlot !== colorsHoverSlotIdx || prevPart !== colorsHoverPart) {
             repaint_modal_rect(m);
         }
         return true;
@@ -6513,6 +7201,113 @@ function handle_modal_key_down(vk) {
         }
         return true;
     }
+    if (colorsModalOpen) {
+        if (colorsEditSlotIdx >= 0) {
+            const isCtrl = utils.IsKeyPressed(VK_CONTROL);
+            if (vk === VK_ESCAPE) {
+                commit_colors_inline_edit(false);
+                window.Repaint();
+                return true;
+            }
+            if (vk === VK_RETURN) {
+                commit_colors_inline_edit(true);
+                window.Repaint();
+                return true;
+            }
+            if (isCtrl && vk === VK_A) {
+                colorsEditSelectedAll = true;
+                colorsEditCursor = colorsEditText.length;
+                window.Repaint();
+                return true;
+            }
+            if (isCtrl && vk === 0x43) {
+                try {
+                    if (typeof utils.SetClipboardText === "function" && colorsEditText !== "") {
+                        utils.SetClipboardText(colorsEditText);
+                    }
+                } catch (e) { }
+                return true;
+            }
+            if (isCtrl && vk === 0x56) {
+                try {
+                    const clip = (typeof utils.GetClipboardText === "function") ? String(utils.GetClipboardText() || "").trim() : "";
+                    if (clip) {
+                        const cleanHex = clip.replace(/[^#0-9a-fA-F]/g, "").slice(0, 9).toUpperCase();
+                        if (cleanHex) {
+                            colorsEditText = cleanHex;
+                            colorsEditCursor = colorsEditText.length;
+                            colorsEditSelectedAll = false;
+                            const def = COLOR_SLOT_DEFS.at(colorsEditSlotIdx);
+                            if (def && colorsDraft) {
+                                colorsDraft[def.key] = parse_argb_hex_str(colorsEditText, colorsDraft[def.key], def.nullable);
+                                broadcast_colors_preview_state(colorsDraft);
+                            }
+                            window.Repaint();
+                        }
+                    }
+                } catch (e) { }
+                return true;
+            }
+            if (vk === 0x08) {
+                if (colorsEditSelectedAll) {
+                    colorsEditText = "";
+                    colorsEditCursor = 0;
+                    colorsEditSelectedAll = false;
+                } else if (colorsEditCursor > 0) {
+                    colorsEditText = colorsEditText.slice(0, colorsEditCursor - 1) + colorsEditText.slice(colorsEditCursor);
+                    colorsEditCursor--;
+                }
+                colorsEditCaretVisible = true;
+                window.Repaint();
+                return true;
+            }
+            if (vk === VK_DELETE) {
+                if (colorsEditSelectedAll) {
+                    colorsEditText = "";
+                    colorsEditCursor = 0;
+                    colorsEditSelectedAll = false;
+                } else if (colorsEditCursor < colorsEditText.length) {
+                    colorsEditText = colorsEditText.slice(0, colorsEditCursor) + colorsEditText.slice(colorsEditCursor + 1);
+                }
+                colorsEditCaretVisible = true;
+                window.Repaint();
+                return true;
+            }
+            if (vk === 0x25) {
+                if (colorsEditSelectedAll) {
+                    colorsEditSelectedAll = false;
+                    colorsEditCursor = 0;
+                } else if (colorsEditCursor > 0) {
+                    colorsEditCursor--;
+                }
+                colorsEditCaretVisible = true;
+                window.Repaint();
+                return true;
+            }
+            if (vk === 0x27) {
+                if (colorsEditSelectedAll) {
+                    colorsEditSelectedAll = false;
+                    colorsEditCursor = colorsEditText.length;
+                } else if (colorsEditCursor < colorsEditText.length) {
+                    colorsEditCursor++;
+                }
+                colorsEditCaretVisible = true;
+                window.Repaint();
+                return true;
+            }
+            return true;
+        }
+        if (vk === VK_ESCAPE) {
+            close_colors_modal(false);
+            return true;
+        }
+        if (vk === VK_RETURN) {
+            close_colors_modal(true);
+            return true;
+        }
+        return true;
+    }
+
     if (restoreModalOpen) {
         if (vk === VK_SPACE)
             return true;
@@ -6755,6 +7550,21 @@ function handle_modal_key_down(vk) {
     return false;
 }
 function handle_modal_notify(name, info) {
+    if (colorsModalOpen && (
+        name === "open_input_dialog" ||
+        name === "open_confirm_dialog" ||
+        name === "start_update_check" ||
+        name === "start_backup_create" ||
+        name === "open_backup_restore" ||
+        name === "open_theme_presets" ||
+        name === "open_font_settings" ||
+        name === "open_effect_settings" ||
+        name === "open_podcast_chapters" ||
+        name === "open_track_info_modal" ||
+        name === "open_eq_presets"
+    )) {
+        return true;
+    }
     if (name === "open_input_dialog") {
         try {
             const opts = JSON.parse(info);
@@ -6772,6 +7582,10 @@ function handle_modal_notify(name, info) {
     }
     if (name === "open_backup_restore") {
         open_backup_restore_modal();
+        return true;
+    }
+    if (name === "open_colors_modal") {
+        open_colors_modal();
         return true;
     }
     if (name === "open_confirm_dialog") {
@@ -7361,6 +8175,7 @@ function dispose_modals_resources() {
     clear_track_info_round_caches();
     stop_pl_search_caret();
     stop_input_caret_timer();
+    stop_colors_edit_caret();
 
     if (effectPreviewAnimTimer) {
         window.ClearInterval(effectPreviewAnimTimer);
@@ -7417,4 +8232,5 @@ function dispose_modals_resources() {
     clear_eq_mini_bar_cache();
     clear_effect_preview_bmp();
     clear_modal_base_bmp();
+    clear_colors_wand_cache();
 }

@@ -428,6 +428,8 @@ const DEFAULT_THEME = {
     sliderBg: 4280824898,
     text: 4293457144,
     selText: 4278190080,
+    btnBg: 0,
+    btnIcon: 0,
     effect: "night_fireflies.js",
     fontFamily: "Segoe UI",
     fontSize: 13,
@@ -550,6 +552,8 @@ function is_same_theme(t1, t2) {
         (t1.selText >>> 0) === (t2.selText >>> 0) &&
         ((t1.sliderFill || t1.accent) >>> 0) === ((t2.sliderFill || t2.accent) >>> 0) &&
         ((t1.sliderBg || 0xFF373A40) >>> 0) === ((t2.sliderBg || 0xFF373A40) >>> 0) &&
+        ((t1.btnBg || 0) >>> 0) === ((t2.btnBg || 0) >>> 0) &&
+        ((t1.btnIcon || 0) >>> 0) === ((t2.btnIcon || 0) >>> 0) &&
         normalize_effect_id(t1) === normalize_effect_id(t2) &&
         (t1.fontFamily || "Segoe UI") === (t2.fontFamily || "Segoe UI") &&
         (t1.fontSize || 13) === (t2.fontSize || 13);

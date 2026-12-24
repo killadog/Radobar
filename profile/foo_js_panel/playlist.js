@@ -118,23 +118,24 @@ function get_smooth_pill(w, h, radius, fillCol, borderCol, borderWidth) {
                 Reflect.deleteProperty(smoothPillCache, oldestKey);
             }
         }
-        const scale = 4;
+        const scale = (w > 260 || h > 80) ? 2 : 4;
         const bigW = w * scale;
         const bigH = h * scale;
         const bmp = gdi.CreateImage(bigW, bigH);
         const g = bmp.GetGraphics();
         g.SetSmoothingMode(4);
 
-        const shift = -2;
+        const shift = (scale === 4) ? -2 : -1;
+        const padEdge = (scale === 4) ? 2 : 1;
         const rOuter = radius * scale;
 
         if (bw > 0 && bCol !== 0) {
             const sbw = bw * scale;
             const rInner = Math.max(1, rOuter - sbw);
-            g.FillRoundRect(2 + shift, 2 + shift, bigW - 4, bigH - 4, rOuter, rOuter, bCol);
-            g.FillRoundRect(2 + sbw + shift, 2 + sbw + shift, bigW - 4 - sbw * 2, bigH - 4 - sbw * 2, rInner, rInner, fillCol);
+            g.FillRoundRect(padEdge + shift, padEdge + shift, bigW - padEdge * 2, bigH - padEdge * 2, rOuter, rOuter, bCol);
+            g.FillRoundRect(padEdge + sbw + shift, padEdge + sbw + shift, bigW - (padEdge + sbw) * 2, bigH - (padEdge + sbw) * 2, rInner, rInner, fillCol);
         } else {
-            g.FillRoundRect(2 + shift, 2 + shift, bigW - 4, bigH - 4, rOuter, rOuter, fillCol);
+            g.FillRoundRect(padEdge + shift, padEdge + shift, bigW - padEdge * 2, bigH - padEdge * 2, rOuter, rOuter, fillCol);
         }
 
         bmp.ReleaseGraphics(g);
@@ -153,19 +154,31 @@ function get_smooth_pill(w, h, radius, fillCol, borderCol, borderWidth) {
 function draw_smooth_pill(gr, x, y, w, h, radius, fillCol, borderCol, borderWidth) {
     if (w <= 0 || h <= 0)
         return;
-    if (w > 240 || h > 60) {
-        const bw = borderWidth || 0;
-        const bCol = borderCol || 0;
-        gr.SetSmoothingMode(4);
-        gr.FillRoundRect(x, y, w, h, radius, radius, fillCol);
-        if (bw > 0 && bCol !== 0) {
-            gr.DrawRoundRect(x + bw * 0.5, y + bw * 0.5, w - bw, h - bw, radius, radius, bw, bCol);
-        }
-        return;
-    }
-    gr.SetInterpolationMode(2);
+    gr.SetInterpolationMode(7);
     const bmp = get_smooth_pill(w, h, radius, fillCol, borderCol, borderWidth);
     gr.DrawImage(bmp, x, y, w, h, 0, 0, bmp.Width, bmp.Height);
+}
+
+function draw_modal_shadow(gr, x, y, w, h, radius) {
+    const isLight = (typeof is_dark_color === "function" && typeof uiTheme !== "undefined" && uiTheme)
+        ? !is_dark_color(uiTheme.bg)
+        : false;
+    const layers = isLight
+        ? [
+            { pad: 4, dy: 2, a: 0x0A, r: radius + 3 },
+            { pad: 2, dy: 1, a: 0x10, r: radius + 2 },
+            { pad: 1, dy: 1, a: 0x16, r: radius + 1 }
+        ]
+        : [
+            { pad: 4, dy: 2, a: 0x18, r: radius + 3 },
+            { pad: 2, dy: 1, a: 0x24, r: radius + 2 },
+            { pad: 1, dy: 1, a: 0x30, r: radius + 1 }
+        ];
+    for (let i = 0; i < layers.length; i++) {
+        const l = layers[i];
+        const col = ((l.a << 24) | 0x000000) >>> 0;
+        draw_smooth_pill(gr, x - l.pad, y - l.pad + l.dy, w + l.pad * 2, h + l.pad * 2, l.r, col);
+    }
 }
 
 let uiTheme = load_theme();

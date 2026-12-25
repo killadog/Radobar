@@ -34,6 +34,7 @@
 !/Data/Modals/**
 !/Data/json/
 /Data/json/*
+!/Data/ui_presets.json
 !/Data/json/ui_presets.json
 !/Data/json/radio_names.json
 !/Data/json/search.json

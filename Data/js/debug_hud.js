@@ -1,5 +1,5 @@
-// Модуль отладочного HUD-терминала и профайлера для Radobar
-// Расположение: \Data\debug_hud.js
+// Debug HUD terminal & profiler module for Radobar
+// Location: \Data\js\debug_hud.js
 
 const DBG_MAX_LOGS = 180;
 let dbgHudEnabled = false;
@@ -20,22 +20,22 @@ let dbgMemPollTimer = null;
 const dbgLogs = new Array();
 const dbgTimers = {};
 
-// Состояние вкладок, геометрии, прозрачности, выделения и скролла HUD
-let dbgHudTab = "perf"; // "perf" | "wiki"
+// HUD tabs, geometry, opacity, text selection and scroll state
+let dbgHudTab = "perf"; // "perf" | "wiki" | "lyrics" | "stat"
 let dbgHudGeom = { x: -1, y: 8, w: 660, h: 430 };
-let dbgHudBgAlpha = 214; // 0xD6 (от 90 до 250)
+let dbgHudBgAlpha = 214; // 0xD6 (90..250)
 let dbgHudAlphaBadgeUntil = 0;
 let dbgHudAlphaBadgeTimer = null;
 
 let dbgHudScroll = 0;
 let dbgHudMaxScroll = 0;
-let dbgHudDragMode = ""; // "" | "move" | "resize_r" | "resize_b" | "resize_rb" | "select"
+let dbgHudDragMode = ""; // "" | "move" | "resize_*" | "select"
 let dbgHudDragStart = { mx: 0, my: 0, x: 0, y: 0, w: 0, h: 0 };
-let dbgHudHoverPart = ""; // "" | "tab_perf" | "tab_wiki" | "cpy" | "clr" | "grip"
+let dbgHudHoverPart = "";
 let dbgHudCustomCursor = false;
 let dbgHudSaveTimer = null;
 
-// Выделение строк в логе HUD (по индексам visualRows)
+// Log line selection state (indexed by visualRows)
 let dbgHudVisualRows = new Array();
 let dbgHudSelAnchor = -1;
 let dbgHudSelFocus = -1;
@@ -79,7 +79,7 @@ function init_dbg_hud_state_from_cfg() {
     const saved = load_debug_hud_state();
     if (!saved)
         return;
-    if (saved.tab === "wiki" || saved.tab === "perf" || saved.tab === "lyrics") {
+    if (saved.tab === "wiki" || saved.tab === "perf" || saved.tab === "lyrics" || saved.tab === "stat") {
         dbgHudTab = saved.tab;
     }
     if (typeof saved.w === "number" && saved.w >= 380) {
@@ -184,6 +184,9 @@ function dbg_poll_process_memory() {
 
     const parsed = dbg_read_mem_file();
     if (parsed && parsed.resMb > 0) {
+        if (parsed.resMb !== dbgMemLastResMb && typeof stat_record_ram_sample === "function") {
+            stat_record_ram_sample(parsed.resMb);
+        }
         dbgMemLastResMb = parsed.resMb;
         dbgMemLastVirtMb = parsed.virtMb;
     }
@@ -286,7 +289,7 @@ let dbgFontBold = null;
 
 function get_hud_accent() {
     try {
-        const themePath = (typeof THEME_FILE !== "undefined" && THEME_FILE) ? THEME_FILE : (ROOT_DIR + "Data" + BS + "ui_theme.json");
+        const themePath = (typeof THEME_FILE !== "undefined" && THEME_FILE) ? THEME_FILE : (ROOT_DIR + "Data" + BS + "json" + BS + "ui_theme.json");
         if (typeof utils !== "undefined" && utils.IsFile(themePath)) {
             const raw = utils.ReadTextFile(themePath);
             if (raw) {
@@ -339,7 +342,6 @@ function classify_dbg_log_entry(msg) {
         }
         return { isWiki: false, isLrc: false, kind: "sys", col: 0xFFE2E8F0, bold: false };
     }
-
     if (s.indexOf("ERR") >= 0 || s.indexOf("TIMEOUT") >= 0 || s.indexOf("CRASH") >= 0 || s.indexOf("HTTP=") >= 0) {
         return { isWiki: isWiki, isLrc: isLrc, kind: "err", col: 0xFFFF5555, bold: true };
     }
@@ -412,7 +414,6 @@ function dbg_timeEnd(tag) {
 }
 let dbgLastUserClickMs = 0;
 let dbgLastUserClickInfo = "";
-
 function dbg_mark_user_click(btnTag) {
     if (!dbgHudEnabled)
         return;
@@ -425,7 +426,6 @@ function dbg_mark_user_click(btnTag) {
         } catch (e) { }
     }
 }
-
 function dbg_eval_and_log_focus(role, isFocused, eventMs) {
     if (!dbgHudEnabled)
         return;
@@ -442,7 +442,6 @@ function dbg_eval_and_log_focus(role, isFocused, eventMs) {
     if (typeof window !== "undefined")
         window.Repaint();
 }
-
 function dbg_trace_focus(isFocused) {
     if (!dbgHudEnabled)
         return;
@@ -458,7 +457,6 @@ function dbg_trace_focus(isFocused) {
         } catch (e) { }
     }
 }
-
 function dbg_count_notify() {
     if (dbgHudEnabled) {
         dbgNotifyCounter++;
@@ -609,6 +607,14 @@ function copy_dbg_hud_text() {
                 return true;
             }
         }
+        if (dbgHudTab === "stat" && typeof build_stat_summary_text === "function") {
+            const statTxt = build_stat_summary_text();
+            utils.SetClipboardText(statTxt);
+            dbg_push_log_line("pl", "Session stats copied");
+            dbgHudDirty = true;
+            window.Repaint();
+            return true;
+        }
         const list = get_filtered_dbg_logs();
         if (list.length > 0) {
             const lines = new Array();
@@ -616,7 +622,7 @@ function copy_dbg_hud_text() {
                 lines.push(list.at(i).line);
             }
             utils.SetClipboardText(lines.join("\r\n"));
-            const tabLabelCopy = dbgHudTab === "wiki" ? "WIKI log" : (dbgHudTab === "lyrics" ? "LYRICS log" : "Log");
+            const tabLabelCopy = dbgHudTab === "wiki" ? "WIKI log" : (dbgHudTab === "lyrics" ? "LRCLIB log" : "Log");
             dbg_push_log_line("pl", tabLabelCopy + " copied (" + lines.length + ")");
             dbgHudDirty = true;
             window.Repaint();
@@ -698,8 +704,8 @@ function handle_debug_hud_notify(name, info) {
     return false;
 }
 function get_dbg_hud_rect(w, h) {
-    const minW = 440;
-    const minH = 220;
+    const minW = 470;
+    const minH = 240;
     const maxW = Math.max(minW, w - 12);
     const maxH = Math.max(minH, h - 12);
     const hudW = Math.min(maxW, Math.max(minW, dbgHudGeom.w));
@@ -715,10 +721,11 @@ function get_dbg_hud_rect(w, h) {
     const tabPerfRect = { x: hudX + 10, y: btnY, w: 46, h: btnH };
     const tabWikiRect = { x: tabPerfRect.x + 50, y: btnY, w: 46, h: btnH };
     const tabLrcRect = { x: tabWikiRect.x + 50, y: btnY, w: 54, h: btnH };
-
+    const tabStatRect = { x: tabLrcRect.x + 58, y: btnY, w: 46, h: btnH };
     const closeBtnRect = { x: hudX + hudW - 64, y: btnY, w: 56, h: btnH };
-    const clrRect = { x: closeBtnRect.x - 52, y: btnY, w: 48, h: btnH };
-    const cpyRect = { x: clrRect.x - 52, y: btnY, w: 48, h: btnH };
+    const isStatTab = (dbgHudTab === "stat");
+    const clrRect = isStatTab ? { x: 0, y: 0, w: 0, h: 0 } : { x: closeBtnRect.x - 52, y: btnY, w: 48, h: btnH };
+    const cpyRect = { x: (isStatTab ? closeBtnRect.x : clrRect.x) - 52, y: btnY, w: 48, h: btnH };
     const cSz = 12;
     const ePad = 6;
     return {
@@ -730,6 +737,7 @@ function get_dbg_hud_rect(w, h) {
         tabPerfRect: tabPerfRect,
         tabWikiRect: tabWikiRect,
         tabLrcRect: tabLrcRect,
+        tabStatRect: tabStatRect,
         cpyRect: cpyRect,
         clrRect: clrRect,
         closeBtnRect: closeBtnRect,
@@ -821,6 +829,16 @@ function handle_debug_hud_click(x, y) {
         }
         return true;
     }
+    if (point_in_rect(x, y, r.tabStatRect)) {
+        if (dbgHudTab !== "stat") {
+            dbgHudTab = "stat";
+            clear_dbg_hud_selection();
+            dbgHudDirty = true;
+            schedule_save_dbg_hud_state();
+            window.Repaint();
+        }
+        return true;
+    }
     if (point_in_rect(x, y, r.closeBtnRect)) {
         set_debug_hud_enabled(false, true);
         return true;
@@ -829,7 +847,7 @@ function handle_debug_hud_click(x, y) {
         copy_dbg_hud_text();
         return true;
     }
-    if (point_in_rect(x, y, r.clrRect)) {
+    if (r.clrRect.w > 0 && point_in_rect(x, y, r.clrRect)) {
         clear_dbg_hud_selection();
         dbgLogs.length = 0;
         if (typeof clear_bio_cache === "function") {
@@ -850,7 +868,6 @@ function handle_debug_hud_click(x, y) {
     else if (point_in_rect(x, y, r.rightEdgeRect)) resizeHit = "resize_r";
     else if (point_in_rect(x, y, r.topEdgeRect)) resizeHit = "resize_t";
     else if (point_in_rect(x, y, r.bottomEdgeRect)) resizeHit = "resize_b";
-
     if (resizeHit !== "") {
         dbgHudDragMode = resizeHit;
         dbgHudDragStart = { mx: x, my: y, x: r.x, y: r.y, w: r.w, h: r.h };
@@ -959,18 +976,18 @@ function handle_debug_hud_move(x, y, mask) {
     else if (point_in_rect(x, y, r.cornerRtRect) || point_in_rect(x, y, r.cornerLbRect)) cursorId = 32643; // IDC_SIZENESW
     else if (point_in_rect(x, y, r.leftEdgeRect) || point_in_rect(x, y, r.rightEdgeRect)) cursorId = 32644; // IDC_SIZEWE
     else if (point_in_rect(x, y, r.topEdgeRect) || point_in_rect(x, y, r.bottomEdgeRect)) cursorId = 32645; // IDC_SIZENS
-    else if (point_in_rect(x, y, r.tabPerfRect) || point_in_rect(x, y, r.tabWikiRect) || point_in_rect(x, y, r.tabLrcRect) || point_in_rect(x, y, r.cpyRect) || point_in_rect(x, y, r.clrRect) || point_in_rect(x, y, r.closeBtnRect)) cursorId = 32649; // IDC_HAND
+    else if (point_in_rect(x, y, r.tabPerfRect) || point_in_rect(x, y, r.tabWikiRect) || point_in_rect(x, y, r.tabLrcRect) || point_in_rect(x, y, r.tabStatRect) || point_in_rect(x, y, r.cpyRect) || (r.clrRect.w > 0 && point_in_rect(x, y, r.clrRect)) || point_in_rect(x, y, r.closeBtnRect)) cursorId = 32649; // IDC_HAND
     dbgHudCustomCursor = (cursorId !== 32512);
     if (typeof window.SetCursor === "function") {
         window.SetCursor(cursorId);
     }
-
     let nextHov = "";
     if (point_in_rect(x, y, r.tabPerfRect)) nextHov = "tab_perf";
     else if (point_in_rect(x, y, r.tabWikiRect)) nextHov = "tab_wiki";
     else if (point_in_rect(x, y, r.tabLrcRect)) nextHov = "tab_lyrics";
+    else if (point_in_rect(x, y, r.tabStatRect)) nextHov = "tab_stat";
     else if (point_in_rect(x, y, r.cpyRect)) nextHov = "cpy";
-    else if (point_in_rect(x, y, r.clrRect)) nextHov = "clr";
+    else if (r.clrRect.w > 0 && point_in_rect(x, y, r.clrRect)) nextHov = "clr";
     else if (point_in_rect(x, y, r.closeBtnRect)) nextHov = "close_hud";
     else if (point_in_rect(x, y, r.gripRect)) nextHov = "grip";
     if (nextHov !== dbgHudHoverPart) {
@@ -1083,30 +1100,46 @@ function rebuild_dbg_hud_bmp(hudW, hudH) {
     const perfX = 10;
     const wikiX = perfX + 50;
     const lrcX = wikiX + 50;
-
+    const statX = lrcX + 58;
+    const isStatTab = (dbgHudTab === "stat");
     const closeX = hudW - 64;
     const clrX = closeX - 52;
-    const cpyX = clrX - 52;
-
+    const cpyX = (isStatTab ? closeX : clrX) - 52;
     draw_hud_header_btn(g, perfX, 5, 46, 18, "PERF", fMono, fBold, dbgHudTab === "perf", dbgHudHoverPart === "tab_perf", accentSolid);
     draw_hud_header_btn(g, wikiX, 5, 46, 18, "WIKI", fMono, fBold, dbgHudTab === "wiki", dbgHudHoverPart === "tab_wiki", accentSolid);
     draw_hud_header_btn(g, lrcX, 5, 54, 18, "LRCLIB", fMono, fBold, dbgHudTab === "lyrics", dbgHudHoverPart === "tab_lyrics", accentSolid);
-
+    draw_hud_header_btn(g, statX, 5, 46, 18, "STAT", fMono, fBold, isStatTab, dbgHudHoverPart === "tab_stat", accentSolid);
     const showAlphaBadge = (Date.now() < dbgHudAlphaBadgeUntil);
     if (showAlphaBadge) {
         const opacityPct = Math.round((aByte / 255) * 100);
-        const midLeft = lrcX + 60;
+        const midLeft = statX + 52;
         const midW = Math.max(20, cpyX - midLeft - 6);
         if (midW >= 65) {
             g.GdiDrawText("Opacity " + opacityPct + "%", fTitle, accentSolid, midLeft, 5, midW, 18, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         }
     }
-
     draw_hud_header_btn(g, cpyX, 5, 48, 18, "Copy", fMono, fBold, has_dbg_hud_selection(), dbgHudHoverPart === "cpy", accentSolid);
-    draw_hud_header_btn(g, clrX, 5, 48, 18, "Clear", fMono, fBold, false, dbgHudHoverPart === "clr", accentSolid);
+    if (!isStatTab) {
+        draw_hud_header_btn(g, clrX, 5, 48, 18, "Clear", fMono, fBold, false, dbgHudHoverPart === "clr", accentSolid);
+    }
     draw_hud_header_btn(g, closeX, 5, 56, 18, "Ctrl+~", fMono, fBold, false, dbgHudHoverPart === "close_hud", accentSolid);
     g.FillSolidRect(8, 27, hudW - 16, 1, 0x4400E5FF);
     let curY = 32;
+    if (isStatTab) {
+        dbgHudVisualRows = new Array();
+        dbgHudMaxScroll = 0;
+        dbgHudScroll = 0;
+        if (typeof draw_hud_stat_tab === "function") {
+            draw_hud_stat_tab(g, hudW, hudH, curY, fMono, fBold, accentSolid);
+        }
+        const gripColSt = (dbgHudHoverPart === "grip" || (dbgHudDragMode !== "" && dbgHudDragMode !== "select")) ? accentSolid : 0x88FFFFFF;
+        g.DrawLine(hudW - 12, hudH - 4, hudW - 4, hudH - 12, 1.3, gripColSt);
+        g.DrawLine(hudW - 8, hudH - 4, hudW - 4, hudH - 8, 1.3, gripColSt);
+        bmp.ReleaseGraphics(g);
+        dbgHudBmp = bmp;
+        dbgHudDirty = false;
+        return;
+    }
     if (dbgHudTab === "perf") {
         const roles = ["vis", "pl", "np", "pm", "ctrl"];
         const labels = ["VIS ", "PL  ", "NP  ", "PM  ", "CTRL"];
@@ -1224,7 +1257,7 @@ function rebuild_dbg_hud_bmp(hudW, hudH) {
             g.FillSolidRect(sbX, thumbY, 3, thumbH, accentSolid);
         }
     }
-    // Уголок ресайза (resize grip) в правом нижнем углу
+    // Resize grip in bottom-right corner
     const gripCol = (dbgHudHoverPart === "grip" || (dbgHudDragMode !== "" && dbgHudDragMode !== "select")) ? accentSolid : 0x88FFFFFF;
     g.DrawLine(hudW - 12, hudH - 4, hudW - 4, hudH - 12, 1.3, gripCol);
     g.DrawLine(hudW - 8, hudH - 4, hudW - 4, hudH - 8, 1.3, gripCol);

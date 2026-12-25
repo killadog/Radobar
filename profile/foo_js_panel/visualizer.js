@@ -1,7 +1,7 @@
 var PANEL_ROLE = "vis";
 var _bsChar = String.fromCharCode(92);
 var _fbRoot = (fb.FoobarPath || "").split("/").join(_bsChar).replace(/\\+$/, "");
-include(_fbRoot + _bsChar + "Data" + _bsChar + "common.js");
+include(_fbRoot + _bsChar + "Data" + _bsChar + "js" + _bsChar + "common.js");
 
 window.DefineScript('Visualizer', {
     author: 'JS Panel'

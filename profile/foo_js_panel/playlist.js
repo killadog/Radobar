@@ -1,7 +1,7 @@
 var PANEL_ROLE = "pl";
 var _bsChar = String.fromCharCode(92);
 var _fbRoot = (fb.FoobarPath || "").split("/").join(_bsChar).replace(/\\+$/, "");
-include(_fbRoot + _bsChar + "Data" + _bsChar + "common.js");
+include(_fbRoot + _bsChar + "Data" + _bsChar + "js" + _bsChar + "common.js");
 
 window.DefineScript('Playlist', {
     author: 'JS Panel'
@@ -74,7 +74,7 @@ const PL_SETTINGS = {
     effectModalWidth: 440
 };
 
-include(_fbRoot + BS + "Data" + BS + "pl_modals.js");
+include(_fbRoot + BS + "Data" + BS + "js" + BS + "pl_modals.js");
 
 let font = gdi.Font(PL_SETTINGS.fontFamily, PL_SETTINGS.fontSize, 0);
 let bold = gdi.Font(PL_SETTINGS.fontFamily, PL_SETTINGS.fontSize, 0);
@@ -2986,6 +2986,9 @@ function on_script_unload() {
     }
     if (typeof stop_dbg_mem_timer === "function") {
         stop_dbg_mem_timer();
+    }
+    if (typeof cleanup_radobar_stats_file === "function") {
+        cleanup_radobar_stats_file();
     }
 
     stop_pl_marquee();

@@ -32,6 +32,7 @@ let dbgHudMaxScroll = 0;
 let dbgHudDragMode = ""; // "" | "move" | "resize_r" | "resize_b" | "resize_rb" | "select"
 let dbgHudDragStart = { mx: 0, my: 0, x: 0, y: 0, w: 0, h: 0 };
 let dbgHudHoverPart = ""; // "" | "tab_perf" | "tab_wiki" | "cpy" | "clr" | "grip"
+let dbgHudCustomCursor = false;
 let dbgHudSaveTimer = null;
 
 // Выделение строк в логе HUD (по индексам visualRows)
@@ -78,7 +79,7 @@ function init_dbg_hud_state_from_cfg() {
     const saved = load_debug_hud_state();
     if (!saved)
         return;
-    if (saved.tab === "wiki" || saved.tab === "perf") {
+    if (saved.tab === "wiki" || saved.tab === "perf" || saved.tab === "lyrics") {
         dbgHudTab = saved.tab;
     }
     if (typeof saved.w === "number" && saved.w >= 380) {
@@ -321,34 +322,40 @@ function is_wiki_log_message(msg) {
     const s = String(msg || "");
     return s.indexOf("WIKI") === 0 || s.indexOf("TI open:") === 0;
 }
+function is_lyrics_log_message(msg) {
+    const s = String(msg || "");
+    return s.indexOf("LRC") === 0 || s.indexOf("TI open:") === 0;
+}
 function classify_dbg_log_entry(msg) {
     const s = String(msg || "");
-    if (!is_wiki_log_message(s)) {
+    const isWiki = is_wiki_log_message(s);
+    const isLrc = is_lyrics_log_message(s);
+    if (!isWiki && !isLrc) {
         if (s.indexOf("AUTO-FOCUS") >= 0) {
-            return { isWiki: false, kind: "focus_auto", col: 0xFFFF5555, bold: true };
+            return { isWiki: false, isLrc: false, kind: "focus_auto", col: 0xFFFF5555, bold: true };
         }
         if (s.indexOf("FOCUS") === 0) {
-            return { isWiki: false, kind: "focus", col: 0xFFFFB86C, bold: false };
+            return { isWiki: false, isLrc: false, kind: "focus", col: 0xFFFFB86C, bold: false };
         }
-        return { isWiki: false, kind: "sys", col: 0xFFE2E8F0, bold: false };
+        return { isWiki: false, isLrc: false, kind: "sys", col: 0xFFE2E8F0, bold: false };
     }
 
     if (s.indexOf("ERR") >= 0 || s.indexOf("TIMEOUT") >= 0 || s.indexOf("CRASH") >= 0 || s.indexOf("HTTP=") >= 0) {
-        return { isWiki: true, kind: "err", col: 0xFFFF5555, bold: true };
+        return { isWiki: isWiki, isLrc: isLrc, kind: "err", col: 0xFFFF5555, bold: true };
     }
-    if (s.indexOf("rel=1") >= 0 || s.indexOf("cache HIT") >= 0) {
-        return { isWiki: true, kind: "ok", col: 0xFF50FA7B, bold: true };
+    if (s.indexOf("rel=1") >= 0 || s.indexOf("cache HIT") >= 0 || s.indexOf("LRC PICK:") === 0) {
+        return { isWiki: isWiki, isLrc: isLrc, kind: "ok", col: 0xFF50FA7B, bold: true };
     }
-    if (s.indexOf("rel=0") >= 0 || s.indexOf("cache EMPTY") >= 0 || s.indexOf("disambig") >= 0 || s.indexOf("no_artist_cat") >= 0 || s.indexOf("no_extract") >= 0) {
-        return { isWiki: true, kind: "warn", col: 0xFFFFB86C, bold: false };
+    if (s.indexOf("rel=0") >= 0 || s.indexOf("cache EMPTY") >= 0 || s.indexOf("disambig") >= 0 || s.indexOf("no_artist_cat") >= 0 || s.indexOf("no_extract") >= 0 || s.indexOf("LRC skip:") === 0 || s.indexOf("LRC EMPTY") === 0) {
+        return { isWiki: isWiki, isLrc: isLrc, kind: "warn", col: 0xFFFFB86C, bold: false };
     }
-    if (s.indexOf("WIKI start:") === 0 || s.indexOf("TI open:") === 0 || s.indexOf("WIKI VBS run:") === 0) {
-        return { isWiki: true, kind: "req", col: 0xFF8BE9FD, bold: true };
+    if (s.indexOf("WIKI start:") === 0 || s.indexOf("TI open:") === 0 || s.indexOf("WIKI VBS run:") === 0 || s.indexOf("LRC start:") === 0 || s.indexOf("LRC VBS run:") === 0) {
+        return { isWiki: isWiki, isLrc: isLrc, kind: "req", col: 0xFF8BE9FD, bold: true };
     }
-    if (s.indexOf("WIKI VBS:") === 0) {
-        return { isWiki: true, kind: "net", col: 0xFFCBD5E1, bold: false };
+    if (s.indexOf("WIKI VBS:") === 0 || s.indexOf("LRC VBS:") === 0) {
+        return { isWiki: isWiki, isLrc: isLrc, kind: "net", col: 0xFFCBD5E1, bold: false };
     }
-    return { isWiki: true, kind: "info", col: 0xFFE2E8F0, bold: false };
+    return { isWiki: isWiki, isLrc: isLrc, kind: "info", col: 0xFFE2E8F0, bold: false };
 }
 function dbg_push_log_line(role, text) {
     const ts = dbg_now_str();
@@ -361,6 +368,7 @@ function dbg_push_log_line(role, text) {
         msg: rawMsg,
         line: fullLine,
         isWiki: meta.isWiki,
+        isLrc: meta.isLrc,
         kind: meta.kind,
         col: meta.col,
         bold: meta.bold
@@ -403,39 +411,50 @@ function dbg_timeEnd(tag) {
     }
 }
 let dbgLastUserClickMs = 0;
+let dbgLastUserClickInfo = "";
 
-function dbg_mark_user_click() {
+function dbg_mark_user_click(btnTag) {
     if (!dbgHudEnabled)
         return;
     dbgLastUserClickMs = Date.now();
     const role = get_panel_role_internal();
+    dbgLastUserClickInfo = role + (btnTag ? (":" + btnTag) : "");
     if (role !== "pl" && typeof window !== "undefined") {
         try {
-            window.NotifyOthers("dbg_user_click", role);
+            window.NotifyOthers("dbg_user_click", dbgLastUserClickInfo);
         } catch (e) { }
     }
+}
+
+function dbg_eval_and_log_focus(role, isFocused, eventMs) {
+    if (!dbgHudEnabled)
+        return;
+    if (isFocused) {
+        const dtClick = Math.abs(eventMs - dbgLastUserClickMs);
+        const isAuto = (dbgLastUserClickMs === 0 || dtClick > 350);
+        const tag = isAuto
+            ? ("FOCUS GAINED [" + role + "] -> AUTO-FOCUS! (no click " + (dbgLastUserClickMs === 0 ? "yet" : (dtClick + "ms")) + ")")
+            : ("FOCUS GAINED [" + role + "] (click " + dtClick + "ms ago" + (dbgLastUserClickInfo ? (", " + dbgLastUserClickInfo) : "") + ")");
+        dbg_push_log_line(role, tag);
+    } else {
+        dbg_push_log_line(role, "FOCUS LOST [" + role + "]");
+    }
+    if (typeof window !== "undefined")
+        window.Repaint();
 }
 
 function dbg_trace_focus(isFocused) {
     if (!dbgHudEnabled)
         return;
     const role = get_panel_role_internal();
+    const nowMs = Date.now();
     if (role === "pl") {
-        if (isFocused) {
-            const dtClick = Date.now() - dbgLastUserClickMs;
-            const isAuto = (dbgLastUserClickMs === 0 || dtClick > 500);
-            const tag = isAuto
-                ? ("FOCUS GAINED [" + role + "] -> AUTO-FOCUS! (no click " + (dbgLastUserClickMs === 0 ? "yet" : (dtClick + "ms")) + ")")
-                : ("FOCUS GAINED [" + role + "] (user click)");
-            dbg_push_log_line(role, tag);
-        } else {
-            dbg_push_log_line(role, "FOCUS LOST [" + role + "]");
-        }
-        if (typeof window !== "undefined")
-            window.Repaint();
+        window.SetTimeout(function () {
+            dbg_eval_and_log_focus(role, isFocused, nowMs);
+        }, 40);
     } else if (typeof window !== "undefined") {
         try {
-            window.NotifyOthers("dbg_focus_event", JSON.stringify({ role: role, focused: Boolean(isFocused) }));
+            window.NotifyOthers("dbg_focus_event", JSON.stringify({ role: role, focused: Boolean(isFocused), ts: nowMs }));
         } catch (e) { }
     }
 }
@@ -597,7 +616,8 @@ function copy_dbg_hud_text() {
                 lines.push(list.at(i).line);
             }
             utils.SetClipboardText(lines.join("\r\n"));
-            dbg_push_log_line("pl", (dbgHudTab === "wiki" ? "WIKI log" : "Log") + " copied (" + lines.length + ")");
+            const tabLabelCopy = dbgHudTab === "wiki" ? "WIKI log" : (dbgHudTab === "lyrics" ? "LYRICS log" : "Log");
+            dbg_push_log_line("pl", tabLabelCopy + " copied (" + lines.length + ")");
             dbgHudDirty = true;
             window.Repaint();
             return true;
@@ -646,6 +666,7 @@ function handle_debug_hud_notify(name, info) {
     if (name === "dbg_user_click") {
         if (dbgHudEnabled && get_panel_role_internal() === "pl") {
             dbgLastUserClickMs = Date.now();
+            dbgLastUserClickInfo = String(info || "");
         }
         return true;
     }
@@ -654,18 +675,10 @@ function handle_debug_hud_notify(name, info) {
             try {
                 const ev = JSON.parse(info);
                 if (ev && ev.role) {
-                    if (ev.focused) {
-                        const dtClick = Date.now() - dbgLastUserClickMs;
-                        const isAuto = (dbgLastUserClickMs === 0 || dtClick > 500);
-                        const tag = isAuto
-                            ? ("FOCUS GAINED [" + ev.role + "] -> AUTO-FOCUS! (no click " + (dbgLastUserClickMs === 0 ? "yet" : (dtClick + "ms")) + ")")
-                            : ("FOCUS GAINED [" + ev.role + "] (user click)");
-                        dbg_push_log_line(ev.role, tag);
-                    } else {
-                        dbg_push_log_line(ev.role, "FOCUS LOST [" + ev.role + "]");
-                    }
-                    if (typeof window !== "undefined")
-                        window.Repaint();
+                    const evTs = (typeof ev.ts === "number") ? ev.ts : Date.now();
+                    window.SetTimeout(function () {
+                        dbg_eval_and_log_focus(ev.role, Boolean(ev.focused), evTs);
+                    }, 40);
                 }
             } catch (e) { }
         }
@@ -685,7 +698,7 @@ function handle_debug_hud_notify(name, info) {
     return false;
 }
 function get_dbg_hud_rect(w, h) {
-    const minW = 380;
+    const minW = 440;
     const minH = 220;
     const maxW = Math.max(minW, w - 12);
     const maxH = Math.max(minH, h - 12);
@@ -699,10 +712,13 @@ function get_dbg_hud_rect(w, h) {
     const hudY = Math.max(6, Math.min(h - hudH - 6, dbgHudGeom.y));
     const btnY = hudY + 5;
     const btnH = 18;
-    const clrRect = { x: hudX + hudW - 56, y: btnY, w: 48, h: btnH };
+    const tabPerfRect = { x: hudX + 10, y: btnY, w: 46, h: btnH };
+    const tabWikiRect = { x: tabPerfRect.x + 50, y: btnY, w: 46, h: btnH };
+    const tabLrcRect = { x: tabWikiRect.x + 50, y: btnY, w: 54, h: btnH };
+
+    const closeBtnRect = { x: hudX + hudW - 64, y: btnY, w: 56, h: btnH };
+    const clrRect = { x: closeBtnRect.x - 52, y: btnY, w: 48, h: btnH };
     const cpyRect = { x: clrRect.x - 52, y: btnY, w: 48, h: btnH };
-    const tabWikiRect = { x: cpyRect.x - 54, y: btnY, w: 46, h: btnH };
-    const tabPerfRect = { x: tabWikiRect.x - 50, y: btnY, w: 46, h: btnH };
     const cSz = 12;
     const ePad = 6;
     return {
@@ -713,8 +729,10 @@ function get_dbg_hud_rect(w, h) {
         headerRect: { x: hudX + cSz, y: hudY + ePad, w: hudW - cSz * 2, h: 28 - ePad },
         tabPerfRect: tabPerfRect,
         tabWikiRect: tabWikiRect,
+        tabLrcRect: tabLrcRect,
         cpyRect: cpyRect,
         clrRect: clrRect,
+        closeBtnRect: closeBtnRect,
         cornerLtRect: { x: hudX - 2, y: hudY - 2, w: cSz + 2, h: cSz + 2 },
         cornerRtRect: { x: hudX + hudW - cSz, y: hudY - 2, w: cSz + 2, h: cSz + 2 },
         cornerLbRect: { x: hudX - 2, y: hudY + hudH - cSz, w: cSz + 2, h: cSz + 2 },
@@ -729,13 +747,16 @@ function point_in_rect(px, py, rc) {
     return px >= rc.x && px <= rc.x + rc.w && py >= rc.y && py <= rc.y + rc.h;
 }
 function get_filtered_dbg_logs() {
-    if (dbgHudTab !== "wiki") {
+    if (dbgHudTab === "perf") {
         return dbgLogs.slice();
     }
     const out = new Array();
     for (let i = 0; i < dbgLogs.length; i++) {
         const entry = dbgLogs.at(i);
-        if (entry && entry.isWiki) {
+        if (!entry) continue;
+        if (dbgHudTab === "wiki" && entry.isWiki) {
+            out.push(entry);
+        } else if (dbgHudTab === "lyrics" && entry.isLrc) {
             out.push(entry);
         }
     }
@@ -789,26 +810,32 @@ function handle_debug_hud_click(x, y) {
         }
         return true;
     }
+    if (point_in_rect(x, y, r.tabLrcRect)) {
+        if (dbgHudTab !== "lyrics") {
+            dbgHudTab = "lyrics";
+            clear_dbg_hud_selection();
+            dbgHudScroll = 999999;
+            dbgHudDirty = true;
+            schedule_save_dbg_hud_state();
+            window.Repaint();
+        }
+        return true;
+    }
+    if (point_in_rect(x, y, r.closeBtnRect)) {
+        set_debug_hud_enabled(false, true);
+        return true;
+    }
     if (point_in_rect(x, y, r.cpyRect)) {
         copy_dbg_hud_text();
         return true;
     }
     if (point_in_rect(x, y, r.clrRect)) {
         clear_dbg_hud_selection();
-        if (dbgHudTab === "wiki") {
-            for (let i = dbgLogs.length - 1; i >= 0; i--) {
-                if (dbgLogs.at(i) && dbgLogs.at(i).isWiki) {
-                    dbgLogs.splice(i, 1);
-                }
-            }
-            if (typeof clear_bio_cache === "function") {
-                clear_bio_cache();
-            }
-            dbg_push_log_line("pl", "WIKI log & cache cleared");
-        } else {
-            dbgLogs.length = 0;
-            dbg_push_log_line("pl", "Log cleared");
+        dbgLogs.length = 0;
+        if (typeof clear_bio_cache === "function") {
+            clear_bio_cache();
         }
+        dbg_push_log_line("pl", "Log & cache cleared");
         dbgHudScroll = 0;
         dbgHudDirty = true;
         window.Repaint();
@@ -914,6 +941,12 @@ function handle_debug_hud_move(x, y, mask) {
     }
     const r = get_dbg_hud_rect(window.Width, window.Height);
     if (!point_in_rect(x, y, r)) {
+        if (dbgHudCustomCursor) {
+            dbgHudCustomCursor = false;
+            if (typeof window.SetCursor === "function") {
+                window.SetCursor(32512); // IDC_ARROW
+            }
+        }
         if (dbgHudHoverPart !== "") {
             dbgHudHoverPart = "";
             dbgHudDirty = true;
@@ -921,11 +954,24 @@ function handle_debug_hud_move(x, y, mask) {
         }
         return false;
     }
+    let cursorId = 32512; // IDC_ARROW
+    if (point_in_rect(x, y, r.cornerLtRect) || point_in_rect(x, y, r.gripRect)) cursorId = 32642; // IDC_SIZENWSE
+    else if (point_in_rect(x, y, r.cornerRtRect) || point_in_rect(x, y, r.cornerLbRect)) cursorId = 32643; // IDC_SIZENESW
+    else if (point_in_rect(x, y, r.leftEdgeRect) || point_in_rect(x, y, r.rightEdgeRect)) cursorId = 32644; // IDC_SIZEWE
+    else if (point_in_rect(x, y, r.topEdgeRect) || point_in_rect(x, y, r.bottomEdgeRect)) cursorId = 32645; // IDC_SIZENS
+    else if (point_in_rect(x, y, r.tabPerfRect) || point_in_rect(x, y, r.tabWikiRect) || point_in_rect(x, y, r.tabLrcRect) || point_in_rect(x, y, r.cpyRect) || point_in_rect(x, y, r.clrRect) || point_in_rect(x, y, r.closeBtnRect)) cursorId = 32649; // IDC_HAND
+    dbgHudCustomCursor = (cursorId !== 32512);
+    if (typeof window.SetCursor === "function") {
+        window.SetCursor(cursorId);
+    }
+
     let nextHov = "";
     if (point_in_rect(x, y, r.tabPerfRect)) nextHov = "tab_perf";
     else if (point_in_rect(x, y, r.tabWikiRect)) nextHov = "tab_wiki";
+    else if (point_in_rect(x, y, r.tabLrcRect)) nextHov = "tab_lyrics";
     else if (point_in_rect(x, y, r.cpyRect)) nextHov = "cpy";
     else if (point_in_rect(x, y, r.clrRect)) nextHov = "clr";
+    else if (point_in_rect(x, y, r.closeBtnRect)) nextHov = "close_hud";
     else if (point_in_rect(x, y, r.gripRect)) nextHov = "grip";
     if (nextHov !== dbgHudHoverPart) {
         dbgHudHoverPart = nextHov;
@@ -1034,21 +1080,31 @@ function rebuild_dbg_hud_bmp(hudW, hudH) {
     const bgCol = ((aByte << 24) | 0x0D1017) >>> 0;
     g.FillSolidRect(0, 0, hudW, hudH, bgCol);
     g.DrawRect(0, 0, hudW - 1, hudH - 1, 1, accentBorder);
-    const clrX = hudW - 56;
+    const perfX = 10;
+    const wikiX = perfX + 50;
+    const lrcX = wikiX + 50;
+
+    const closeX = hudW - 64;
+    const clrX = closeX - 52;
     const cpyX = clrX - 52;
-    const wikiX = cpyX - 54;
-    const perfX = wikiX - 50;
-    const showAlphaBadge = (Date.now() < dbgHudAlphaBadgeUntil);
-    const opacityPct = Math.round((aByte / 255) * 100);
-    const headerTitle = showAlphaBadge
-        ? ("RADOBAR HUD · Opacity " + opacityPct + "%")
-        : "RADOBAR HUD (Ctrl+~)";
-    const titleMaxW = Math.max(60, perfX - 16);
-    g.GdiDrawText(headerTitle, fTitle, accentSolid, 10, 5, titleMaxW, 18, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+
     draw_hud_header_btn(g, perfX, 5, 46, 18, "PERF", fMono, fBold, dbgHudTab === "perf", dbgHudHoverPart === "tab_perf", accentSolid);
     draw_hud_header_btn(g, wikiX, 5, 46, 18, "WIKI", fMono, fBold, dbgHudTab === "wiki", dbgHudHoverPart === "tab_wiki", accentSolid);
+    draw_hud_header_btn(g, lrcX, 5, 54, 18, "LRCLIB", fMono, fBold, dbgHudTab === "lyrics", dbgHudHoverPart === "tab_lyrics", accentSolid);
+
+    const showAlphaBadge = (Date.now() < dbgHudAlphaBadgeUntil);
+    if (showAlphaBadge) {
+        const opacityPct = Math.round((aByte / 255) * 100);
+        const midLeft = lrcX + 60;
+        const midW = Math.max(20, cpyX - midLeft - 6);
+        if (midW >= 65) {
+            g.GdiDrawText("Opacity " + opacityPct + "%", fTitle, accentSolid, midLeft, 5, midW, 18, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        }
+    }
+
     draw_hud_header_btn(g, cpyX, 5, 48, 18, "Copy", fMono, fBold, has_dbg_hud_selection(), dbgHudHoverPart === "cpy", accentSolid);
     draw_hud_header_btn(g, clrX, 5, 48, 18, "Clear", fMono, fBold, false, dbgHudHoverPart === "clr", accentSolid);
+    draw_hud_header_btn(g, closeX, 5, 56, 18, "Ctrl+~", fMono, fBold, false, dbgHudHoverPart === "close_hud", accentSolid);
     g.FillSolidRect(8, 27, hudW - 16, 1, 0x4400E5FF);
     let curY = 32;
     if (dbgHudTab === "perf") {
@@ -1133,7 +1189,7 @@ function rebuild_dbg_hud_bmp(hudW, hudH) {
         dbgHudScroll = 0;
         const emptyHint = (dbgHudTab === "wiki")
             ? "No Wikipedia requests yet. Open Track Info & Lyrics to trace."
-            : "Log is empty.";
+            : ((dbgHudTab === "lyrics") ? "No LRCLIB requests yet. Open Track Info & Lyrics to trace." : "Log is empty.");
         g.GdiDrawText(emptyHint, fMono, 0xFF9AA4B2, 10, logTopY, hudW - 20, availH, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     } else {
         const textW = Math.max(120, hudW - 26);
@@ -1153,7 +1209,7 @@ function rebuild_dbg_hud_bmp(hudW, hudH) {
             const ry = logTopY + rIdx * lineH;
             if (hasSel && srcIdx >= selA && srcIdx <= selB) {
                 g.FillSolidRect(8, ry, textW + 4, lineH, selBgCol);
-            } else if (dbgHudTab === "wiki" && rowObj.isFirstLine && srcIdx > 0) {
+            } else if ((dbgHudTab === "wiki" || dbgHudTab === "lyrics") && rowObj.isFirstLine && srcIdx > 0) {
                 g.FillSolidRect(10, ry - 1, hudW - 26, 1, 0x18FFFFFF);
             }
             const fDraw = rowObj.bold ? fBold : fMono;

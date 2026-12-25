@@ -4760,13 +4760,15 @@ function normalize_wiki_artist_punct(rawArtist) {
         .trim();
 }
 
-function start_wikipedia_bio_fetch(artist, explicitLang, isFallbackPass) {
+function start_wikipedia_bio_fetch(artist, explicitLang, isFallbackPass, isExactWikiTitle) {
     try {
         stop_track_info_bio_fetch();
         trackInfoBioOffline = false;
-        const rawExtracted = (typeof extract_primary_artist === "function")
-            ? extract_primary_artist(artist)
-            : String(artist || "").split(";").shift().split(",").shift().trim();
+        const rawExtracted = isExactWikiTitle
+            ? String(artist || "").trim()
+            : ((typeof extract_primary_artist === "function")
+                ? extract_primary_artist(artist)
+                : String(artist || "").split(";").shift().split(",").shift().trim());
         const primaryArtist = normalize_wiki_artist_punct(rawExtracted);
         if (typeof dbg_log === "function") {
             dbg_log("WIKI start: raw=" + JSON.stringify(artist) + " -> primary=" + JSON.stringify(primaryArtist) + " | lang=" + (explicitLang || "auto") + " | fbPass=" + (isFallbackPass ? 1 : 0));
@@ -4868,7 +4870,7 @@ function start_wikipedia_bio_fetch(artist, explicitLang, isFallbackPass) {
         const strictSearchTitle = (wikiCfg && wikiCfg.strict_search_title !== undefined) ? Boolean(wikiCfg.strict_search_title) : true;
         const splitDuets = (wikiCfg && wikiCfg.split_duets !== undefined) ? Boolean(wikiCfg.split_duets) : true;
         const appVer = (typeof load_radobar_config === "function" && load_radobar_config().version) || "1.0";
-        const userAgentStr = String((wikiCfg && wikiCfg.user_agent) || ("Radobar" + sl + appVer));
+        const userAgentStr = String((wikiCfg && wikiCfg.user_agent) || ("Radobar" + sl + appVer)).split('"').join("");
         const rawSteps = (wikiCfg && Array.isArray(wikiCfg.steps) && wikiCfg.steps.length > 0)
             ? wikiCfg.steps.slice().sort(function (a, b) { return (Number(a.priority) || 99) - (Number(b.priority) || 99); })
             : [
@@ -4878,10 +4880,7 @@ function start_wikipedia_bio_fetch(artist, explicitLang, isFallbackPass) {
             ];
 
         const lg = targetLang;
-        let queryPrefix = build_wiki_api_url(wikiCfg, "query_path", lg, "", exChars, thumbSz);
-        if (lg === "en" && uiLangCode && uiLangCode !== "en" && queryPrefix.indexOf("langlinks") < 0) {
-            queryPrefix = queryPrefix.replace("prop=", "prop=langlinks%7C") + "&lllang=" + encodeURIComponent(uiLangCode) + "&lllimit=1";
-        }
+        const queryPrefix = build_wiki_api_url(wikiCfg, "query_path", lg, "", exChars, thumbSz);
         const suffixes = get_dict_list_for_lang(lg, "wiki_disambig_suffixes");
         const hintList = get_dict_list_for_lang(lg, "wiki_search_hint");
         const hint = hintList.length > 0 ? hintList.at(0) : "";
@@ -4934,22 +4933,16 @@ function start_wikipedia_bio_fetch(artist, explicitLang, isFallbackPass) {
                 }
             }
         }
-        const addLangLinksParam = function (uStr) {
-            if (lg === "en" && uiLangCode && uiLangCode !== "en" && uStr.indexOf("langlinks") < 0) {
-                return uStr.replace("prop=", "prop=langlinks%7C") + "&lllang=" + encodeURIComponent(uiLangCode) + "&lllimit=1";
-            }
-            return uStr;
-        };
         if (batchTitles.length > 0) {
             const exactTitle = batchTitles.at(0);
-            const exactUrl = addLangLinksParam(build_wiki_api_url(wikiCfg, "query_path", lg, encodeURIComponent(exactTitle), exChars, thumbSz));
+            const exactUrl = build_wiki_api_url(wikiCfg, "query_path", lg, encodeURIComponent(exactTitle), exChars, thumbSz);
             candidates.push({ lang: lg, kind: "exact", url: exactUrl, qPrefix: queryPrefix });
             if (batchTitles.length > 1) {
                 const encodedSuf = new Array();
                 for (let b = 1; b < batchTitles.length; b++) {
                     encodedSuf.push(encodeURIComponent(batchTitles.at(b)));
                 }
-                let disambigUrl = addLangLinksParam(build_wiki_api_url(wikiCfg, "query_path", lg, encodedSuf.join("%7C"), exChars, thumbSz));
+                let disambigUrl = build_wiki_api_url(wikiCfg, "query_path", lg, encodedSuf.join("%7C"), exChars, thumbSz);
                 if (disambigUrl.indexOf("exintro=") < 0) {
                     disambigUrl += "&exintro=1";
                 }
@@ -5029,7 +5022,7 @@ function start_wikipedia_bio_fetch(artist, explicitLang, isFallbackPass) {
             '    t0 = Timer',
             '    Set http = CreateObject("WinHttp.WinHttpRequest.5.1")',
             '    http.Option(9) = 2048',
-            '    http.SetTimeouts 3500, 3500, 5000, 5000',
+            '    http.SetTimeouts 2500, 2500, 3500, 3500',
             '    http.Open "GET", u, False',
             '    http.SetRequestHeader "User-Agent", "' + userAgentStr + '"',
             '    http.SetRequestHeader "Api-User-Agent", "' + userAgentStr + '"',
@@ -5247,14 +5240,33 @@ function start_wikipedia_bio_fetch(artist, explicitLang, isFallbackPass) {
                 );
             }
         }
+        const needSeparateLangLink = Boolean(isFallbackPass && lg === "en" && uiLangCode && uiLangCode !== "en");
+        const llApiPrefix = proto + "en" + dot + "wikipedia" + dot + "org" + sl + "w" + sl + "api" + dot + "php?action=query&prop=langlinks&lllang=" + encodeURIComponent(uiLangCode) + "&lllimit=1&utf8=1&format=json&titles=";
         const tmpOutPath = outPath + ".tmp";
         vbsLines.push(
-            'If resText <> "" Then Call DownloadThumb(resText, "' + imgOutPath + '")',
+            'llJson = ""',
+            'If resText <> "" Then',
+            '    Call DownloadThumb(resText, "' + imgOutPath + '")',
+            '    If ' + (needSeparateLangLink ? 'True' : 'False') + ' Then',
+            '        bs = Chr(92)',
+            '        qt = Chr(34)',
+            '        Set reT = New RegExp',
+            '        reT.Pattern = qt & "title" & qt & bs & "s*:" & bs & "s*" & qt & "([^" & qt & "]+)" & qt',
+            '        reT.IgnoreCase = True',
+            '        Set mT = reT.Execute(resText)',
+            '        If mT.Count > 0 Then',
+            '            enFoundTitle = Replace(mT(0).SubMatches(0), bs & qt, qt)',
+            '            If enFoundTitle <> "" Then',
+            '                llJson = HttpGetUtf8("en:ll", "' + llApiPrefix + '" & EncodeUriSimple(enFoundTitle))',
+            '            End If',
+            '        End If',
+            '    End If',
+            'End If',
             'Set outStm = CreateObject("ADODB.Stream")',
             'outStm.Type = 2',
             'outStm.Charset = "utf-8"',
             'outStm.Open',
-            'outStm.WriteText usedLang & vbLf & traceLog & vbLf & resText',
+            'outStm.WriteText usedLang & vbLf & traceLog & vbLf & Len(llJson) & vbLf & llJson & resText',
             'outStm.SaveToFile "' + tmpOutPath + '", 2',
             'outStm.Close',
             'Set fsoMove = CreateObject("Scripting.FileSystemObject")',
@@ -5285,17 +5297,42 @@ function start_wikipedia_bio_fetch(artist, explicitLang, isFallbackPass) {
                     stop_track_info_bio_fetch();
                     const nl1 = rawOut.indexOf("\n");
                     const resolvedLang = (nl1 >= 0 ? rawOut.slice(0, nl1).trim() : targetLang) || targetLang;
-                    const restOut = (nl1 >= 0 ? rawOut.slice(nl1 + 1) : "");
-                    const nl2 = restOut.indexOf("\n");
-                    const vbsTrace = nl2 >= 0 ? restOut.slice(0, nl2).trim() : "";
-                    const rawJson = (nl2 >= 0 ? restOut.slice(nl2 + 1) : restOut).trim();
+                    const rest1 = (nl1 >= 0 ? rawOut.slice(nl1 + 1) : "");
+                    const nl2 = rest1.indexOf("\n");
+                    const vbsTrace = nl2 >= 0 ? rest1.slice(0, nl2).trim() : "";
+                    const rest2 = (nl2 >= 0 ? rest1.slice(nl2 + 1) : "");
+                    const nl3 = rest2.indexOf("\n");
+                    const llLen = nl3 >= 0 ? (parseInt(rest2.slice(0, nl3).trim(), 10) || 0) : 0;
+                    const bodyAfterLen = nl3 >= 0 ? rest2.slice(nl3 + 1) : rest2;
+                    const llRawJson = (llLen > 0) ? bodyAfterLen.slice(0, llLen).trim() : "";
+                    const rawJson = (llLen > 0 ? bodyAfterLen.slice(llLen) : bodyAfterLen).trim();
+                    let localizedLangTitle = "";
+                    if (llRawJson) {
+                        try {
+                            const llParsed = JSON.parse(llRawJson);
+                            const llPages = llParsed && llParsed.query && llParsed.query.pages;
+                            if (llPages) {
+                                const llKeys = Object.keys(llPages);
+                                for (let lk = 0; lk < llKeys.length; lk++) {
+                                    const lp = llPages[llKeys.at(lk)];
+                                    if (lp && Array.isArray(lp.langlinks) && lp.langlinks.length > 0) {
+                                        const llItem = lp.langlinks.at(0);
+                                        const tVal = String((llItem && (llItem["*"] || llItem.title)) || "").trim();
+                                        if (tVal) {
+                                            localizedLangTitle = tVal;
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                        } catch (e) { }
+                    }
                     if (typeof dbg_log === "function" && vbsTrace) {
                         dbg_log("WIKI VBS: " + vbsTrace);
                     }
                     let bioExtract = "";
                     let bioPageUrl = "";
                     let mainImgFileUrl = "";
-                    let localizedLangTitle = "";
                     const galleryFileTitles = new Array();
                     if (rawJson) {
                         try {
@@ -5306,13 +5343,6 @@ function start_wikipedia_bio_fetch(artist, explicitLang, isFallbackPass) {
                                 const fromSearch = Boolean(!fromTrkSearch && vbsTrace && vbsTrace.indexOf(":search#") >= 0);
                                 const bestPage = pick_best_wiki_page(pages, batchTitles, minExtractLen, requireMusicCtx, resolvedLang, allDisambigMarkers, primaryArtist, strictSearchTitle, fromSearch);
                                 if (bestPage && bestPage.extract) {
-                                    if (isFallbackPass && resolvedLang === "en" && uiLangCode && uiLangCode !== "en" && Array.isArray(bestPage.langlinks) && bestPage.langlinks.length > 0) {
-                                        const llObj = bestPage.langlinks.at(0);
-                                        const llTitle = String((llObj && (llObj["*"] || llObj.title)) || "").trim();
-                                        if (llTitle) {
-                                            localizedLangTitle = llTitle;
-                                        }
-                                    }
                                     bioExtract = String(bestPage.extract).trim();
                                     if (bestPage.title) {
                                         const slug = encodeURIComponent(String(bestPage.title).replace(/ /g, "_"));
@@ -5346,8 +5376,14 @@ function start_wikipedia_bio_fetch(artist, explicitLang, isFallbackPass) {
                                 delete trackInfoBioCache[uiEmptyKey];
                             }
                             trackInfoBioResolvedArtist = localizedLangTitle;
-                            start_wikipedia_bio_fetch(localizedLangTitle, uiLangCode, true);
+                            start_wikipedia_bio_fetch(localizedLangTitle, uiLangCode, true, true);
                             return;
+                        }
+                        if (isFallbackPass && trackInfoData && trackInfoData.artist) {
+                            const origUiKey = get_bio_cache_key(resolvedLang, trackInfoData.artist);
+                            if (origUiKey && origUiKey !== resolvedKey) {
+                                put_bio_cache(origUiKey, bioExtract, bioPageUrl, null);
+                            }
                         }
                         set_track_info_bio(bioExtract, bioPageUrl, loadedPhoto, resolvedLang);
                         trackInfoBioMainFileUrl = mainImgFileUrl || bioPageUrl;
@@ -5394,8 +5430,8 @@ function start_wikipedia_bio_fetch(artist, explicitLang, isFallbackPass) {
                         set_track_info_bio("", "", null, targetLang);
                     }
                     window.Repaint();
-                } else if (ticks >= 320) {
-                    if (typeof dbg_log === "function") dbg_log("WIKI TIMEOUT (16s) -> fallback=" + canTryFallback);
+                } else if (ticks >= 200) {
+                    if (typeof dbg_log === "function") dbg_log("WIKI TIMEOUT (10s) -> fallback=" + canTryFallback);
                     stop_track_info_bio_fetch();
                     if (canTryFallback) {
                         start_wikipedia_bio_fetch(primaryArtist, fallbackLang, true);
@@ -5545,19 +5581,24 @@ function get_track_info_duration_sec() {
     return 0;
 }
 
+function strip_tech_brackets_only(str) {
+    return String(str || "").replace(/[\(\[]([^\)\]]*)[\)\]]/g, function (full, inner) {
+        if (/\b(?:live|concert|acoustic|unplugged|remix|mix|edit|cover|karaoke|instrumental|demo|session|bootleg|tribute|remaster(?:ed)?|version|radio|club|extended|original|single|album|deluxe|bonus|feat\.?|ft\.?|featuring|\d{4})\b/i.test(inner)) {
+            return " ";
+        }
+        return " " + inner + " ";
+    });
+}
+
 function normalize_lrc_match_str(str) {
-    return String(str || "")
-        .toLowerCase()
-        .replace(/[\(\[][^\)\]]*[\)\]]/g, " ")
+    return strip_tech_brackets_only(String(str || "").toLowerCase())
         .replace(/[^\p{L}\p{N}\s]+/gu, " ")
         .replace(/\s+/g, " ")
         .trim();
 }
 
 function normalize_lrc_match_fallback(str) {
-    return String(str || "")
-        .toLowerCase()
-        .replace(/[\(\[][^\)\]]*[\)\]]/g, " ")
+    return strip_tech_brackets_only(String(str || "").toLowerCase())
         .replace(/[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~«»—–·]+/g, " ")
         .replace(/\s+/g, " ")
         .trim();
@@ -5611,27 +5652,41 @@ function pick_best_lrclib_result(parsed, targetDur, toleranceSec, maxDiffSec, ta
         const it = list.at(i);
         if (!it || typeof it !== "object")
             continue;
-        const hasSynced = Boolean(it.syncedLyrics && String(it.syncedLyrics).trim() !== "");
-        const hasPlain = Boolean(it.plainLyrics && String(it.plainLyrics).trim() !== "");
-        if (!hasSynced && !hasPlain)
-            continue;
-        if (targetDur > 0 && Number(it.duration) > 0) {
-            const diff = Math.abs(Number(it.duration) - targetDur);
-            if (diff > maxDiff)
-                continue;
-        }
-
         const candTitle = String(it.trackName || it.name || "");
         const candArtist = String(it.artistName || "");
         const candAlbum = String(it.albumName || "");
-
-        const titleSim = targetTitle ? calc_token_overlap(targetTitle, candTitle) : 1.0;
-        if (targetTitle && titleSim < 0.5)
+        const candDur = Number(it.duration) || 0;
+        const hasSynced = Boolean(it.syncedLyrics && String(it.syncedLyrics).trim() !== "");
+        const hasPlain = Boolean(it.plainLyrics && String(it.plainLyrics).trim() !== "");
+        if (!hasSynced && !hasPlain) {
+            if (typeof dbg_log === "function") dbg_log("LRC skip: no_text | " + JSON.stringify(candArtist + " - " + candTitle));
             continue;
+        }
+        const titleSim = targetTitle ? calc_token_overlap(targetTitle, candTitle) : 1.0;
+        if (targetTitle && titleSim < 0.5) {
+            if (typeof dbg_log === "function") dbg_log("LRC skip: titleSim=" + titleSim.toFixed(2) + " | " + JSON.stringify(candArtist + " - " + candTitle));
+            continue;
+        }
 
         const artistSim = targetArtist ? calc_token_overlap(targetArtist, candArtist) : 1.0;
-        if (targetArtist && artistSim < 0.45)
+        if (targetArtist && artistSim < 0.45) {
+            if (typeof dbg_log === "function") dbg_log("LRC skip: artistSim=" + artistSim.toFixed(2) + " | " + JSON.stringify(candArtist + " - " + candTitle));
             continue;
+        }
+
+        const isExactNameMatch = Boolean(titleSim >= 0.85 && artistSim >= 0.85);
+        let durMismatchForSync = false;
+        if (targetDur > 0 && candDur > 0) {
+            const diff = Math.abs(candDur - targetDur);
+            if (diff > maxDiff) {
+                if (!isExactNameMatch) {
+                    if (typeof dbg_log === "function") dbg_log("LRC skip: dur_diff=" + diff + "s (cand=" + candDur + "s vs target=" + targetDur + "s, max=" + maxDiff + "s) | " + JSON.stringify(candArtist + " - " + candTitle));
+                    continue;
+                }
+                durMismatchForSync = true;
+            }
+        }
+
 
         let score = 0;
         score += Math.round(titleSim * 45);
@@ -5655,17 +5710,28 @@ function pick_best_lrclib_result(parsed, targetDur, toleranceSec, maxDiffSec, ta
             score += 14;
         }
 
-        if (targetDur > 0 && Number(it.duration) > 0) {
-            const diff = Math.abs(Number(it.duration) - targetDur);
+        if (targetDur > 0 && candDur > 0) {
+            const diff = Math.abs(candDur - targetDur);
             if (diff <= tol)
                 score += 25 - diff * 2;
             else
-                score -= Math.min(20, Math.floor(diff / 2));
+                score -= Math.min(25, Math.floor(diff / 2));
+        }
+        if (durMismatchForSync) {
+            it._disableSync = true;
         }
 
         if (score > bestScore) {
             bestScore = score;
             bestItem = it;
+        }
+
+    }
+    if (typeof dbg_log === "function") {
+        if (bestItem && bestScore >= 35) {
+            dbg_log("LRC PICK: score=" + Math.round(bestScore) + " | synced=" + (bestItem.syncedLyrics ? 1 : 0) + " | dur=" + Math.round(Number(bestItem.duration) || 0) + "s | " + JSON.stringify((bestItem.artistName || "") + " - " + (bestItem.trackName || bestItem.name || "")));
+        } else {
+            dbg_log("LRC EMPTY: bestScore=" + bestScore + " (need >= 35)");
         }
     }
     return (bestScore >= 35) ? bestItem : null;
@@ -5711,9 +5777,16 @@ function start_online_lyrics_fetch(artist, title, fallbackTagText) {
     const primaryArtist = (typeof extract_primary_artist === "function")
         ? extract_primary_artist(artist)
         : String(artist || "").split(";").shift().split(",").shift().trim();
-    const cleanTitle = String(title || "").replace(/\s*[\(\[][^\)\]]*[\)\]]/g, " ").replace(/\s+/g, " ").trim();
+    const cleanTitle = strip_tech_brackets_only(String(title || ""))
+        .replace(/\s*[\(\[][^\)\]]*$/g, " ")
+        .replace(/\s+(?:feat\.?|ft\.?|featuring|with|при\s+уч\.?)\s+.*$/i, " ")
+        .replace(/\s+/g, " ")
+        .trim();
     const albumStr = (!trackInfoData.isRadio && trackInfoData.album) ? String(trackInfoData.album).trim() : "";
     const durSec = get_track_info_duration_sec();
+    if (typeof dbg_log === "function") {
+        dbg_log("LRC start: art=" + JSON.stringify(primaryArtist) + " | tit=" + JSON.stringify(title) + " | clean=" + JSON.stringify(cleanTitle) + " | alb=" + JSON.stringify(albumStr) + " | dur=" + durSec + "s");
+    }
     const sl = String.fromCharCode(47);
     const dot = String.fromCharCode(46);
     const proto = "https:" + sl + sl;
@@ -5758,15 +5831,22 @@ function start_online_lyrics_fetch(artist, title, fallbackTagText) {
 
     const vbsLines = [
         'On Error Resume Next',
-        'Function FetchUrl(u)',
+        'traceLog = ""',
+        'Function FetchUrl(tag, u)',
         '    FetchUrl = ""',
         '    Err.Clear',
+        '    t0 = Timer',
         '    Set http = CreateObject("WinHttp.WinHttpRequest.5.1")',
         '    http.SetTimeouts 4000, 4000, 6000, 6000',
         '    http.Open "GET", u, False',
         '    http.SetRequestHeader "User-Agent", "Radobar/1.0"',
         '    http.Send',
-        '    If Err.Number = 0 And http.Status = 200 Then',
+        '    dtMs = CLng((Timer - t0) * 1000)',
+        '    If Err.Number <> 0 Then',
+        '        traceLog = traceLog & tag & ":ERR=" & Err.Number & "(" & dtMs & "ms); "',
+        '    ElseIf http.Status <> 200 Then',
+        '        traceLog = traceLog & tag & ":HTTP=" & http.Status & "(" & dtMs & "ms); "',
+        '    Else',
         '        Set stm = CreateObject("ADODB.Stream")',
         '        stm.Type = 1',
         '        stm.Open',
@@ -5776,6 +5856,7 @@ function start_online_lyrics_fetch(artist, title, fallbackTagText) {
         '        stm.Charset = "utf-8"',
         '        FetchUrl = stm.ReadText',
         '        stm.Close',
+        '        traceLog = traceLog & tag & ":200(len=" & Len(FetchUrl) & ")(" & dtMs & "ms); "',
         '    End If',
         'End Function',
         'resText = ""'
@@ -5783,7 +5864,7 @@ function start_online_lyrics_fetch(artist, title, fallbackTagText) {
     for (let uIdx = 0; uIdx < urlsToTry.length; uIdx++) {
         vbsLines.push(
             'If resText = "" Or Len(resText) <= 4 Then',
-            '    resText = FetchUrl("' + urlsToTry[uIdx] + '")',
+            '    resText = FetchUrl("step#" & ' + (uIdx + 1) + ', "' + urlsToTry[uIdx] + '")',
             'End If'
         );
     }
@@ -5793,7 +5874,7 @@ function start_online_lyrics_fetch(artist, title, fallbackTagText) {
         'outStm.Type = 2',
         'outStm.Charset = "utf-8"',
         'outStm.Open',
-        'outStm.WriteText resText',
+        'outStm.WriteText traceLog & vbLf & resText',
         'outStm.SaveToFile "' + tmpOutPath + '", 2',
         'outStm.Close',
         'Set fsoMove = CreateObject("Scripting.FileSystemObject")',
@@ -5812,11 +5893,17 @@ function start_online_lyrics_fetch(artist, title, fallbackTagText) {
                 return;
             }
             if (utils.IsFile(outPath)) {
-                let rawJson = "";
+                let rawOut = "";
                 try {
-                    rawJson = String(utils.ReadTextFile(outPath) || "").replace(/^\uFEFF/, "").trim();
+                    rawOut = String(utils.ReadTextFile(outPath) || "").replace(/^\uFEFF/, "");
                 } catch (e) { }
                 stop_track_info_fetch();
+                const nl = rawOut.indexOf("\n");
+                const vbsTrace = nl >= 0 ? rawOut.slice(0, nl).trim() : "";
+                const rawJson = (nl >= 0 ? rawOut.slice(nl + 1) : rawOut).trim();
+                if (typeof dbg_log === "function" && vbsTrace) {
+                    dbg_log("LRC VBS: " + vbsTrace);
+                }
                 let plainStr = "";
                 let syncedStr = "";
                 if (rawJson) {
@@ -5827,7 +5914,7 @@ function start_online_lyrics_fetch(artist, title, fallbackTagText) {
                             if (obj.plainLyrics && String(obj.plainLyrics).trim() !== "") {
                                 plainStr = String(obj.plainLyrics).trim();
                             }
-                            if (obj.syncedLyrics && String(obj.syncedLyrics).trim() !== "") {
+                            if (!obj._disableSync && obj.syncedLyrics && String(obj.syncedLyrics).trim() !== "") {
                                 syncedStr = String(obj.syncedLyrics).trim();
                             }
                         }

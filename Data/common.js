@@ -998,8 +998,9 @@ function extract_primary_artist(rawArtist) {
         return "";
     // 1. Отрезаем уточнения в скобках: "Artist (Official)" -> "Artist"
     s = s.replace(/\s*[\(\[][^\)\]]*[\)\]]/g, " ");
-    // 2. Отрезаем фиты и коллаборации: feat., ft., featuring, vs., pres., with, x
-    s = s.replace(/\s+(?:feat\.?|ft\.?|featuring|vs\.?|versus|pres\.?|presents|with|при\s+уч\.?)\s+.*$/i, "");
+    // 2. Отрезаем фиты и коллаборации: feat., ft., featuring, vs., pres., x (и ", with ")
+    s = s.replace(/\s+(?:feat\.?|ft\.?|featuring|vs\.?|versus|pres\.?|presents|при\s+уч\.?)\s+.*$/i, "");
+    s = s.replace(/,\s+with\s+.*$/i, "");
     s = s.replace(/\s+[x×]\s+.*$/i, "");
     // 3. Отрезаем перечисления через ";", "," или "/" (если это два имени, а не аббревиатура вроде "AC/DC")
     s = s.split(";").shift().split(",").shift().trim();

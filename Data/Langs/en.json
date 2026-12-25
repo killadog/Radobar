@@ -194,10 +194,12 @@
   "modal_lyrics_header": "Lyrics",
   "modal_bio_loading": "Searching for biography...",
   "modal_bio_not_found": "Biography not found.",
+  "ti_offline_title": "Track Info",
+  "ti_offline_msg": "Internet access is disabled. Enable internet to load biography and lyrics?",
   "wiki_disambig_suffixes": "(band)|(musician)|(singer)|(DJ)|(producer)",
   "wiki_search_hint": "(band OR musician OR singer)",
   "wiki_disambig_markers": "refer to:|disambiguation",
   "modal_lyrics_tag_short": "Tag",
   "modal_lyrics_web_short": "LRCLIB",
-  "wiki_music_keywords": "music|song|album|band|singer|vocalist|guitarist|drummer|dj|composer|rapper|single|discography|label|concert|genre|rock|pop|electronic|jazz|hip hop|metal|musician"
+  "wiki_artist_categories": "musician|musical group|singer|rapper|dj|composer|songwriter|band|duo|trio|vocalist|guitarist|drummer|pianist|bassist|producer|performer|orchestra|ensemble"
 }

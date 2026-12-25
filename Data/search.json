@@ -40,14 +40,16 @@
     "wikipedia": {
       "enabled": true,
       "host": "{lang}.wikipedia.org",
-      "query_path": "/w/api.php?action=query&prop=extracts%7Cpageimages%7Cpageprops&explaintext=1&exchars={extract_chars}&pithumbsize={thumb_size}&redirects=1&format=json&titles={query}",
-      "search_path": "/w/api.php?action=query&list=search&srlimit=5&srnamespace=0&format=json&srsearch={query}",
+      "query_path": "/w/api.php?action=query&prop=extracts%7Cpageimages%7Cpageprops%7Ccategories&cllimit=50&clshow=!hidden&exlimit=max&explaintext=1&pithumbsize={thumb_size}&redirects=1&utf8=1&format=json&titles={query}",
+      "search_path": "/w/api.php?action=query&list=search&srlimit=5&srnamespace=0&utf8=1&format=json&srsearch={query}",
       "page_url": "https://{lang}.wikipedia.org/wiki/{title_slug}",
       "user_agent": "Radobar/1.1.7 (https://github.com/killadog/Radobar)",
       "extract_chars": 3000,
       "thumb_size": 240,
-      "min_extract_len": 65,
+        "min_extract_len": 65,
       "require_music_context": true,
+      "strict_search_title": true,
+      "split_duets": true,
       "fallback_lang": "en",
       "extra_fallback_langs": [],
       "steps": [
@@ -63,6 +65,16 @@
         },
         {
           "priority": 3,
+          "mode": "search_track",
+          "template": "\"{artist}\" {title_clean}"
+        },
+        {
+          "priority": 4,
+          "mode": "search",
+          "template": "\"{artist}\" {search_hint}"
+        },
+        {
+          "priority": 5,
           "mode": "search",
           "template": "\"{artist}\""
         }

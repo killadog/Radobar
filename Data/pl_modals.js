@@ -3401,8 +3401,16 @@ let trackInfoBioLines = new Array();
 let trackInfoBioRaw = "";
 let trackInfoBioUrl = "";
 let trackInfoBioPhotoBmp = null;
+let trackInfoBioMainFileUrl = "";
+let trackInfoBioMainPhotoRect = null;
+let trackInfoBioGallery = new Array();
+let trackInfoBioGalleryHoverIdx = -2; // -1 = главное фото, >= 0 = индекс в gallery
+let trackInfoBioGalleryTimer = null;
+let trackInfoBioGalleryReqId = "";
 let trackInfoBioActiveLang = "";
 let trackInfoBioForcedLang = "";
+let trackInfoBioResolvedArtist = "";
+let trackInfoBioTriedArtists = new Array();
 let trackInfoBioLoading = false;
 let trackInfoBioOffline = false;
 let trackInfoBioCopiedUntil = 0;
@@ -3417,11 +3425,63 @@ let trackInfoLyrLinkHover = false;
 let trackInfoBioFetchTimer = null;
 let trackInfoBioReqId = "";
 
+function cleanup_track_info_bio_gallery_files(reqId) {
+    if (!reqId) return;
+    const tempDir = (typeof SYS_TEMP_DIR !== "undefined" ? SYS_TEMP_DIR : (ROOT_DIR + "Data" + BS));
+    try {
+        const fso = new ActiveXObject("Scripting.FileSystemObject");
+        const baseFiles = [
+            tempDir + "radobar_bgal_" + reqId + ".vbs",
+            tempDir + "radobar_bgal_" + reqId + ".txt",
+            tempDir + "radobar_bgal_" + reqId + ".txt.tmp"
+        ];
+        for (let i = 0; i < baseFiles.length; i++) {
+            try { if (fso.FileExists(baseFiles[i])) fso.DeleteFile(baseFiles[i], true); } catch (e) { }
+        }
+        for (let g = 0; g < 6; g++) {
+            const imgF = tempDir + "radobar_bgal_" + reqId + "_" + g + ".jpg";
+            try { if (fso.FileExists(imgF)) fso.DeleteFile(imgF, true); } catch (e) { }
+        }
+    } catch (e) { }
+}
+
+function stop_track_info_bio_gallery_fetch() {
+    if (trackInfoBioGalleryTimer) {
+        window.ClearInterval(trackInfoBioGalleryTimer);
+        trackInfoBioGalleryTimer = null;
+    }
+    if (trackInfoBioGalleryReqId) {
+        const oldId = trackInfoBioGalleryReqId;
+        trackInfoBioGalleryReqId = "";
+        cleanup_track_info_bio_gallery_files(oldId);
+        window.SetTimeout(function () {
+            cleanup_track_info_bio_gallery_files(oldId);
+        }, 2000);
+    }
+}
+
+function clear_track_info_bio_gallery() {
+    stop_track_info_bio_gallery_fetch();
+    if (Array.isArray(trackInfoBioGallery)) {
+        for (let i = 0; i < trackInfoBioGallery.length; i++) {
+            const item = trackInfoBioGallery.at(i);
+            if (item && item.bmp && typeof item.bmp.Dispose === "function") {
+                try { item.bmp.Dispose(); } catch (e) { }
+            }
+        }
+    }
+    trackInfoBioGallery = new Array();
+    trackInfoBioGalleryHoverIdx = -2;
+}
+
 function clear_track_info_bio_photo() {
     if (trackInfoBioPhotoBmp && typeof trackInfoBioPhotoBmp.Dispose === "function") {
         try { trackInfoBioPhotoBmp.Dispose(); } catch (e) { }
     }
     trackInfoBioPhotoBmp = null;
+    trackInfoBioMainFileUrl = "";
+    trackInfoBioMainPhotoRect = null;
+    clear_track_info_bio_gallery();
 }
 
 function clear_bio_cache() {
@@ -4011,6 +4071,7 @@ function close_track_info_modal(silent) {
     trackInfoBioUrl = "";
     trackInfoBioActiveLang = "";
     trackInfoBioForcedLang = "";
+    trackInfoBioResolvedArtist = "";
     clear_modal_base_bmp();
     window.SetTimeout(cleanup_stale_track_info_temp_files, 1200);
     schedule_safe_gc();
@@ -4121,8 +4182,48 @@ function wrap_lyrics_text_to_lines(rawText, maxWidth) {
     return out;
 }
 
-function wrap_bio_text_with_photo(rawText, fullWidth, photoOffsetX, photoClearH, lineH) {
+function is_wiki_article_photo_file(fileTitle, mainPageImageName) {
+    const raw = String(fileTitle || "").trim();
+    if (!raw) return false;
+    const noPrefix = raw.replace(/^[^:]+:/, "");
+    const low = noPrefix.toLowerCase();
+    if (!/\.(jpg|jpeg|png|webp)$/.test(low))
+        return false;
+    if (mainPageImageName && low === String(mainPageImageName).toLowerCase())
+        return false;
+    if (/^(flag_of_|commons-logo|wikiquote-logo|wikisource-logo|wiktionary-logo|wikinews-logo|wikiversity-logo|wikibooks-logo|wikidata-logo|padlock|ambox|crystal_clear|nuvola_|gnome-|gtk-|fairuse|replace_this|no_free|question_book|speaker|loudspeaker|musical_note|treble_clef|star_|featured_article|good_article|semi-protection|edit-clear)/.test(low))
+        return false;
+    if (/(?:^|[_\s-])(icon|logo|flag|stub|banner|pictogram|symbol|emblem|coat_of_arms)(?:[_\s.-]|$)/.test(low))
+        return false;
+    return true;
+}
 
+function format_wiki_file_caption(fileTitle) {
+    return String(fileTitle || "")
+        .replace(/^[^:]+:/, "")
+        .replace(/\.[a-z0-9]{2,5}$/i, "")
+        .replace(/_/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+}
+
+function build_wiki_file_page_url(langCode, fileTitle) {
+    const sl = String.fromCharCode(47);
+    const dot = String.fromCharCode(46);
+    const slug = encodeURIComponent(String(fileTitle || "").replace(/ /g, "_"));
+    return "https:" + sl + sl + (langCode || "en") + dot + "wikipedia" + dot + "org" + sl + "wiki" + sl + slug;
+}
+
+function rebuild_track_info_bio_lines() {
+    const m = get_track_info_modal_layout(window.Width, window.Height);
+    const boxW = (m && m.bioBodyRect && m.bioBodyRect.w > 0) ? m.bioBodyRect.w : m.bodyRect.w;
+    const textW = Math.max(120, boxW - 24);
+    const photoOffX = trackInfoBioPhotoBmp ? (trackInfoBioPhotoBmp.Width + 10) : 0;
+    const photoClearH = trackInfoBioPhotoBmp ? (trackInfoBioPhotoBmp.Height + 6) : 0;
+    trackInfoBioLines = wrap_bio_text_with_photo(trackInfoBioRaw, textW, photoOffX, photoClearH, m.lineH, trackInfoBioGallery);
+}
+
+function wrap_bio_text_with_photo(rawText, fullWidth, photoOffsetX, photoClearH, lineH, galleryItems) {
     const out = new Array();
     const clean = String(rawText || "").replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim();
     if (!clean)
@@ -4132,6 +4233,23 @@ function wrap_bio_text_with_photo(rawText, fullWidth, photoOffsetX, photoClearH,
     const g = tmp.GetGraphics();
     const paras = clean.split("\n");
     const narrowW = Math.max(80, fullWidth - photoOffsetX);
+
+    const gal = Array.isArray(galleryItems) ? galleryItems : new Array();
+    const nonEmptyParas = new Array();
+    for (let p = 0; p < paras.length; p++) {
+        if (paras[p].trim() !== "") nonEmptyParas.push(p);
+    }
+    const insertAfterParaMap = {};
+    if (gal.length > 0 && nonEmptyParas.length >= 2) {
+        const step = Math.max(1, Math.floor(nonEmptyParas.length / (gal.length + 1)));
+        for (let gi = 0; gi < gal.length; gi++) {
+            const targetIdx = Math.min(nonEmptyParas.length - 1, (gi + 1) * step - 1);
+            const realParaIdx = nonEmptyParas.at(targetIdx);
+            if (insertAfterParaMap[realParaIdx] === undefined) {
+                insertAfterParaMap[realParaIdx] = gi;
+            }
+        }
+    }
 
     for (let i = 0; i < paras.length; i++) {
         let rem = paras[i].trim();
@@ -4157,12 +4275,200 @@ function wrap_bio_text_with_photo(rawText, fullWidth, photoOffsetX, photoClearH,
                 rem = "";
             }
         }
+        if (insertAfterParaMap[i] !== undefined) {
+            const galIdx = insertAfterParaMap[i];
+            const gItem = gal.at(galIdx);
+            if (gItem && gItem.bmp) {
+                const blockH = gItem.bmp.Height + 24;
+                const slotCount = Math.max(2, Math.ceil(blockH / lineH));
+                for (let s = 0; s < slotCount; s++) {
+                    out.push({
+                        text: "",
+                        sidePhoto: false,
+                        galleryIdx: galIdx,
+                        gallerySlot: s,
+                        gallerySlotsTotal: slotCount
+                    });
+                }
+            }
+        }
     }
     tmp.ReleaseGraphics(g);
     tmp.Dispose();
     return out;
 }
 
+function start_wikipedia_bio_gallery_fetch(langCode, fileTitlesArr) {
+    stop_track_info_bio_gallery_fetch();
+    if (!Array.isArray(fileTitlesArr) || fileTitlesArr.length === 0)
+        return;
+    if (typeof is_internet_allowed === "function" && !is_internet_allowed())
+        return;
+
+    const pageTitleArg = String(fileTitlesArr.at(0) || "").trim();
+    const mainImgArg = String(fileTitlesArr.at(1) || "").trim();
+    if (!pageTitleArg)
+        return;
+
+    const reqId = Date.now() + "_" + Math.floor(Math.random() * 100000);
+    trackInfoBioGalleryReqId = reqId;
+    const tempDir = (typeof SYS_TEMP_DIR !== "undefined" ? SYS_TEMP_DIR : (ROOT_DIR + "Data" + BS));
+    const vbsPath = tempDir + "radobar_bgal_" + reqId + ".vbs";
+    const outPath = tempDir + "radobar_bgal_" + reqId + ".txt";
+
+    const sl = String.fromCharCode(47);
+    const dot = String.fromCharCode(46);
+    const proto = "https:" + sl + sl;
+    const apiUrl = proto + (langCode || "en") + dot + "wikipedia" + dot + "org" + sl + "w" + sl + "api" + dot + "php?action=query&generator=images&gimlimit=20&prop=imageinfo&iiprop=url&iiurlwidth=360&utf8=1&format=json&titles=" + encodeURIComponent(pageTitleArg);
+    const appVer = (typeof load_radobar_config === "function" && load_radobar_config().version) || "1.0";
+    const userAgentStr = "Radobar" + sl + appVer;
+
+    const vbsLines = [
+        'On Error Resume Next',
+        'Set http = CreateObject("WinHttp.WinHttpRequest.5.1")',
+        'http.Option(9) = 2048',
+        'http.SetTimeouts 4000, 4000, 6500, 6500',
+        'http.Open "GET", "' + apiUrl + '", False',
+        'http.SetRequestHeader "User-Agent", "' + userAgentStr + '"',
+        'http.SetRequestHeader "Api-User-Agent", "' + userAgentStr + '"',
+        'http.Send',
+        'jsonTxt = ""',
+        'If Err.Number = 0 And http.Status = 200 Then',
+        '    Set stm = CreateObject("ADODB.Stream")',
+        '    stm.Type = 1',
+        '    stm.Open',
+        '    stm.Write http.ResponseBody',
+        '    stm.Position = 0',
+        '    stm.Type = 2',
+        '    stm.Charset = "utf-8"',
+        '    jsonTxt = stm.ReadText',
+        '    stm.Close',
+        'End If',
+        'bs = Chr(92)',
+        'qt = Chr(34)',
+        'Set re = New RegExp',
+        're.Pattern = qt & "thumburl" & qt & bs & "s*:" & bs & "s*" & qt & "([^" & qt & "]+)" & qt',
+        're.IgnoreCase = True',
+        're.Global = True',
+        'Set m = re.Execute(jsonTxt)',
+        'savedList = ""',
+        'savedCnt = 0',
+        'For idx = 0 To m.Count - 1',
+        '    If savedCnt >= 4 Then Exit For',
+        '    u = Replace(m(idx).SubMatches(0), bs & "/", "/")',
+        '    uLow = LCase(u)',
+        '    If InStr(uLow, ".svg") = 0 And InStr(uLow, "flag_of_") = 0 And InStr(uLow, "logo") = 0 And InStr(uLow, "icon") = 0 And InStr(uLow, "padlock") = 0 And InStr(uLow, "ambox") = 0 Then',
+        '        dst = "' + tempDir + 'radobar_bgal_' + reqId + '_" & savedCnt & ".jpg"',
+        '        Err.Clear',
+        '        Set h2 = CreateObject("WinHttp.WinHttpRequest.5.1")',
+        '        h2.SetTimeouts 4000, 4000, 6500, 6500',
+        '        h2.Open "GET", u, False',
+        '        h2.SetRequestHeader "User-Agent", "' + userAgentStr + '"',
+        '        h2.Send',
+        '        If Err.Number = 0 And h2.Status = 200 Then',
+        '            Set s2 = CreateObject("ADODB.Stream")',
+        '            s2.Type = 1',
+        '            s2.Open',
+        '            s2.Write h2.ResponseBody',
+        '            If s2.Size > 512 Then',
+        '                s2.SaveToFile dst, 2',
+        '                savedList = savedList & savedCnt & "|"',
+        '                savedCnt = savedCnt + 1',
+        '            End If',
+        '            s2.Close',
+        '        End If',
+        '    End If',
+        'Next',
+        'Set outStm = CreateObject("ADODB.Stream")',
+        'outStm.Type = 2',
+        'outStm.Charset = "utf-8"',
+        'outStm.Open',
+        'outStm.WriteText savedList & vbLf & jsonTxt',
+        'outStm.SaveToFile "' + outPath + '.tmp", 2',
+        'outStm.Close',
+        'Set fsoMove = CreateObject("Scripting.FileSystemObject")',
+        'If fsoMove.FileExists("' + outPath + '") Then fsoMove.DeleteFile "' + outPath + '", True',
+        'fsoMove.MoveFile "' + outPath + '.tmp", "' + outPath + '"'
+    ];
+
+    try {
+        utils.WriteTextFile(vbsPath, vbsLines.join("\r\n"));
+        const wsh = new ActiveXObject("WScript.Shell");
+        wsh.Run('wscript.exe ' + sl + sl + 'B ' + sl + sl + 'Nologo "' + vbsPath + '"', 0, false);
+        let ticks = 0;
+        trackInfoBioGalleryTimer = window.SetInterval(function () {
+            ticks++;
+            if (!trackInfoModalOpen) {
+                stop_track_info_bio_gallery_fetch();
+                return;
+            }
+            if (utils.IsFile(outPath)) {
+                let raw = "";
+                try { raw = String(utils.ReadTextFile(outPath) || "").replace(/^\uFEFF/, ""); } catch (e) { }
+                const nl = raw.indexOf("\n");
+                const jsonPart = (nl >= 0 ? raw.slice(nl + 1) : "").trim();
+                const urlMap = {};
+                const titleListOrdered = new Array();
+                if (jsonPart) {
+                    try {
+                        const parsed = JSON.parse(jsonPart);
+                        const pages = parsed && parsed.query && parsed.query.pages;
+                        if (pages) {
+                            const pKeys = Object.keys(pages);
+                            for (let k = 0; k < pKeys.length; k++) {
+                                const po = pages[pKeys.at(k)];
+                                if (po && po.title && is_wiki_article_photo_file(po.title, mainImgArg) && Array.isArray(po.imageinfo) && po.imageinfo.length > 0) {
+                                    const ii = po.imageinfo.at(0);
+                                    urlMap[po.title] = String(ii.descriptionurl || build_wiki_file_page_url(langCode, po.title));
+                                    titleListOrdered.push(po.title);
+                                    if (titleListOrdered.length >= 4) break;
+                                }
+                            }
+                        }
+                    } catch (e) { }
+                }
+                const loadedItems = new Array();
+                for (let g = 0; g < 4; g++) {
+                    const imgFile = tempDir + "radobar_bgal_" + reqId + "_" + g + ".jpg";
+                    if (utils.IsFile(imgFile)) {
+                        const rawBmp = load_image_unlocked(imgFile);
+                        if (rawBmp) {
+                            const maxW = 240;
+                            const maxH = 148;
+                            const sc = Math.min(1, Math.min(maxW / rawBmp.Width, maxH / rawBmp.Height));
+                            const resized = rawBmp.Resize(
+                                Math.max(1, Math.round(rawBmp.Width * sc)),
+                                Math.max(1, Math.round(rawBmp.Height * sc))
+                            );
+                            if (resized !== rawBmp && typeof rawBmp.Dispose === "function") {
+                                try { rawBmp.Dispose(); } catch (e) { }
+                            }
+                            const fTitle = titleListOrdered.at(g) || "";
+                            loadedItems.push({
+                                bmp: resized,
+                                title: fTitle,
+                                caption: format_wiki_file_caption(fTitle),
+                                url: urlMap[fTitle] || build_wiki_file_page_url(langCode, fTitle),
+                                rect: null
+                            });
+                        }
+                    }
+                }
+                stop_track_info_bio_gallery_fetch();
+                if (loadedItems.length > 0) {
+                    clear_track_info_bio_gallery();
+                    trackInfoBioGallery = loadedItems;
+                    rebuild_track_info_bio_lines();
+                    window.Repaint();
+                }
+            } else if (ticks >= 220) {
+                stop_track_info_bio_gallery_fetch();
+            }
+        }, 60);
+    } catch (e) {
+        stop_track_info_bio_gallery_fetch();
+    }
+}
 function draw_justified_bio_line(gr, text, fontObj, col, x, y, maxW, lineH) {
     const words = String(text || "").trim().split(/\s+/);
     if (words.length <= 1) {
@@ -4204,15 +4510,19 @@ function apply_resized_bio_photo(srcBmp) {
 }
 
 function set_track_info_bio(rawText, pageUrl, photoBmp, activeLang) {
-    const cleanedWiki = String(rawText || "")
+    const withoutFooters = String(rawText || "")
+        .replace(/\n={2,}\s*(?:Примечания|Ссылки|Литература|Источники|См\.\s*также|Дискография|Фильмография|Видеография|Туры|Награды(?:\s+и\s+номинации)?|(?:Концертная\s+)?[Вв]ременная\s+шкала|Хронология|References|External\s+links|Further\s+reading|See\s+also|Notes|Citations|Discography|Filmography|Videography|Tours|Awards(?:\s+and\s+nominations)?|Timeline|Band\s+members\s+timeline)\s*={2,}[\s\S]*$/i, "");
+    const cleanedWiki = withoutFooters
         .replace(/[\u00A0\u2009\u202F]/g, " ")
         .replace(/&mdash;|&ndash;|\u2014/g, "\u2013")
-        .replace(/^={2,}\s*(.+?)\s*={2,}\s*$/gm, "$1:")
+        .replace(/^\s*[\u2191\^]\s*.*$/gm, "")
+        .replace(/^={2,}\s*(.+?)\s*={2,}\s*$/gm, "\n$1:")
         .replace(/"([^"\n]+)"/g, function (_, inner) { return '"' + inner.replace(/^\s+|\s+$/g, "") + '"'; })
-        .replace(/([A-Za-zА-Яа-яЁё0-9,;:])("[^"\n]+")/g, "$1 $2")
-        .replace(/([A-Za-zА-Яа-яЁё0-9,;:])([«“])/g, "$1 $2")
+        .replace(/([^\s\(\[\{\n"«“])("[^"\n]+")/g, "$1 $2")
+        .replace(/([^\s\(\[\{\n"«“])([«“])/g, "$1 $2")
         .replace(/\s+([»”])/g, "$1")
         .replace(/\n{3,}/g, "\n\n")
+        .replace(/(?:\n+[^\n:]{1,60}:)+\s*$/g, "")
         .trim();
     trackInfoBioRaw = cleanedWiki;
     trackInfoBioUrl = String(pageUrl || "").trim();
@@ -4224,13 +4534,9 @@ function set_track_info_bio(rawText, pageUrl, photoBmp, activeLang) {
         trackInfoSelFocus = -1;
     }
     apply_resized_bio_photo(photoBmp);
-    const m = get_track_info_modal_layout(window.Width, window.Height);
-    const boxW = (m && m.bioBodyRect && m.bioBodyRect.w > 0) ? m.bioBodyRect.w : m.bodyRect.w;
-    const textW = Math.max(120, boxW - 24);
-    const photoOffX = trackInfoBioPhotoBmp ? (trackInfoBioPhotoBmp.Width + 10) : 0;
-    const photoClearH = trackInfoBioPhotoBmp ? (trackInfoBioPhotoBmp.Height + 6) : 0;
-    trackInfoBioLines = wrap_bio_text_with_photo(trackInfoBioRaw, textW, photoOffX, photoClearH, m.lineH);
+    rebuild_track_info_bio_lines();
     if (trackInfoBioLines.length > 0) {
+
         trackInfoBioAlpha = 0;
         start_track_info_fade_timer();
     } else {
@@ -4275,14 +4581,34 @@ function get_dict_list_for_lang(langCode, keyName) {
     return out;
 }
 
-function is_wiki_extract_relevant(extractText, minLen, requireMusic, pageTitle, articleLang) {
-    const clean = String(extractText || "").trim();
+function is_wiki_page_disambig(pObj, disambigMarkers) {
+    if (!pObj || typeof pObj !== "object")
+        return true;
+    if (pObj.pageprops && Object.prototype.hasOwnProperty.call(pObj.pageprops, "disambiguation"))
+        return true;
+    const txt = String(pObj.extract || "");
+    if (!txt)
+        return true;
+    if (Array.isArray(disambigMarkers)) {
+        for (let i = 0; i < disambigMarkers.length; i++) {
+            const mk = String(disambigMarkers.at(i) || "").trim();
+            if (mk && txt.indexOf(mk) >= 0)
+                return true;
+        }
+    }
+    return false;
+}
+
+function is_wiki_page_relevant(pObj, minLen, requireMusic, articleLang) {
+    if (!pObj || typeof pObj !== "object" || Object.prototype.hasOwnProperty.call(pObj, "missing"))
+        return false;
+    const clean = String(pObj.extract || "").trim();
     if (clean.length < minLen)
         return false;
     if (!requireMusic)
         return true;
     const lg = String(articleLang || "en").toLowerCase();
-    const titleLow = String(pageTitle || "").toLowerCase();
+    const titleLow = String(pObj.title || "").toLowerCase();
     const sufList = get_dict_list_for_lang(lg, "wiki_disambig_suffixes");
     for (let s = 0; s < sufList.length; s++) {
         const suf = String(sufList.at(s) || "").trim().toLowerCase();
@@ -4290,15 +4616,121 @@ function is_wiki_extract_relevant(extractText, minLen, requireMusic, pageTitle, 
             return true;
         }
     }
-    const introLow = clean.slice(0, 900).toLowerCase();
-    const kwList = get_dict_list_for_lang(lg, "wiki_music_keywords");
-    for (let i = 0; i < kwList.length; i++) {
-        const kw = String(kwList.at(i) || "").trim().toLowerCase();
-        if (kw && introLow.indexOf(kw) >= 0) {
-            return true;
+    if (Array.isArray(pObj.categories) && pObj.categories.length > 0) {
+        const catRoots = get_dict_list_for_lang(lg, "wiki_artist_categories");
+        for (let c = 0; c < pObj.categories.length; c++) {
+            const cObj = pObj.categories.at(c);
+            const cTitle = String((cObj && cObj.title) || "").toLowerCase();
+            if (!cTitle)
+                continue;
+            for (let k = 0; k < catRoots.length; k++) {
+                const root = String(catRoots.at(k) || "").trim().toLowerCase();
+                if (root && cTitle.indexOf(root) >= 0) {
+                    return true;
+                }
+            }
         }
     }
     return false;
+}
+
+function is_wiki_title_matching_artist(pageTitle, artistName, strictMode) {
+    if (!strictMode)
+        return true;
+    const tClean = clean_match_text(pageTitle);
+    const aClean = clean_match_text(artistName);
+    if (!tClean || !aClean)
+        return false;
+    if (tClean === aClean)
+        return true;
+    const aTokens = aClean.split(" ");
+    const tTokens = tClean.split(" ");
+    const sigA = new Array();
+    for (let i = 0; i < aTokens.length; i++) {
+        const tok = aTokens.at(i);
+        if (!tok || tok === "the" || tok === "dj" || tok.length < 2)
+            continue;
+        sigA.push(tok);
+    }
+    if (sigA.length === 0) {
+        return tClean === aClean;
+    }
+    for (let j = 0; j < sigA.length; j++) {
+        if (tTokens.indexOf(sigA.at(j)) < 0)
+            return false;
+    }
+    let extraTitleWords = 0;
+    for (let k = 0; k < tTokens.length; k++) {
+        const tTok = tTokens.at(k);
+        if (!tTok || tTok === "the" || tTok === "dj" || tTok.length < 2)
+            continue;
+        if (sigA.indexOf(tTok) < 0) {
+            extraTitleWords++;
+        }
+    }
+    return extraTitleWords === 0;
+}
+
+function split_collab_artists_list(artistName) {
+    const src = String(artistName || "").trim();
+    if (!src)
+        return new Array();
+    const unified = src
+        .replace(/\s+(?:feat\.?|ft\.?|featuring|vs\.?|versus|pres\.?|presents|with|при\s+уч\.?)\s+/gi, " , ")
+        .replace(/\s+(?:&|and|и|\+|[x×])\s+/gi, " , ")
+        .replace(/[;]/g, " , ");
+    const parts = unified.split(",");
+    const out = new Array();
+    for (let i = 0; i < parts.length; i++) {
+        const p = String(parts.at(i) || "").replace(/\s*[\(\[][^\)\]]*[\)\]]/g, " ").replace(/\s+/g, " ").trim();
+        if (p && p.toLowerCase() !== src.toLowerCase() && out.indexOf(p) < 0) {
+            out.push(p);
+        }
+    }
+    return out;
+}
+
+function pick_best_wiki_page(pagesObj, preferredTitles, minLen, requireMusic, articleLang, disambigMarkers, artistName, strictSearchTitle, fromSearchStep) {
+    if (!pagesObj || typeof pagesObj !== "object")
+        return null;
+    const pageKeys = Object.keys(pagesObj);
+    const validPages = new Array();
+    for (let i = 0; i < pageKeys.length; i++) {
+        const pObj = pagesObj[pageKeys.at(i)];
+        if (!pObj || typeof pObj !== "object" || Object.prototype.hasOwnProperty.call(pObj, "missing"))
+            continue;
+        if (is_wiki_page_disambig(pObj, disambigMarkers)) {
+            if (typeof dbg_log === "function") {
+                dbg_log("WIKI page=" + JSON.stringify(pObj.title || "") + " | disambig=1 | rel=0");
+            }
+            continue;
+        }
+        const titleOk = !fromSearchStep || is_wiki_title_matching_artist(pObj.title, artistName, strictSearchTitle);
+        const isRel = titleOk && is_wiki_page_relevant(pObj, minLen, requireMusic, articleLang);
+        if (typeof dbg_log === "function") {
+            const catCnt = Array.isArray(pObj.categories) ? pObj.categories.length : 0;
+            dbg_log("WIKI page=" + JSON.stringify(pObj.title || "") + " | len=" + String(pObj.extract || "").trim().length + " | cats=" + catCnt + " | titleOk=" + (titleOk ? 1 : 0) + " | rel=" + (isRel ? 1 : 0));
+        }
+        if (isRel) {
+            validPages.push(pObj);
+        }
+    }
+    if (validPages.length === 0)
+        return null;
+    if (Array.isArray(preferredTitles) && preferredTitles.length > 0) {
+        for (let t = 0; t < preferredTitles.length; t++) {
+            const prefLow = String(preferredTitles.at(t) || "").trim().toLowerCase();
+            if (!prefLow)
+                continue;
+            for (let v = 0; v < validPages.length; v++) {
+                const cand = validPages.at(v);
+                if (String(cand.title || "").trim().toLowerCase() === prefLow) {
+                    return cand;
+                }
+            }
+        }
+    }
+    return validPages.at(0);
 }
 
 function build_wiki_api_url(wikiCfg, pathKey, langCode, encodedQuery, exChars, thumbSz) {
@@ -4308,8 +4740,8 @@ function build_wiki_api_url(wikiCfg, pathKey, langCode, encodedQuery, exChars, t
     const rawHost = String((wikiCfg && wikiCfg.host) || ("{lang}" + dot + "wikipedia" + dot + "org")).trim();
     const host = rawHost.split("{lang}").join(langCode);
     const fullHost = (host.indexOf("://") >= 0) ? host : (proto + host);
-    const defaultQueryPath = sl + "w" + sl + "api" + dot + "php?action=query&prop=extracts%7Cpageimages%7Cpageprops&explaintext=1&exchars={extract_chars}&pithumbsize={thumb_size}&redirects=1&format=json&titles={query}";
-    const defaultSearchPath = sl + "w" + sl + "api" + dot + "php?action=query&list=search&srlimit=3&srnamespace=0&format=json&srsearch={query}";
+    const defaultQueryPath = sl + "w" + sl + "api" + dot + "php?action=query&prop=extracts%7Cpageimages%7Cpageprops%7Ccategories&cllimit=50&clshow=!hidden&exlimit=max&explaintext=1&pithumbsize={thumb_size}&redirects=1&utf8=1&format=json&titles={query}";
+    const defaultSearchPath = sl + "w" + sl + "api" + dot + "php?action=query&list=search&srlimit=5&srnamespace=0&utf8=1&format=json&srsearch={query}";
     let tpl = String((wikiCfg && wikiCfg[pathKey]) || (pathKey === "search_path" ? defaultSearchPath : defaultQueryPath));
     tpl = tpl
         .split("{lang}").join(langCode)
@@ -4319,374 +4751,705 @@ function build_wiki_api_url(wikiCfg, pathKey, langCode, encodedQuery, exChars, t
     return fullHost + (tpl.charAt(0) === sl ? tpl : (sl + tpl));
 }
 
-function start_wikipedia_bio_fetch(artist, explicitLang, isFallbackPass) {
-    stop_track_info_bio_fetch();
-    trackInfoBioOffline = false;
-    const primaryArtist = (typeof extract_primary_artist === "function")
-        ? extract_primary_artist(artist)
-        : String(artist || "").split(";").shift().split(",").shift().trim();
-    if (!primaryArtist) {
-        set_track_info_bio("", "", null, "");
-        return;
-    }
+function normalize_wiki_artist_punct(rawArtist) {
+    return String(rawArtist || "")
+        .replace(/[\u2024\u2027\u00B7\u2219\uFF0E]/g, ".")
+        .replace(/[\u2010\u2011\u2012\u2013\u2014\u2015\u2212]/g, "-")
+        .replace(/[\u2018\u2019\u02BC\uFF07]/g, "'")
+        .replace(/\s+/g, " ")
+        .trim();
+}
 
-    const wikiCfg = (typeof get_search_api_config === "function") ? get_search_api_config("wikipedia") : null;
-    if (wikiCfg && wikiCfg.enabled === false) {
-        set_track_info_bio("", "", null, "");
-        return;
-    }
-
-    const uiRawLang = (typeof uiTheme !== "undefined" && uiTheme && uiTheme.lang) ? String(uiTheme.lang).trim().toLowerCase() : "en";
-    const uiLangCode = uiRawLang.replace(/[^a-z0-9-]/g, "") || "en";
-    const cfgFallbackLang = String((wikiCfg && wikiCfg.fallback_lang) || "en").trim().toLowerCase();
-    const extraLangs = (wikiCfg && Array.isArray(wikiCfg.extra_fallback_langs)) ? wikiCfg.extra_fallback_langs : new Array();
-    let fallbackLang = cfgFallbackLang;
-    if (uiLangCode === cfgFallbackLang && extraLangs.length > 0) {
-        fallbackLang = String(extraLangs[0] || "").trim().toLowerCase();
-    }
-    const targetLang = explicitLang ? String(explicitLang).trim().toLowerCase() : (trackInfoBioForcedLang || uiLangCode);
-    const canTryFallback = Boolean(!isFallbackPass && !explicitLang && !trackInfoBioForcedLang && fallbackLang && targetLang !== fallbackLang);
-
-    const cacheKey = get_bio_cache_key(targetLang, primaryArtist);
-    if (cacheKey && Object.prototype.hasOwnProperty.call(trackInfoBioCache, cacheKey)) {
-        const cached = trackInfoBioCache[cacheKey];
-        if (cached && cached.text) {
-            set_track_info_bio(cached.text, cached.url, cached.photo, cached.lang || targetLang);
-            return;
-        }
-        if (cached && cached.empty && canTryFallback) {
-            start_wikipedia_bio_fetch(primaryArtist, fallbackLang, true);
-            return;
-        }
-    }
-
-    if (typeof is_internet_allowed === "function" && !is_internet_allowed()) {
-        trackInfoBioOffline = true;
-        set_track_info_bio("", "", null, "");
-        return;
-    }
-
-    trackInfoBioLoading = true;
-    if (!isFallbackPass) {
-        trackInfoBioStartMs = Date.now();
-    }
-    update_track_info_spin_timer();
-    trackInfoBioRaw = "";
-    trackInfoBioUrl = "";
-    trackInfoBioLines = new Array();
-    clear_track_info_bio_photo();
-
-    const reqId = Date.now() + "_" + Math.floor(Math.random() * 100000);
-    trackInfoBioReqId = reqId;
-    const tempDir = (typeof SYS_TEMP_DIR !== "undefined" ? SYS_TEMP_DIR : (ROOT_DIR + "Data" + BS));
-    const vbsPath = tempDir + "radobar_bio_" + reqId + ".vbs";
-    const outPath = tempDir + "radobar_bio_" + reqId + ".txt";
-    const imgOutPath = tempDir + "radobar_bio_" + reqId + ".jpg";
-
-    const sl = String.fromCharCode(47);
-    const dot = String.fromCharCode(46);
-    const proto = "https:" + sl + sl;
-
-    const exChars = (wikiCfg && wikiCfg.extract_chars) ? Number(wikiCfg.extract_chars) : 3000;
-    const thumbSz = (wikiCfg && wikiCfg.thumb_size) ? Number(wikiCfg.thumb_size) : 240;
-    const minExtractLen = (wikiCfg && wikiCfg.min_extract_len !== undefined) ? Number(wikiCfg.min_extract_len) : 110;
-    const requireMusicCtx = (wikiCfg && wikiCfg.require_music_context !== undefined) ? Boolean(wikiCfg.require_music_context) : true;
-    const appVer = (typeof load_radobar_config === "function" && load_radobar_config().version) || "1.0";
-    const userAgentStr = String((wikiCfg && wikiCfg.user_agent) || ("Radobar" + sl + appVer));
-    const rawSteps = (wikiCfg && Array.isArray(wikiCfg.steps) && wikiCfg.steps.length > 0)
-        ? wikiCfg.steps.slice().sort(function (a, b) { return (Number(a.priority) || 99) - (Number(b.priority) || 99); })
-        : [
-            { mode: "exact", template: "{artist}" },
-            { mode: "disambig", template: "{artist} {suffix}" },
-            { mode: "search", template: "\"{artist}\"" }
-        ];
-
-    const lg = targetLang;
-    const queryPrefix = build_wiki_api_url(wikiCfg, "query_path", lg, "", exChars, thumbSz);
-    const suffixes = get_dict_list_for_lang(lg, "wiki_disambig_suffixes");
-    const hintList = get_dict_list_for_lang(lg, "wiki_search_hint");
-    const hint = hintList.length > 0 ? hintList.at(0) : "";
-    const allDisambigMarkers = get_dict_list_for_lang(lg, "wiki_disambig_markers");
-
-    const candidates = new Array();
-    for (let st = 0; st < rawSteps.length; st++) {
-        const step = rawSteps[st];
-        const mode = String(step.mode || "exact");
-        const tpl = String(step.template || "{artist}");
-        if (mode === "exact") {
-            const qTitle = tpl.split("{artist}").join(primaryArtist).trim();
-            if (qTitle) {
-                const u = build_wiki_api_url(wikiCfg, "query_path", lg, encodeURIComponent(qTitle), exChars, thumbSz);
-                candidates.push({ lang: lg, kind: "title", url: u, qPrefix: queryPrefix });
-            }
-        } else if (mode === "disambig") {
-            for (let s = 0; s < suffixes.length; s++) {
-                const suf = String(suffixes[s] || "").trim();
-                if (suf) {
-                    const qTitle = tpl.split("{artist}").join(primaryArtist).split("{suffix}").join(suf).trim();
-                    const u = build_wiki_api_url(wikiCfg, "query_path", lg, encodeURIComponent(qTitle), exChars, thumbSz);
-                    candidates.push({ lang: lg, kind: "title", url: u, qPrefix: queryPrefix });
-                }
-            }
-        } else if (mode === "search") {
-            const qSearch = tpl.split("{artist}").join(primaryArtist).split("{search_hint}").join(hint).trim();
-            if (qSearch) {
-                const u = build_wiki_api_url(wikiCfg, "search_path", lg, encodeURIComponent(qSearch), exChars, thumbSz);
-                candidates.push({ lang: lg, kind: "search", url: u, qPrefix: queryPrefix });
-            }
-        }
-    }
-
-    const vbsMarkersArr = new Array();
-    for (let mkIdx = 0; mkIdx < allDisambigMarkers.length; mkIdx++) {
-        const mkClean = String(allDisambigMarkers[mkIdx] || "").split('"').join("").trim();
-        if (mkClean) {
-            vbsMarkersArr.push('"' + mkClean + '"');
-        }
-    }
-
-    const vbsLines = [
-        'On Error Resume Next',
-        'Function HttpGetUtf8(u)',
-        '    HttpGetUtf8 = ""',
-        '    Err.Clear',
-        '    Set http = CreateObject("WinHttp.WinHttpRequest.5.1")',
-        '    http.Option(9) = 2048',
-        '    http.SetTimeouts 4000, 4000, 6500, 6500',
-        '    http.Open "GET", u, False',
-        '    http.SetRequestHeader "User-Agent", "' + userAgentStr + '"',
-        '    http.SetRequestHeader "Api-User-Agent", "' + userAgentStr + '"',
-        '    http.Send',
-        '    If Err.Number = 0 And http.Status = 200 Then',
-        '        Set stm = CreateObject("ADODB.Stream")',
-        '        stm.Type = 1',
-        '        stm.Open',
-        '        stm.Write http.ResponseBody',
-        '        stm.Position = 0',
-        '        stm.Type = 2',
-        '        stm.Charset = "utf-8"',
-        '        HttpGetUtf8 = stm.ReadText',
-        '        stm.Close',
-        '    End If',
-        'End Function',
-        'Function IsDisambigExtract(t)',
-        '    IsDisambigExtract = False',
-        '    If InStr(1, t, Chr(34) & "disambiguation" & Chr(34), 1) > 0 Then',
-        '        IsDisambigExtract = True',
-        '        Exit Function',
-        '    End If',
-        '    markers = Array(' + vbsMarkersArr.join(", ") + ')',
-        '    For idx = 0 To UBound(markers)',
-        '        If markers(idx) <> "" And InStr(1, t, markers(idx), 1) > 0 Then',
-        '            IsDisambigExtract = True',
-        '            Exit Function',
-        '        End If',
-        '    Next',
-        'End Function',
-        'Function FetchWikiQuery(u)',
-        '    FetchWikiQuery = ""',
-        '    txt = HttpGetUtf8(u)',
-        '    If txt <> "" And InStr(txt, Chr(34) & "extract" & Chr(34) & ":" & Chr(34)) > 0 And InStr(txt, Chr(34) & "missing" & Chr(34) & ":") = 0 Then',
-        '        If Not IsDisambigExtract(txt) Then',
-        '            FetchWikiQuery = txt',
-        '        End If',
-        '    End If',
-        'End Function',
-        'Function EncodeUriSimple(s)',
-        '    EncodeUriSimple = ""',
-        '    If s = "" Then Exit Function',
-        '    Set stm = CreateObject("ADODB.Stream")',
-        '    stm.Type = 2',
-        '    stm.Charset = "utf-8"',
-        '    stm.Open',
-        '    stm.WriteText s',
-        '    stm.Position = 0',
-        '    stm.Type = 1',
-        '    If stm.Size > 3 Then stm.Position = 3',
-        '    res = ""',
-        '    Do While Not stm.EOS',
-        '        bArr = stm.Read(1)',
-        '        bVal = AscB(bArr)',
-        '        If (bVal >= 48 And bVal <= 57) Or (bVal >= 65 And bVal <= 90) Or (bVal >= 97 And bVal <= 122) Or bVal = 45 Or bVal = 95 Or bVal = 46 Or bVal = 126 Then',
-        '            res = res & Chr(bVal)',
-        '        ElseIf bVal = 32 Then',
-        '            res = res & "%20"',
-        '        Else',
-        '            res = res & "%" & Right("0" & Hex(bVal), 2)',
-        '        End If',
-        '    Loop',
-        '    stm.Close',
-        '    EncodeUriSimple = res',
-        'End Function',
-        'Function SearchAndFetchWiki(searchUrl, qPrefix)',
-        '    SearchAndFetchWiki = ""',
-        '    sJson = HttpGetUtf8(searchUrl)',
-        '    If sJson <> "" Then',
-        '        bs = Chr(92)',
-        '        qt = Chr(34)',
-        '        Set re = New RegExp',
-        '        re.Pattern = qt & "title" & qt & bs & "s*:" & bs & "s*" & qt & "([^" & qt & "]+)" & qt',
-        '        re.IgnoreCase = True',
-        '        re.Global = True',
-        '        Set m = re.Execute(sJson)',
-        '        For idx = 0 To m.Count - 1',
-        '            foundTitle = Replace(m(idx).SubMatches(0), bs & qt, qt)',
-        '            If foundTitle <> "" Then',
-        '                candRes = FetchWikiQuery(qPrefix & EncodeUriSimple(foundTitle))',
-        '                If candRes <> "" Then',
-        '                    SearchAndFetchWiki = candRes',
-        '                    Exit For',
-        '                End If',
-        '            End If',
-        '        Next',
-        '    End If',
-        'End Function',
-        'Sub DownloadThumb(jsonTxt, dst)',
-        '    bs = Chr(92)',
-        '    qt = Chr(34)',
-        '    Set re = New RegExp',
-        '    re.Pattern = qt & "thumbnail" & qt & bs & "s*:" & bs & "s*" & bs & "{" & bs & "s*" & qt & "source" & qt & bs & "s*:" & bs & "s*" & qt & "([^" & qt & "]+)" & qt',
-        '    re.IgnoreCase = True',
-        '    Set m = re.Execute(jsonTxt)',
-        '    If m.Count > 0 Then',
-        '        u = Replace(m(0).SubMatches(0), bs & "/", "/")',
-        '        Err.Clear',
-        '        Set http = CreateObject("WinHttp.WinHttpRequest.5.1")',
-        '        http.SetTimeouts 4000, 4000, 6500, 6500',
-        '        http.Open "GET", u, False',
-        '        http.SetRequestHeader "User-Agent", "' + userAgentStr + '"',
-        '        http.Send',
-        '        If Err.Number = 0 And http.Status = 200 Then',
-        '            Set stm = CreateObject("ADODB.Stream")',
-        '            stm.Type = 1',
-        '            stm.Open',
-        '            stm.Write http.ResponseBody',
-        '            If stm.Size > 512 Then',
-        '                stm.SaveToFile dst, 2',
-        '            End If',
-        '            stm.Close',
-        '        End If',
-        '    End If',
-        'End Sub',
-        'resText = ""',
-        'usedLang = ""'
-    ];
-    for (let cIdx = 0; cIdx < candidates.length; cIdx++) {
-        const cand = candidates[cIdx];
-        if (cand.kind === "search") {
-            vbsLines.push(
-                'If resText = "" Then',
-                '    resText = SearchAndFetchWiki("' + cand.url + '", "' + cand.qPrefix + '")',
-                '    If resText <> "" Then usedLang = "' + cand.lang + '"',
-                'End If'
-            );
-        } else {
-            vbsLines.push(
-                'If resText = "" Then',
-                '    resText = FetchWikiQuery("' + cand.url + '")',
-                '    If resText <> "" Then usedLang = "' + cand.lang + '"',
-                'End If'
-            );
-        }
-    }
-    const tmpOutPath = outPath + ".tmp";
-    vbsLines.push(
-        'If resText <> "" Then Call DownloadThumb(resText, "' + imgOutPath + '")',
-        'Set outStm = CreateObject("ADODB.Stream")',
-        'outStm.Type = 2',
-        'outStm.Charset = "utf-8"',
-        'outStm.Open',
-        'outStm.WriteText usedLang & vbLf & resText',
-        'outStm.SaveToFile "' + tmpOutPath + '", 2',
-        'outStm.Close',
-        'Set fsoMove = CreateObject("Scripting.FileSystemObject")',
-        'If fsoMove.FileExists("' + outPath + '") Then fsoMove.DeleteFile "' + outPath + '", True',
-        'fsoMove.MoveFile "' + tmpOutPath + '", "' + outPath + '"'
-    );
+function start_wikipedia_bio_fetch(artist, explicitLang, isFallbackPass, isExactWikiTitle) {
     try {
-        utils.WriteTextFile(vbsPath, vbsLines.join("\r\n"));
-        const wsh = new ActiveXObject("WScript.Shell");
-        wsh.Run('wscript.exe ' + sl + sl + 'B ' + sl + sl + 'Nologo "' + vbsPath + '"', 0, false);
-        let ticks = 0;
-        trackInfoBioFetchTimer = window.SetInterval(function () {
-            ticks++;
-            if (!trackInfoModalOpen) {
-                stop_track_info_bio_fetch();
+        stop_track_info_bio_fetch();
+        trackInfoBioOffline = false;
+        const rawExtracted = isExactWikiTitle
+            ? String(artist || "").trim()
+            : ((typeof extract_primary_artist === "function")
+                ? extract_primary_artist(artist)
+                : String(artist || "").split(";").shift().split(",").shift().trim());
+        const primaryArtist = normalize_wiki_artist_punct(rawExtracted);
+        if (typeof dbg_log === "function") {
+            dbg_log("WIKI start: raw=" + JSON.stringify(artist) + " -> primary=" + JSON.stringify(primaryArtist) + " | lang=" + (explicitLang || "auto") + " | fbPass=" + (isFallbackPass ? 1 : 0));
+        }
+        if (!primaryArtist) {
+            set_track_info_bio("", "", null, "");
+            return;
+        }
+
+        const wikiCfg = (typeof get_search_api_config === "function") ? get_search_api_config("wikipedia") : null;
+        if (wikiCfg && wikiCfg.enabled === false) {
+            if (typeof dbg_log === "function") dbg_log("WIKI disabled in search.json");
+            set_track_info_bio("", "", null, "");
+            return;
+        }
+
+        const uiRawLang = (typeof uiTheme !== "undefined" && uiTheme && uiTheme.lang) ? String(uiTheme.lang).trim().toLowerCase() : "en";
+        const uiLangCode = uiRawLang.replace(/[^a-z0-9-]/g, "") || "en";
+        const cfgFallbackLang = String((wikiCfg && wikiCfg.fallback_lang) || "en").trim().toLowerCase();
+        const extraLangs = (wikiCfg && Array.isArray(wikiCfg.extra_fallback_langs)) ? wikiCfg.extra_fallback_langs : new Array();
+        let fallbackLang = cfgFallbackLang;
+        if (uiLangCode === cfgFallbackLang && extraLangs.length > 0) {
+            fallbackLang = String(extraLangs[0] || "").trim().toLowerCase();
+        }
+        const targetLang = explicitLang ? String(explicitLang).trim().toLowerCase() : (trackInfoBioForcedLang || uiLangCode);
+        const canTryFallback = Boolean(!isFallbackPass && !explicitLang && !trackInfoBioForcedLang && fallbackLang && targetLang !== fallbackLang);
+
+        const cacheKey = get_bio_cache_key(targetLang, primaryArtist);
+        if (cacheKey && Object.prototype.hasOwnProperty.call(trackInfoBioCache, cacheKey)) {
+            const cached = trackInfoBioCache[cacheKey];
+            if (cached && cached.text) {
+                if (typeof dbg_log === "function") dbg_log("WIKI cache HIT: " + cacheKey + " (len=" + cached.text.length + ")");
+                set_track_info_bio(cached.text, cached.url, cached.photo, cached.lang || targetLang);
                 return;
             }
-            if (utils.IsFile(outPath)) {
-                let rawOut = "";
-                try {
-                    rawOut = String(utils.ReadTextFile(outPath) || "").replace(/^\uFEFF/, "");
-                } catch (e) { }
-                let loadedPhoto = null;
-                if (utils.IsFile(imgOutPath)) {
-                    loadedPhoto = load_image_unlocked(imgOutPath);
+            if (cached && cached.empty) {
+                if (typeof dbg_log === "function") dbg_log("WIKI cache EMPTY: " + cacheKey + " -> fallback=" + canTryFallback);
+                if (canTryFallback) {
+                    start_wikipedia_bio_fetch(artist, fallbackLang, true);
+                    return;
                 }
-                stop_track_info_bio_fetch();
-                const nlIdx = rawOut.indexOf("\n");
-                const resolvedLang = (nlIdx >= 0 ? rawOut.slice(0, nlIdx).trim() : targetLang) || targetLang;
-                const rawJson = (nlIdx >= 0 ? rawOut.slice(nlIdx + 1) : rawOut).trim();
-                let bioExtract = "";
-                let bioPageUrl = "";
-                if (rawJson) {
+                const primLowCached = primaryArtist.toLowerCase();
+                if (trackInfoBioTriedArtists.indexOf(primLowCached) < 0) {
+                    trackInfoBioTriedArtists.push(primLowCached);
+                }
+                const splitDuetsCfg = (wikiCfg && wikiCfg.split_duets !== undefined) ? Boolean(wikiCfg.split_duets) : true;
+                if (splitDuetsCfg) {
+                    const fullSourceArtist = (trackInfoData && trackInfoData.artist) ? trackInfoData.artist : artist;
+                    const duetParts = split_collab_artists_list(fullSourceArtist);
+                    if (duetParts.length > 1) {
+                        for (let dp = 0; dp < duetParts.length; dp++) {
+                            const candMember = duetParts.at(dp);
+                            const candLow = candMember.toLowerCase();
+                            if (candLow === primLowCached || trackInfoBioTriedArtists.indexOf(candLow) >= 0)
+                                continue;
+                            trackInfoBioTriedArtists.push(candLow);
+                            if (typeof dbg_log === "function") dbg_log("WIKI duet fallback -> " + JSON.stringify(candMember));
+                            start_wikipedia_bio_fetch(candMember, trackInfoBioForcedLang, false);
+                            return;
+                        }
+                    }
+                }
+                set_track_info_bio("", "", null, targetLang);
+                return;
+            }
+        }
+
+        if (typeof is_internet_allowed === "function" && !is_internet_allowed()) {
+            trackInfoBioOffline = true;
+            set_track_info_bio("", "", null, "");
+            return;
+        }
+
+        trackInfoBioLoading = true;
+        if (!isFallbackPass) {
+            trackInfoBioStartMs = Date.now();
+        }
+        update_track_info_spin_timer();
+        trackInfoBioRaw = "";
+        trackInfoBioUrl = "";
+        trackInfoBioLines = new Array();
+        clear_track_info_bio_photo();
+
+        const reqId = Date.now() + "_" + Math.floor(Math.random() * 100000);
+        trackInfoBioReqId = reqId;
+        const tempDir = (typeof SYS_TEMP_DIR !== "undefined" ? SYS_TEMP_DIR : (ROOT_DIR + "Data" + BS));
+        const vbsPath = tempDir + "radobar_bio_" + reqId + ".vbs";
+        const outPath = tempDir + "radobar_bio_" + reqId + ".txt";
+        const imgOutPath = tempDir + "radobar_bio_" + reqId + ".jpg";
+
+        const sl = String.fromCharCode(47);
+        const dot = String.fromCharCode(46);
+        const proto = "https:" + sl + sl;
+
+        const exChars = (wikiCfg && wikiCfg.extract_chars) ? Number(wikiCfg.extract_chars) : 3000;
+        const thumbSz = (wikiCfg && wikiCfg.thumb_size) ? Number(wikiCfg.thumb_size) : 240;
+        const minExtractLen = (wikiCfg && wikiCfg.min_extract_len !== undefined) ? Number(wikiCfg.min_extract_len) : 110;
+        const requireMusicCtx = (wikiCfg && wikiCfg.require_music_context !== undefined) ? Boolean(wikiCfg.require_music_context) : true;
+        const strictSearchTitle = (wikiCfg && wikiCfg.strict_search_title !== undefined) ? Boolean(wikiCfg.strict_search_title) : true;
+        const splitDuets = (wikiCfg && wikiCfg.split_duets !== undefined) ? Boolean(wikiCfg.split_duets) : true;
+        const appVer = (typeof load_radobar_config === "function" && load_radobar_config().version) || "1.0";
+        const userAgentStr = String((wikiCfg && wikiCfg.user_agent) || ("Radobar" + sl + appVer)).split('"').join("");
+        const rawSteps = (wikiCfg && Array.isArray(wikiCfg.steps) && wikiCfg.steps.length > 0)
+            ? wikiCfg.steps.slice().sort(function (a, b) { return (Number(a.priority) || 99) - (Number(b.priority) || 99); })
+            : [
+                { mode: "exact", template: "{artist}" },
+                { mode: "disambig", template: "{artist} {suffix}" },
+                { mode: "search", template: "\"{artist}\"" }
+            ];
+
+        const lg = targetLang;
+        const queryPrefix = build_wiki_api_url(wikiCfg, "query_path", lg, "", exChars, thumbSz);
+        const suffixes = get_dict_list_for_lang(lg, "wiki_disambig_suffixes");
+        const hintList = get_dict_list_for_lang(lg, "wiki_search_hint");
+        const hint = hintList.length > 0 ? hintList.at(0) : "";
+        const allDisambigMarkers = get_dict_list_for_lang(lg, "wiki_disambig_markers");
+
+        const rawTrackTitle = (trackInfoData && trackInfoData.title) ? String(trackInfoData.title).trim() : "";
+        const cleanTrackTitle = normalize_wiki_artist_punct(
+            rawTrackTitle.replace(/\s*[\(\[][^\)\]]*[\)\]]/g, " ").replace(/\s+/g, " ").trim()
+        );
+        const candidates = new Array();
+        const batchTitles = new Array();
+        const searchItems = new Array();
+        for (let st = 0; st < rawSteps.length; st++) {
+            const step = rawSteps.at(st);
+            const mode = String(step.mode || "exact");
+            const tpl = String(step.template || "{artist}");
+            if (mode === "exact") {
+                const qTitle = tpl.split("{artist}").join(primaryArtist).trim();
+                if (qTitle && batchTitles.indexOf(qTitle) < 0) {
+                    batchTitles.push(qTitle);
+                }
+            } else if (mode === "disambig") {
+                for (let s = 0; s < suffixes.length; s++) {
+                    const suf = String(suffixes.at(s) || "").trim();
+                    if (suf) {
+                        const qTitle = tpl.split("{artist}").join(primaryArtist).split("{suffix}").join(suf).trim();
+                        if (qTitle && batchTitles.indexOf(qTitle) < 0) {
+                            batchTitles.push(qTitle);
+                        }
+                    }
+                }
+            } else if (mode === "search_track") {
+                if (cleanTrackTitle && cleanTrackTitle.length >= 2) {
+                    const qSearchTr = tpl
+                        .split("{artist}").join(primaryArtist)
+                        .split("{title_clean}").join(cleanTrackTitle)
+                        .split("{title}").join(rawTrackTitle)
+                        .split("{search_hint}").join(hint)
+                        .trim();
+                    if (qSearchTr) {
+                        const uTr = build_wiki_api_url(wikiCfg, "search_path", lg, encodeURIComponent(qSearchTr), exChars, thumbSz);
+                        searchItems.push({ url: uTr, allowFullName: true });
+                    }
+                }
+            } else if (mode === "search") {
+                const qSearch = tpl.split("{artist}").join(primaryArtist).split("{search_hint}").join(hint).trim();
+                if (qSearch) {
+                    const u = build_wiki_api_url(wikiCfg, "search_path", lg, encodeURIComponent(qSearch), exChars, thumbSz);
+                    searchItems.push({ url: u, allowFullName: false });
+                }
+            }
+        }
+        if (batchTitles.length > 0) {
+            const exactTitle = batchTitles.at(0);
+            const exactUrl = build_wiki_api_url(wikiCfg, "query_path", lg, encodeURIComponent(exactTitle), exChars, thumbSz);
+            candidates.push({ lang: lg, kind: "exact", url: exactUrl, qPrefix: queryPrefix });
+            if (batchTitles.length > 1) {
+                const encodedSuf = new Array();
+                for (let b = 1; b < batchTitles.length; b++) {
+                    encodedSuf.push(encodeURIComponent(batchTitles.at(b)));
+                }
+                let disambigUrl = build_wiki_api_url(wikiCfg, "query_path", lg, encodedSuf.join("%7C"), exChars, thumbSz);
+                if (disambigUrl.indexOf("exintro=") < 0) {
+                    disambigUrl += "&exintro=1";
+                }
+                candidates.push({ lang: lg, kind: "batch", url: disambigUrl, qPrefix: queryPrefix });
+            }
+        }
+        for (let su = 0; su < searchItems.length; su++) {
+            const sObj = searchItems.at(su);
+            candidates.push({
+                lang: lg,
+                kind: "search",
+                url: sObj.url,
+                qPrefix: queryPrefix,
+                allowFullName: Boolean(sObj.allowFullName)
+            });
+        }
+
+        const toVbsExpr = function (s) {
+            const clean = String(s || "").split('"').join("").trim();
+            if (!clean) return '""';
+            let hasNonAscii = false;
+            for (let k1 = 0; k1 < clean.length; k1++) {
+                if (clean.charCodeAt(k1) > 127) {
+                    hasNonAscii = true;
+                    break;
+                }
+            }
+            if (!hasNonAscii) return '"' + clean + '"';
+            const parts = new Array();
+            for (let k2 = 0; k2 < clean.length; k2++) {
+                parts.push("ChrW(" + clean.charCodeAt(k2) + ")");
+            }
+            return parts.join("&");
+        };
+
+        const vbsMarkersArr = new Array();
+        for (let mkIdx = 0; mkIdx < allDisambigMarkers.length; mkIdx++) {
+            const mkClean = String(allDisambigMarkers.at(mkIdx) || "").split('"').join("").trim();
+            if (mkClean) {
+                vbsMarkersArr.push(toVbsExpr(mkClean));
+            }
+        }
+        const catRootsList = get_dict_list_for_lang(lg, "wiki_artist_categories");
+        const vbsArtistSignalsArr = new Array();
+        for (let sIdx = 0; sIdx < suffixes.length; sIdx++) {
+            const sufClean = String(suffixes.at(sIdx) || "").split('"').join("").trim();
+            if (sufClean) {
+                vbsArtistSignalsArr.push(toVbsExpr(sufClean));
+            }
+        }
+        for (let cIdx2 = 0; cIdx2 < catRootsList.length; cIdx2++) {
+            const catClean = String(catRootsList.at(cIdx2) || "").split('"').join("").trim();
+            if (catClean) {
+                vbsArtistSignalsArr.push(toVbsExpr(catClean));
+                const catCap = catClean.charAt(0).toUpperCase() + catClean.slice(1);
+                if (catCap !== catClean) {
+                    vbsArtistSignalsArr.push(toVbsExpr(catCap));
+                }
+            }
+        }
+
+        const artistNormTokens = clean_match_text(primaryArtist).split(" ");
+        const vbsArtistTokensArr = new Array();
+        for (let atIdx = 0; atIdx < artistNormTokens.length; atIdx++) {
+            const tok = String(artistNormTokens.at(atIdx) || "").trim();
+            if (tok && tok !== "the" && tok !== "dj" && tok.length >= 2) {
+                vbsArtistTokensArr.push(toVbsExpr(tok));
+            }
+        }
+
+        const vbsLines = [
+            'On Error Resume Next',
+            'traceLog = ""',
+            'Function HttpGetUtf8(tag, u)',
+            '    HttpGetUtf8 = ""',
+            '    Err.Clear',
+            '    t0 = Timer',
+            '    Set http = CreateObject("WinHttp.WinHttpRequest.5.1")',
+            '    http.Option(9) = 2048',
+            '    http.SetTimeouts 2500, 2500, 3500, 3500',
+            '    http.Open "GET", u, False',
+            '    http.SetRequestHeader "User-Agent", "' + userAgentStr + '"',
+            '    http.SetRequestHeader "Api-User-Agent", "' + userAgentStr + '"',
+            '    http.Send',
+            '    dtMs = CLng((Timer - t0) * 1000)',
+            '    If Err.Number <> 0 Then',
+            '        traceLog = traceLog & tag & ":ERR=" & Err.Number & "(" & Replace(Err.Description, vbCrLf, " ") & ")(" & dtMs & "ms); "',
+            '    ElseIf http.Status <> 200 Then',
+            '        traceLog = traceLog & tag & ":HTTP=" & http.Status & "(" & dtMs & "ms); "',
+            '    Else',
+            '        Set stm = CreateObject("ADODB.Stream")',
+            '        stm.Type = 1',
+            '        stm.Open',
+            '        stm.Write http.ResponseBody',
+            '        stm.Position = 0',
+            '        stm.Type = 2',
+            '        stm.Charset = "utf-8"',
+            '        HttpGetUtf8 = stm.ReadText',
+            '        stm.Close',
+            '        traceLog = traceLog & tag & ":200(len=" & Len(HttpGetUtf8) & ")(" & dtMs & "ms); "',
+            '    End If',
+            'End Function',
+            'Function IsDisambigExtract(t)',
+            '    IsDisambigExtract = False',
+            '    If InStr(1, t, Chr(34) & "disambiguation" & Chr(34), 1) > 0 Then',
+            '        IsDisambigExtract = True',
+            '        Exit Function',
+            '    End If',
+            '    markers = Array(' + vbsMarkersArr.join(", ") + ')',
+            '    For idx = 0 To UBound(markers)',
+            '        If markers(idx) <> "" And InStr(1, t, markers(idx), 1) > 0 Then',
+            '            IsDisambigExtract = True',
+            '            Exit Function',
+            '        End If',
+            '    Next',
+            'End Function',
+            'Function HasArtistSignal(t)',
+            '    signals = Array(' + vbsArtistSignalsArr.join(", ") + ')',
+            '    If UBound(signals) < 0 Then',
+            '        HasArtistSignal = True',
+            '        Exit Function',
+            '    End If',
+            '    catKey = Chr(34) & "categories" & Chr(34) & ":"',
+            '    catPos = InStr(1, t, catKey, 1)',
+            '    If catPos = 0 Then',
+            '        HasArtistSignal = False',
+            '        Exit Function',
+            '    End If',
+            '    catBlock = Mid(t, catPos)',
+            '    HasArtistSignal = False',
+            '    For idx = 0 To UBound(signals)',
+            '        If signals(idx) <> "" And InStr(1, catBlock, signals(idx), 1) > 0 Then',
+            '            HasArtistSignal = True',
+            '            Exit Function',
+            '        End If',
+            '    Next',
+            'End Function',
+            'Function FetchWikiQuery(tag, u, isSingle)',
+            '    FetchWikiQuery = ""',
+            '    txt = HttpGetUtf8(tag, u)',
+            '    If txt <> "" Then',
+            '        If InStr(txt, Chr(34) & "extract" & Chr(34) & ":" & Chr(34)) = 0 Then',
+            '            traceLog = traceLog & tag & ":no_extract; "',
+            '        ElseIf IsDisambigExtract(txt) Then',
+            '            traceLog = traceLog & tag & ":disambig; "',
+            '        ElseIf ' + (requireMusicCtx ? 'True' : 'False') + ' And Not HasArtistSignal(txt) Then',
+            '            traceLog = traceLog & tag & ":no_artist_cat; "',
+            '        Else',
+            '            FetchWikiQuery = txt',
+            '        End If',
+            '    End If',
+            'End Function',
+            'Function EncodeUriSimple(s)',
+            '    EncodeUriSimple = ""',
+            '    If s = "" Then Exit Function',
+            '    Set stm = CreateObject("ADODB.Stream")',
+            '    stm.Type = 2',
+            '    stm.Charset = "utf-8"',
+            '    stm.Open',
+            '    stm.WriteText s',
+            '    stm.Position = 0',
+            '    stm.Type = 1',
+            '    If stm.Size > 3 Then stm.Position = 3',
+            '    res = ""',
+            '    Do While Not stm.EOS',
+            '        bArr = stm.Read(1)',
+            '        bVal = AscB(bArr)',
+            '        If (bVal >= 48 And bVal <= 57) Or (bVal >= 65 And bVal <= 90) Or (bVal >= 97 And bVal <= 122) Or bVal = 45 Or bVal = 95 Or bVal = 46 Or bVal = 126 Then',
+            '            res = res & Chr(bVal)',
+            '        ElseIf bVal = 32 Then',
+            '            res = res & "%20"',
+            '        Else',
+            '            res = res & "%" & Right("0" & Hex(bVal), 2)',
+            '        End If',
+            '    Loop',
+            '    stm.Close',
+            '    EncodeUriSimple = res',
+            'End Function',
+            'Function IsSearchTitleMatch(t, allowExtraWords)',
+            '    reqTokens = Array(' + vbsArtistTokensArr.join(", ") + ')',
+            '    If UBound(reqTokens) < 0 Then',
+            '        IsSearchTitleMatch = True',
+            '        Exit Function',
+            '    End If',
+            '    baseT = Trim(t)',
+            '    pPos = InStr(baseT, "(")',
+            '    If pPos > 1 Then baseT = Trim(Left(baseT, pPos - 1))',
+            '    baseLow = LCase(baseT)',
+            '    baseLow = Replace(baseLow, ".", " ")',
+            '    baseLow = Replace(baseLow, ",", " ")',
+            '    baseLow = Replace(baseLow, "-", " ")',
+            '    IsSearchTitleMatch = True',
+            '    For k = 0 To UBound(reqTokens)',
+            '        If reqTokens(k) <> "" And InStr(1, " " & baseLow & " ", " " & reqTokens(k) & " ", 1) = 0 Then',
+            '            IsSearchTitleMatch = False',
+            '            Exit Function',
+            '        End If',
+            '    Next',
+            '    If allowExtraWords Then Exit Function',
+            '    words = Split(baseLow, " ")',
+            '    extraCnt = 0',
+            '    For w = 0 To UBound(words)',
+            '        wd = Trim(words(w))',
+            '        If Len(wd) >= 2 And wd <> "the" And wd <> "dj" Then',
+            '            inReq = False',
+            '            For k = 0 To UBound(reqTokens)',
+            '                If wd = reqTokens(k) Then inReq = True',
+            '            Next',
+            '            If Not inReq Then extraCnt = extraCnt + 1',
+            '        End If',
+            '    Next',
+            '    If extraCnt > 0 Then IsSearchTitleMatch = False',
+            'End Function',
+            'Function SearchAndFetchWiki(tag, searchUrl, qPrefix, allowExtraWords)',
+            '    SearchAndFetchWiki = ""',
+            '    sJson = HttpGetUtf8(tag, searchUrl)',
+            '    If sJson <> "" Then',
+            '        bs = Chr(92)',
+            '        qt = Chr(34)',
+            '        Set re = New RegExp',
+            '        re.Pattern = qt & "title" & qt & bs & "s*:" & bs & "s*" & qt & "([^" & qt & "]+)" & qt',
+            '        re.IgnoreCase = True',
+            '        re.Global = True',
+            '        Set m = re.Execute(sJson)',
+            '        traceLog = traceLog & tag & ":hits=" & m.Count & "; "',
+            '        If Not allowExtraWords And (m.Count = 0 Or m.Count < 5) Then stopSearch = True',
+            '        For idx = 0 To m.Count - 1',
+            '            foundTitle = Replace(m(idx).SubMatches(0), bs & qt, qt)',
+            '            If foundTitle <> "" Then',
+            '                If ' + (strictSearchTitle ? 'True' : 'False') + ' And Not IsSearchTitleMatch(foundTitle, allowExtraWords) Then',
+            '                    traceLog = traceLog & tag & ":skip(" & foundTitle & "); "',
+            '                Else',
+            '                    candRes = FetchWikiQuery(tag & "(" & foundTitle & ")", qPrefix & EncodeUriSimple(foundTitle), True)',
+            '                    If candRes <> "" Then',
+            '                        SearchAndFetchWiki = candRes',
+            '                        Exit For',
+            '                    End If',
+            '                End If',
+            '            End If',
+            '        Next',
+            '    End If',
+            'End Function',
+
+            'Sub DownloadThumb(jsonTxt, dst)',
+            '    bs = Chr(92)',
+            '    qt = Chr(34)',
+            '    Set re = New RegExp',
+            '    re.Pattern = qt & "thumbnail" & qt & bs & "s*:" & bs & "s*" & bs & "{" & bs & "s*" & qt & "source" & qt & bs & "s*:" & bs & "s*" & qt & "([^" & qt & "]+)" & qt',
+            '    re.IgnoreCase = True',
+            '    Set m = re.Execute(jsonTxt)',
+            '    If m.Count > 0 Then',
+            '        u = Replace(m(0).SubMatches(0), bs & "/", "/")',
+            '        Err.Clear',
+            '        Set http = CreateObject("WinHttp.WinHttpRequest.5.1")',
+            '        http.SetTimeouts 4000, 4000, 6500, 6500',
+            '        http.Open "GET", u, False',
+            '        http.SetRequestHeader "User-Agent", "' + userAgentStr + '"',
+            '        http.Send',
+            '        If Err.Number = 0 And http.Status = 200 Then',
+            '            Set stm = CreateObject("ADODB.Stream")',
+            '            stm.Type = 1',
+            '            stm.Open',
+            '            stm.Write http.ResponseBody',
+            '            If stm.Size > 512 Then',
+            '                stm.SaveToFile dst, 2',
+            '            End If',
+            '            stm.Close',
+            '        End If',
+            '    End If',
+            'End Sub',
+            'resText = ""',
+            'usedLang = ""',
+            'stopSearch = False'
+        ];
+        for (let cIdx = 0; cIdx < candidates.length; cIdx++) {
+            const cand = candidates.at(cIdx);
+            const cTag = cand.lang + ":" + cand.kind + "#" + (cIdx + 1);
+            if (cand.kind === "search") {
+                const allowExtraFlag = cand.allowFullName ? "True" : "False";
+                const tagWithMarker = cand.allowFullName ? (cTag + "[trk]") : cTag;
+                vbsLines.push(
+                    'If resText = "" And Not stopSearch Then',
+                    '    resText = SearchAndFetchWiki("' + tagWithMarker + '", "' + cand.url + '", "' + cand.qPrefix + '", ' + allowExtraFlag + ')',
+                    '    If resText <> "" Then usedLang = "' + cand.lang + '"',
+                    'End If'
+                );
+            }
+            else {
+                const isSingleFlag = (cand.kind === "exact") ? "True" : "False";
+                vbsLines.push(
+                    'If resText = "" Then',
+                    '    resText = FetchWikiQuery("' + cTag + '", "' + cand.url + '", ' + isSingleFlag + ')',
+                    '    If resText <> "" Then usedLang = "' + cand.lang + '"',
+                    'End If'
+                );
+            }
+        }
+        const needSeparateLangLink = Boolean(isFallbackPass && lg === "en" && uiLangCode && uiLangCode !== "en");
+        const llApiPrefix = proto + "en" + dot + "wikipedia" + dot + "org" + sl + "w" + sl + "api" + dot + "php?action=query&prop=langlinks&lllang=" + encodeURIComponent(uiLangCode) + "&lllimit=1&utf8=1&format=json&titles=";
+        const tmpOutPath = outPath + ".tmp";
+        vbsLines.push(
+            'llJson = ""',
+            'If resText <> "" Then',
+            '    Call DownloadThumb(resText, "' + imgOutPath + '")',
+            '    If ' + (needSeparateLangLink ? 'True' : 'False') + ' Then',
+            '        bs = Chr(92)',
+            '        qt = Chr(34)',
+            '        Set reT = New RegExp',
+            '        reT.Pattern = qt & "title" & qt & bs & "s*:" & bs & "s*" & qt & "([^" & qt & "]+)" & qt',
+            '        reT.IgnoreCase = True',
+            '        Set mT = reT.Execute(resText)',
+            '        If mT.Count > 0 Then',
+            '            enFoundTitle = Replace(mT(0).SubMatches(0), bs & qt, qt)',
+            '            If enFoundTitle <> "" Then',
+            '                llJson = HttpGetUtf8("en:ll", "' + llApiPrefix + '" & EncodeUriSimple(enFoundTitle))',
+            '            End If',
+            '        End If',
+            '    End If',
+            'End If',
+            'Set outStm = CreateObject("ADODB.Stream")',
+            'outStm.Type = 2',
+            'outStm.Charset = "utf-8"',
+            'outStm.Open',
+            'outStm.WriteText usedLang & vbLf & traceLog & vbLf & Len(llJson) & vbLf & llJson & resText',
+            'outStm.SaveToFile "' + tmpOutPath + '", 2',
+            'outStm.Close',
+            'Set fsoMove = CreateObject("Scripting.FileSystemObject")',
+            'If fsoMove.FileExists("' + outPath + '") Then fsoMove.DeleteFile "' + outPath + '", True',
+            'fsoMove.MoveFile "' + tmpOutPath + '", "' + outPath + '"'
+        );
+        try {
+            utils.WriteTextFile(vbsPath, vbsLines.join("\r\n"));
+            if (typeof dbg_log === "function") dbg_log("WIKI VBS run: cands=" + candidates.length + " | dir=" + tempDir);
+            const wsh = new ActiveXObject("WScript.Shell");
+            wsh.Run('wscript.exe ' + sl + sl + 'B ' + sl + sl + 'Nologo "' + vbsPath + '"', 0, false);
+            let ticks = 0;
+            trackInfoBioFetchTimer = window.SetInterval(function () {
+                ticks++;
+                if (!trackInfoModalOpen) {
+                    stop_track_info_bio_fetch();
+                    return;
+                }
+                if (utils.IsFile(outPath)) {
+                    let rawOut = "";
                     try {
-                        const parsed = JSON.parse(rawJson);
-                        const pages = parsed && parsed.query && parsed.query.pages;
-                        if (pages) {
-                            const pageKeys = Object.keys(pages);
-                            for (let pk = 0; pk < pageKeys.length; pk++) {
-                                const pObj = pages[pageKeys[pk]];
-                                if (pObj && pObj.extract) {
-                                    const candText = String(pObj.extract).trim();
-                                    if (is_wiki_extract_relevant(candText, minExtractLen, requireMusicCtx, pObj.title, resolvedLang)) {
-                                        bioExtract = candText;
-                                        if (pObj.title) {
-                                            const slug = encodeURIComponent(String(pObj.title).replace(/ /g, "_"));
-                                            const urlTpl = String((wikiCfg && wikiCfg.page_url) || (proto + "{lang}" + dot + "wikipedia" + dot + "org" + sl + "wiki" + sl + "{title_slug}"));
-                                            bioPageUrl = urlTpl.split("{lang}").join(resolvedLang).split("{title_slug}").join(slug);
+                        rawOut = String(utils.ReadTextFile(outPath) || "").replace(/^\uFEFF/, "");
+                    } catch (e) { }
+                    let loadedPhoto = null;
+                    if (utils.IsFile(imgOutPath)) {
+                        loadedPhoto = load_image_unlocked(imgOutPath);
+                    }
+                    stop_track_info_bio_fetch();
+                    const nl1 = rawOut.indexOf("\n");
+                    const resolvedLang = (nl1 >= 0 ? rawOut.slice(0, nl1).trim() : targetLang) || targetLang;
+                    const rest1 = (nl1 >= 0 ? rawOut.slice(nl1 + 1) : "");
+                    const nl2 = rest1.indexOf("\n");
+                    const vbsTrace = nl2 >= 0 ? rest1.slice(0, nl2).trim() : "";
+                    const rest2 = (nl2 >= 0 ? rest1.slice(nl2 + 1) : "");
+                    const nl3 = rest2.indexOf("\n");
+                    const llLen = nl3 >= 0 ? (parseInt(rest2.slice(0, nl3).trim(), 10) || 0) : 0;
+                    const bodyAfterLen = nl3 >= 0 ? rest2.slice(nl3 + 1) : rest2;
+                    const llRawJson = (llLen > 0) ? bodyAfterLen.slice(0, llLen).trim() : "";
+                    const rawJson = (llLen > 0 ? bodyAfterLen.slice(llLen) : bodyAfterLen).trim();
+                    let localizedLangTitle = "";
+                    if (llRawJson) {
+                        try {
+                            const llParsed = JSON.parse(llRawJson);
+                            const llPages = llParsed && llParsed.query && llParsed.query.pages;
+                            if (llPages) {
+                                const llKeys = Object.keys(llPages);
+                                for (let lk = 0; lk < llKeys.length; lk++) {
+                                    const lp = llPages[llKeys.at(lk)];
+                                    if (lp && Array.isArray(lp.langlinks) && lp.langlinks.length > 0) {
+                                        const llItem = lp.langlinks.at(0);
+                                        const tVal = String((llItem && (llItem["*"] || llItem.title)) || "").trim();
+                                        if (tVal) {
+                                            localizedLangTitle = tVal;
+                                            break;
                                         }
-                                        break;
                                     }
                                 }
                             }
+                        } catch (e) { }
+                    }
+                    if (typeof dbg_log === "function" && vbsTrace) {
+                        dbg_log("WIKI VBS: " + vbsTrace);
+                    }
+                    let bioExtract = "";
+                    let bioPageUrl = "";
+                    let mainImgFileUrl = "";
+                    const galleryFileTitles = new Array();
+                    if (rawJson) {
+                        try {
+                            const parsed = JSON.parse(rawJson);
+                            const pages = parsed && parsed.query && parsed.query.pages;
+                            if (pages) {
+                                const fromTrkSearch = Boolean(vbsTrace && vbsTrace.indexOf("[trk](") >= 0);
+                                const fromSearch = Boolean(!fromTrkSearch && vbsTrace && vbsTrace.indexOf(":search#") >= 0);
+                                const bestPage = pick_best_wiki_page(pages, batchTitles, minExtractLen, requireMusicCtx, resolvedLang, allDisambigMarkers, primaryArtist, strictSearchTitle, fromSearch);
+                                if (bestPage && bestPage.extract) {
+                                    bioExtract = String(bestPage.extract).trim();
+                                    if (bestPage.title) {
+                                        const slug = encodeURIComponent(String(bestPage.title).replace(/ /g, "_"));
+                                        const urlTpl = String((wikiCfg && wikiCfg.page_url) || (proto + "{lang}" + dot + "wikipedia" + dot + "org" + sl + "wiki" + sl + "{title_slug}"));
+                                        bioPageUrl = urlTpl.split("{lang}").join(resolvedLang).split("{title_slug}").join(slug);
+                                    }
+                                    const mainPageImg = String(bestPage.pageimage || "").trim();
+                                    if (mainPageImg) {
+                                        mainImgFileUrl = build_wiki_file_page_url(resolvedLang, "File:" + mainPageImg);
+                                    }
+                                    if (bestPage.title) {
+                                        galleryFileTitles.push(String(bestPage.title));
+                                        galleryFileTitles.push(mainPageImg);
+                                    }
+                                }
+                            }
+                        } catch (e) { }
+                    }
+                    if (bioExtract) {
+                        const resolvedKey = get_bio_cache_key(resolvedLang, primaryArtist);
+                        put_bio_cache(resolvedKey, bioExtract, bioPageUrl, loadedPhoto);
+                        if (cacheKey && cacheKey !== resolvedKey) {
+                            put_bio_cache(cacheKey, bioExtract, bioPageUrl, null);
                         }
-                    } catch (e) { }
-                }
-                if (bioExtract) {
-                    const resolvedKey = get_bio_cache_key(resolvedLang, primaryArtist);
-                    put_bio_cache(resolvedKey, bioExtract, bioPageUrl, loadedPhoto);
-                    if (cacheKey && cacheKey !== resolvedKey) {
-                        put_bio_cache(cacheKey, bioExtract, bioPageUrl, null);
+                        if (localizedLangTitle) {
+                            if (typeof dbg_log === "function") {
+                                dbg_log("WIKI langlink (" + uiLangCode + ") -> " + JSON.stringify(localizedLangTitle));
+                            }
+                            const uiEmptyKey = get_bio_cache_key(uiLangCode, primaryArtist);
+                            if (uiEmptyKey && trackInfoBioCache[uiEmptyKey]) {
+                                delete trackInfoBioCache[uiEmptyKey];
+                            }
+                            trackInfoBioResolvedArtist = localizedLangTitle;
+                            start_wikipedia_bio_fetch(localizedLangTitle, uiLangCode, true, true);
+                            return;
+                        }
+                        if (isFallbackPass && trackInfoData && trackInfoData.artist) {
+                            const origUiKey = get_bio_cache_key(resolvedLang, trackInfoData.artist);
+                            if (origUiKey && origUiKey !== resolvedKey) {
+                                put_bio_cache(origUiKey, bioExtract, bioPageUrl, null);
+                            }
+                        }
+                        set_track_info_bio(bioExtract, bioPageUrl, loadedPhoto, resolvedLang);
+                        trackInfoBioMainFileUrl = mainImgFileUrl || bioPageUrl;
+                        if (galleryFileTitles.length > 0) {
+                            start_wikipedia_bio_gallery_fetch(resolvedLang, galleryFileTitles);
+                        }
+
+                    } else {
+                        if (loadedPhoto && typeof loadedPhoto.Dispose === "function") {
+                            try { loadedPhoto.Dispose(); } catch (e) { }
+                        }
+                        if (cacheKey) {
+                            trackInfoBioCache[cacheKey] = { empty: true };
+                        }
+                        if (canTryFallback) {
+                            start_wikipedia_bio_fetch(artist, fallbackLang, true);
+                            return;
+                        }
+                        const primLow = primaryArtist.toLowerCase();
+                        if (trackInfoBioTriedArtists.indexOf(primLow) < 0) {
+                            trackInfoBioTriedArtists.push(primLow);
+                        }
+                        if (splitDuets) {
+                            const fullSourceArtist = (trackInfoData && trackInfoData.artist) ? trackInfoData.artist : artist;
+                            const duetParts = split_collab_artists_list(fullSourceArtist);
+                            if (duetParts.length > 1) {
+                                let nextMember = "";
+                                for (let dp = 0; dp < duetParts.length; dp++) {
+                                    const candMember = duetParts.at(dp);
+                                    const candLow = candMember.toLowerCase();
+                                    if (candLow === primLow || trackInfoBioTriedArtists.indexOf(candLow) >= 0)
+                                        continue;
+                                    nextMember = candMember;
+                                    break;
+                                }
+                                if (nextMember) {
+                                    trackInfoBioTriedArtists.push(nextMember.toLowerCase());
+                                    if (typeof dbg_log === "function") dbg_log("WIKI duet fallback -> " + JSON.stringify(nextMember));
+                                    start_wikipedia_bio_fetch(nextMember, trackInfoBioForcedLang, false);
+                                    return;
+                                }
+                            }
+                        }
+                        set_track_info_bio("", "", null, targetLang);
                     }
-                    set_track_info_bio(bioExtract, bioPageUrl, loadedPhoto, resolvedLang);
-                } else {
-                    if (loadedPhoto && typeof loadedPhoto.Dispose === "function") {
-                        try { loadedPhoto.Dispose(); } catch (e) { }
-                    }
-                    if (cacheKey) {
-                        trackInfoBioCache[cacheKey] = { empty: true };
-                    }
+                    window.Repaint();
+                } else if (ticks >= 200) {
+                    if (typeof dbg_log === "function") dbg_log("WIKI TIMEOUT (10s) -> fallback=" + canTryFallback);
+                    stop_track_info_bio_fetch();
                     if (canTryFallback) {
                         start_wikipedia_bio_fetch(primaryArtist, fallbackLang, true);
                         return;
                     }
                     set_track_info_bio("", "", null, targetLang);
+                    window.Repaint();
                 }
-                window.Repaint();
-            } else if (ticks >= 180) {
-                stop_track_info_bio_fetch();
-                if (canTryFallback) {
-                    start_wikipedia_bio_fetch(primaryArtist, fallbackLang, true);
-                    return;
-                }
-                set_track_info_bio("", "", null, targetLang);
-                window.Repaint();
-            }
-        }, 50);
-    } catch (e) {
+            }, 50);
+        } catch (e) {
+            if (typeof dbg_log === "function") dbg_log("WIKI JS ERR: " + (e && e.message ? e.message : e));
+            stop_track_info_bio_fetch();
+            set_track_info_bio("", "", null, targetLang);
+        }
+    } catch (outerErr) {
+        if (typeof dbg_log === "function") dbg_log("WIKI CRASH: " + (outerErr && outerErr.message ? outerErr.message : outerErr));
         stop_track_info_bio_fetch();
-        set_track_info_bio("", "", null, targetLang);
+        set_track_info_bio("", "", null, "");
     }
 }
 
@@ -4818,19 +5581,24 @@ function get_track_info_duration_sec() {
     return 0;
 }
 
+function strip_tech_brackets_only(str) {
+    return String(str || "").replace(/[\(\[]([^\)\]]*)[\)\]]/g, function (full, inner) {
+        if (/\b(?:live|concert|acoustic|unplugged|remix|mix|edit|cover|karaoke|instrumental|demo|session|bootleg|tribute|remaster(?:ed)?|version|radio|club|extended|original|single|album|deluxe|bonus|feat\.?|ft\.?|featuring|\d{4})\b/i.test(inner)) {
+            return " ";
+        }
+        return " " + inner + " ";
+    });
+}
+
 function normalize_lrc_match_str(str) {
-    return String(str || "")
-        .toLowerCase()
-        .replace(/[\(\[][^\)\]]*[\)\]]/g, " ")
+    return strip_tech_brackets_only(String(str || "").toLowerCase())
         .replace(/[^\p{L}\p{N}\s]+/gu, " ")
         .replace(/\s+/g, " ")
         .trim();
 }
 
 function normalize_lrc_match_fallback(str) {
-    return String(str || "")
-        .toLowerCase()
-        .replace(/[\(\[][^\)\]]*[\)\]]/g, " ")
+    return strip_tech_brackets_only(String(str || "").toLowerCase())
         .replace(/[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~«»—–·]+/g, " ")
         .replace(/\s+/g, " ")
         .trim();
@@ -4884,27 +5652,41 @@ function pick_best_lrclib_result(parsed, targetDur, toleranceSec, maxDiffSec, ta
         const it = list.at(i);
         if (!it || typeof it !== "object")
             continue;
-        const hasSynced = Boolean(it.syncedLyrics && String(it.syncedLyrics).trim() !== "");
-        const hasPlain = Boolean(it.plainLyrics && String(it.plainLyrics).trim() !== "");
-        if (!hasSynced && !hasPlain)
-            continue;
-        if (targetDur > 0 && Number(it.duration) > 0) {
-            const diff = Math.abs(Number(it.duration) - targetDur);
-            if (diff > maxDiff)
-                continue;
-        }
-
         const candTitle = String(it.trackName || it.name || "");
         const candArtist = String(it.artistName || "");
         const candAlbum = String(it.albumName || "");
-
-        const titleSim = targetTitle ? calc_token_overlap(targetTitle, candTitle) : 1.0;
-        if (targetTitle && titleSim < 0.5)
+        const candDur = Number(it.duration) || 0;
+        const hasSynced = Boolean(it.syncedLyrics && String(it.syncedLyrics).trim() !== "");
+        const hasPlain = Boolean(it.plainLyrics && String(it.plainLyrics).trim() !== "");
+        if (!hasSynced && !hasPlain) {
+            if (typeof dbg_log === "function") dbg_log("LRC skip: no_text | " + JSON.stringify(candArtist + " - " + candTitle));
             continue;
+        }
+        const titleSim = targetTitle ? calc_token_overlap(targetTitle, candTitle) : 1.0;
+        if (targetTitle && titleSim < 0.5) {
+            if (typeof dbg_log === "function") dbg_log("LRC skip: titleSim=" + titleSim.toFixed(2) + " | " + JSON.stringify(candArtist + " - " + candTitle));
+            continue;
+        }
 
         const artistSim = targetArtist ? calc_token_overlap(targetArtist, candArtist) : 1.0;
-        if (targetArtist && artistSim < 0.45)
+        if (targetArtist && artistSim < 0.45) {
+            if (typeof dbg_log === "function") dbg_log("LRC skip: artistSim=" + artistSim.toFixed(2) + " | " + JSON.stringify(candArtist + " - " + candTitle));
             continue;
+        }
+
+        const isExactNameMatch = Boolean(titleSim >= 0.85 && artistSim >= 0.85);
+        let durMismatchForSync = false;
+        if (targetDur > 0 && candDur > 0) {
+            const diff = Math.abs(candDur - targetDur);
+            if (diff > maxDiff) {
+                if (!isExactNameMatch) {
+                    if (typeof dbg_log === "function") dbg_log("LRC skip: dur_diff=" + diff + "s (cand=" + candDur + "s vs target=" + targetDur + "s, max=" + maxDiff + "s) | " + JSON.stringify(candArtist + " - " + candTitle));
+                    continue;
+                }
+                durMismatchForSync = true;
+            }
+        }
+
 
         let score = 0;
         score += Math.round(titleSim * 45);
@@ -4928,17 +5710,28 @@ function pick_best_lrclib_result(parsed, targetDur, toleranceSec, maxDiffSec, ta
             score += 14;
         }
 
-        if (targetDur > 0 && Number(it.duration) > 0) {
-            const diff = Math.abs(Number(it.duration) - targetDur);
+        if (targetDur > 0 && candDur > 0) {
+            const diff = Math.abs(candDur - targetDur);
             if (diff <= tol)
                 score += 25 - diff * 2;
             else
-                score -= Math.min(20, Math.floor(diff / 2));
+                score -= Math.min(25, Math.floor(diff / 2));
+        }
+        if (durMismatchForSync) {
+            it._disableSync = true;
         }
 
         if (score > bestScore) {
             bestScore = score;
             bestItem = it;
+        }
+
+    }
+    if (typeof dbg_log === "function") {
+        if (bestItem && bestScore >= 35) {
+            dbg_log("LRC PICK: score=" + Math.round(bestScore) + " | synced=" + (bestItem.syncedLyrics ? 1 : 0) + " | dur=" + Math.round(Number(bestItem.duration) || 0) + "s | " + JSON.stringify((bestItem.artistName || "") + " - " + (bestItem.trackName || bestItem.name || "")));
+        } else {
+            dbg_log("LRC EMPTY: bestScore=" + bestScore + " (need >= 35)");
         }
     }
     return (bestScore >= 35) ? bestItem : null;
@@ -4984,9 +5777,16 @@ function start_online_lyrics_fetch(artist, title, fallbackTagText) {
     const primaryArtist = (typeof extract_primary_artist === "function")
         ? extract_primary_artist(artist)
         : String(artist || "").split(";").shift().split(",").shift().trim();
-    const cleanTitle = String(title || "").replace(/\s*[\(\[][^\)\]]*[\)\]]/g, " ").replace(/\s+/g, " ").trim();
+    const cleanTitle = strip_tech_brackets_only(String(title || ""))
+        .replace(/\s*[\(\[][^\)\]]*$/g, " ")
+        .replace(/\s+(?:feat\.?|ft\.?|featuring|with|при\s+уч\.?)\s+.*$/i, " ")
+        .replace(/\s+/g, " ")
+        .trim();
     const albumStr = (!trackInfoData.isRadio && trackInfoData.album) ? String(trackInfoData.album).trim() : "";
     const durSec = get_track_info_duration_sec();
+    if (typeof dbg_log === "function") {
+        dbg_log("LRC start: art=" + JSON.stringify(primaryArtist) + " | tit=" + JSON.stringify(title) + " | clean=" + JSON.stringify(cleanTitle) + " | alb=" + JSON.stringify(albumStr) + " | dur=" + durSec + "s");
+    }
     const sl = String.fromCharCode(47);
     const dot = String.fromCharCode(46);
     const proto = "https:" + sl + sl;
@@ -5031,15 +5831,22 @@ function start_online_lyrics_fetch(artist, title, fallbackTagText) {
 
     const vbsLines = [
         'On Error Resume Next',
-        'Function FetchUrl(u)',
+        'traceLog = ""',
+        'Function FetchUrl(tag, u)',
         '    FetchUrl = ""',
         '    Err.Clear',
+        '    t0 = Timer',
         '    Set http = CreateObject("WinHttp.WinHttpRequest.5.1")',
         '    http.SetTimeouts 4000, 4000, 6000, 6000',
         '    http.Open "GET", u, False',
         '    http.SetRequestHeader "User-Agent", "Radobar/1.0"',
         '    http.Send',
-        '    If Err.Number = 0 And http.Status = 200 Then',
+        '    dtMs = CLng((Timer - t0) * 1000)',
+        '    If Err.Number <> 0 Then',
+        '        traceLog = traceLog & tag & ":ERR=" & Err.Number & "(" & dtMs & "ms); "',
+        '    ElseIf http.Status <> 200 Then',
+        '        traceLog = traceLog & tag & ":HTTP=" & http.Status & "(" & dtMs & "ms); "',
+        '    Else',
         '        Set stm = CreateObject("ADODB.Stream")',
         '        stm.Type = 1',
         '        stm.Open',
@@ -5049,6 +5856,7 @@ function start_online_lyrics_fetch(artist, title, fallbackTagText) {
         '        stm.Charset = "utf-8"',
         '        FetchUrl = stm.ReadText',
         '        stm.Close',
+        '        traceLog = traceLog & tag & ":200(len=" & Len(FetchUrl) & ")(" & dtMs & "ms); "',
         '    End If',
         'End Function',
         'resText = ""'
@@ -5056,7 +5864,7 @@ function start_online_lyrics_fetch(artist, title, fallbackTagText) {
     for (let uIdx = 0; uIdx < urlsToTry.length; uIdx++) {
         vbsLines.push(
             'If resText = "" Or Len(resText) <= 4 Then',
-            '    resText = FetchUrl("' + urlsToTry[uIdx] + '")',
+            '    resText = FetchUrl("step#" & ' + (uIdx + 1) + ', "' + urlsToTry[uIdx] + '")',
             'End If'
         );
     }
@@ -5066,7 +5874,7 @@ function start_online_lyrics_fetch(artist, title, fallbackTagText) {
         'outStm.Type = 2',
         'outStm.Charset = "utf-8"',
         'outStm.Open',
-        'outStm.WriteText resText',
+        'outStm.WriteText traceLog & vbLf & resText',
         'outStm.SaveToFile "' + tmpOutPath + '", 2',
         'outStm.Close',
         'Set fsoMove = CreateObject("Scripting.FileSystemObject")',
@@ -5085,11 +5893,17 @@ function start_online_lyrics_fetch(artist, title, fallbackTagText) {
                 return;
             }
             if (utils.IsFile(outPath)) {
-                let rawJson = "";
+                let rawOut = "";
                 try {
-                    rawJson = String(utils.ReadTextFile(outPath) || "").replace(/^\uFEFF/, "").trim();
+                    rawOut = String(utils.ReadTextFile(outPath) || "").replace(/^\uFEFF/, "");
                 } catch (e) { }
                 stop_track_info_fetch();
+                const nl = rawOut.indexOf("\n");
+                const vbsTrace = nl >= 0 ? rawOut.slice(0, nl).trim() : "";
+                const rawJson = (nl >= 0 ? rawOut.slice(nl + 1) : rawOut).trim();
+                if (typeof dbg_log === "function" && vbsTrace) {
+                    dbg_log("LRC VBS: " + vbsTrace);
+                }
                 let plainStr = "";
                 let syncedStr = "";
                 if (rawJson) {
@@ -5100,7 +5914,7 @@ function start_online_lyrics_fetch(artist, title, fallbackTagText) {
                             if (obj.plainLyrics && String(obj.plainLyrics).trim() !== "") {
                                 plainStr = String(obj.plainLyrics).trim();
                             }
-                            if (obj.syncedLyrics && String(obj.syncedLyrics).trim() !== "") {
+                            if (!obj._disableSync && obj.syncedLyrics && String(obj.syncedLyrics).trim() !== "") {
                                 syncedStr = String(obj.syncedLyrics).trim();
                             }
                         }
@@ -5135,6 +5949,24 @@ function start_online_lyrics_fetch(artist, title, fallbackTagText) {
 }
 
 function open_track_info_modal(payload) {
+    const embPreview = String((payload && payload.embeddedLyrics) || "").trim();
+    if (!trackInfoModalOpen && typeof is_internet_allowed === "function" && !is_internet_allowed() && embPreview.length < 15) {
+        open_confirm_dialog({
+            title: L("ti_offline_title"),
+            message: L("ti_offline_msg"),
+            yesText: L("btn_yes"),
+            noText: L("btn_cancel"),
+            defaultYes: true
+        }, function () {
+            if (typeof set_internet_allowed === "function") {
+                set_internet_allowed(true);
+                window.NotifyOthers("internet_allow_changed", "1");
+            }
+            window.NotifyOthers("modal_opened", "");
+            open_track_info_modal(payload);
+        });
+        return;
+    }
     inputModalOpen = false;
     stop_input_caret_timer();
     confirmModalOpen = false;
@@ -5187,6 +6019,8 @@ function open_track_info_modal(payload) {
     trackInfoBioLangHover = false;
     trackInfoLyrLinkHover = false;
     trackInfoBioForcedLang = "";
+    trackInfoBioResolvedArtist = "";
+    trackInfoBioTriedArtists = new Array();
     trackInfoSelPane = "";
     trackInfoSelAnchor = -1;
     trackInfoSelFocus = -1;
@@ -5199,6 +6033,9 @@ function open_track_info_modal(payload) {
     schedule_safe_gc();
 
     trackInfoModalOpen = true;
+    if (typeof dbg_log === "function") {
+        dbg_log("TI open: radio=" + (trackInfoData.isRadio ? 1 : 0) + " | art=" + JSON.stringify(trackInfoData.artist) + " | tit=" + JSON.stringify(trackInfoData.title) + " | alb=" + JSON.stringify(trackInfoData.album));
+    }
     if (trackInfoData.artist) {
         start_wikipedia_bio_fetch(trackInfoData.artist);
     }
@@ -5374,7 +6211,7 @@ function get_track_info_modal_layout(w, h) {
     const uiSz = (typeof uiTheme !== "undefined" && uiTheme && uiTheme.fontSize) ? uiTheme.fontSize : 13;
     const lineH = Math.max(18, uiSz + 6);
 
-    const totalLinesH = trackInfoLyricsLines.length * lineH + (trackInfoLyricsRaw !== "" ? 38 : 12);
+    const totalLinesH = trackInfoLyricsLines.length * lineH + (trackInfoLyricsRaw !== "" ? 46 : 12);
     trackInfoMaxScroll = Math.max(0, totalLinesH - lyrRect.h);
     trackInfoScroll = Math.max(0, Math.min(trackInfoScroll, trackInfoMaxScroll));
     const hasSb = trackInfoMaxScroll > 0;
@@ -5392,7 +6229,7 @@ function get_track_info_modal_layout(w, h) {
     }
 
     const bioPhotoBlockH = (isDualCol && trackInfoBioPhotoBmp) ? (trackInfoBioPhotoBmp.Height + 10) : 0;
-    const totalBioTextH = trackInfoBioLines.length * lineH + (trackInfoBioRaw !== "" ? 38 : 12);
+    const totalBioTextH = trackInfoBioLines.length * lineH + (trackInfoBioRaw !== "" ? 46 : 12);
     const totalBioH = Math.max(bioPhotoBlockH + 12, totalBioTextH);
     trackInfoBioMaxScroll = isDualCol ? Math.max(0, totalBioH - bioRect.h) : 0;
     trackInfoBioScroll = Math.max(0, Math.min(trackInfoBioScroll, trackInfoBioMaxScroll));
@@ -5663,12 +6500,22 @@ function draw_track_info_modal(gr, w, h) {
             const bioAreaW = m.hasBioSb ? (bbr.w - 24) : (bbr.w - 16);
             const bioBottomLimit = bbr.y + bbr.h - 34;
             const photoPadX = trackInfoBioPhotoBmp ? (trackInfoBioPhotoBmp.Width + 10) : 0;
+            trackInfoBioMainPhotoRect = null;
             if (trackInfoBioPhotoBmp) {
                 const py = bbr.y + 8 - trackInfoBioScroll;
                 const px = bbr.x + 10;
                 if (py >= bbr.y + 2 && py + trackInfoBioPhotoBmp.Height <= bioBottomLimit) {
+                    trackInfoBioMainPhotoRect = { x: px, y: py, w: trackInfoBioPhotoBmp.Width, h: trackInfoBioPhotoBmp.Height };
                     gr.SetInterpolationMode(0);
                     gr.DrawImage(trackInfoBioPhotoBmp, px, py, trackInfoBioPhotoBmp.Width, trackInfoBioPhotoBmp.Height, 0, 0, trackInfoBioPhotoBmp.Width, trackInfoBioPhotoBmp.Height, 0, trackInfoBioAlpha);
+                    if (trackInfoBioGalleryHoverIdx === -1) {
+                        gr.DrawRect(px, py, trackInfoBioPhotoBmp.Width - 1, trackInfoBioPhotoBmp.Height - 1, 1.5, rawAccent);
+                    }
+                }
+            }
+            for (let giClear = 0; giClear < trackInfoBioGallery.length; giClear++) {
+                if (trackInfoBioGallery.at(giClear)) {
+                    trackInfoBioGallery.at(giClear).rect = null;
                 }
             }
             const bioFadeT = Math.max(0, Math.min(1, trackInfoBioAlpha / 255));
@@ -5683,6 +6530,7 @@ function draw_track_info_modal(gr, w, h) {
             const hasBioSel = (trackInfoSelPane === "bio" && trackInfoSelAnchor >= 0 && trackInfoSelFocus >= 0);
             const bioSelA = hasBioSel ? Math.min(trackInfoSelAnchor, trackInfoSelFocus) : -1;
             const bioSelB = hasBioSel ? Math.max(trackInfoSelAnchor, trackInfoSelFocus) : -1;
+            const drawnGalleryIdxMap = {};
             const firstBioLine = Math.max(0, Math.floor(trackInfoBioScroll / m.lineH));
             for (let bl = firstBioLine; bl < trackInfoBioLines.length; bl++) {
                 const bly = bbr.y + 6 + bl * m.lineH - trackInfoBioScroll;
@@ -5691,6 +6539,34 @@ function draw_track_info_modal(gr, w, h) {
                 if (bly < bbr.y + 2)
                     continue;
                 const bItem = trackInfoBioLines[bl];
+                if (bItem && typeof bItem === "object" && bItem.galleryIdx !== undefined) {
+                    const gIdx = bItem.galleryIdx;
+                    if (!drawnGalleryIdxMap[gIdx] && gIdx >= 0 && gIdx < trackInfoBioGallery.length) {
+                        drawnGalleryIdxMap[gIdx] = true;
+                        const gObj = trackInfoBioGallery.at(gIdx);
+                        if (gObj && gObj.bmp) {
+                            const blockTopY = bly - bItem.gallerySlot * m.lineH;
+                            const imgW = gObj.bmp.Width;
+                            const imgH = gObj.bmp.Height;
+                            const imgX = bbr.x + Math.floor((bioAreaW + 16 - imgW) / 2);
+                            const imgY = blockTopY + 3;
+                            const capH = 16;
+                            if (imgY >= bbr.y + 2 && imgY + imgH + capH <= bioBottomLimit) {
+                                gObj.rect = { x: imgX, y: imgY, w: imgW, h: imgH + capH };
+                                gr.SetInterpolationMode(7);
+                                gr.DrawImage(gObj.bmp, imgX, imgY, imgW, imgH, 0, 0, imgW, imgH, 0, trackInfoBioAlpha);
+                                const isGalHov = (trackInfoBioGalleryHoverIdx === gIdx);
+                                const frameCol = isGalHov ? rawAccent : (((55 << 24) | txtRgb) >>> 0);
+                                gr.DrawRect(imgX, imgY, imgW - 1, imgH - 1, isGalHov ? 1.5 : 1.0, frameCol);
+                                if (gObj.caption) {
+                                    const capCol = isGalHov ? rawAccent : mutedCol;
+                                    gr.GdiDrawText(gObj.caption, fontChapTime, capCol, bbr.x + 12, imgY + imgH + 1, bioAreaW - 4, capH, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+                                }
+                            }
+                        }
+                    }
+                    continue;
+                }
                 const bLineTxt = (bItem && typeof bItem === "object") ? bItem.text : String(bItem || "");
                 const isSide = Boolean(bItem && typeof bItem === "object" && bItem.sidePhoto);
                 const isJustify = Boolean(bItem && typeof bItem === "object" && bItem.justify);
@@ -5857,6 +6733,32 @@ function handle_modal_lbtn_down(x, y) {
                 return true;
             }
         }
+        if (trackInfoBioMainPhotoRect &&
+            x >= trackInfoBioMainPhotoRect.x && x <= trackInfoBioMainPhotoRect.x + trackInfoBioMainPhotoRect.w &&
+            y >= trackInfoBioMainPhotoRect.y && y <= trackInfoBioMainPhotoRect.y + trackInfoBioMainPhotoRect.h) {
+            const openUrl = trackInfoBioMainFileUrl || trackInfoBioUrl;
+            if (openUrl) {
+                try {
+                    const wsh = new ActiveXObject("WScript.Shell");
+                    wsh.Run(openUrl);
+                } catch (e) { }
+            }
+            return true;
+        }
+        for (let giClick = 0; giClick < trackInfoBioGallery.length; giClick++) {
+            const gItem = trackInfoBioGallery.at(giClick);
+            if (gItem && gItem.rect &&
+                x >= gItem.rect.x && x <= gItem.rect.x + gItem.rect.w &&
+                y >= gItem.rect.y && y <= gItem.rect.y + gItem.rect.h) {
+                if (gItem.url) {
+                    try {
+                        const wsh = new ActiveXObject("WScript.Shell");
+                        wsh.Run(gItem.url);
+                    } catch (e) { }
+                }
+                return true;
+            }
+        }
         if (m.bioLinkRect.w > 0 && trackInfoBioUrl !== "" &&
             x >= m.bioLinkRect.x && x <= m.bioLinkRect.x + m.bioLinkRect.w &&
             y >= m.bioLinkRect.y && y <= m.bioLinkRect.y + m.bioLinkRect.h) {
@@ -5870,7 +6772,24 @@ function handle_modal_lbtn_down(x, y) {
             x >= m.bioLangRect.x && x <= m.bioLangRect.x + m.bioLangRect.w &&
             y >= m.bioLangRect.y && y <= m.bioLangRect.y + m.bioLangRect.h) {
             trackInfoBioForcedLang = m.bioLangRect.targetLang;
-            start_wikipedia_bio_fetch(trackInfoData.artist, trackInfoBioForcedLang);
+            trackInfoBioTriedArtists = new Array();
+            const splitDuetsCfg = (typeof get_search_api_config === "function" && get_search_api_config("wikipedia") && get_search_api_config("wikipedia").split_duets !== undefined)
+                ? Boolean(get_search_api_config("wikipedia").split_duets)
+                : true;
+            const duetMembers = splitDuetsCfg ? split_collab_artists_list(trackInfoData.artist) : new Array();
+            let targetArtistForLang = (trackInfoBioForcedLang === "en")
+                ? trackInfoData.artist
+                : (trackInfoBioResolvedArtist || trackInfoData.artist);
+            if (duetMembers.length > 1 && trackInfoBioActiveLang) {
+                for (let dm = 0; dm < duetMembers.length; dm++) {
+                    const mKey = get_bio_cache_key(trackInfoBioActiveLang, duetMembers.at(dm));
+                    if (mKey && trackInfoBioCache[mKey] && trackInfoBioCache[mKey].text) {
+                        targetArtistForLang = duetMembers.at(dm);
+                        break;
+                    }
+                }
+            }
+            start_wikipedia_bio_fetch(targetArtistForLang, trackInfoBioForcedLang);
             window.Repaint();
             return true;
         }
@@ -6729,6 +7648,23 @@ function handle_modal_move(x, y, mask) {
         const prevLyrLink = trackInfoLyrLinkHover;
         const prevBtn = trackInfoHoverBtnId;
         const prevLyrHov = trackInfoLyrHoverIdx;
+        const prevGalHov = trackInfoBioGalleryHoverIdx;
+        trackInfoBioGalleryHoverIdx = -2;
+        if (trackInfoBioMainPhotoRect &&
+            x >= trackInfoBioMainPhotoRect.x && x <= trackInfoBioMainPhotoRect.x + trackInfoBioMainPhotoRect.w &&
+            y >= trackInfoBioMainPhotoRect.y && y <= trackInfoBioMainPhotoRect.y + trackInfoBioMainPhotoRect.h) {
+            trackInfoBioGalleryHoverIdx = -1;
+        } else {
+            for (let giHov = 0; giHov < trackInfoBioGallery.length; giHov++) {
+                const gItem = trackInfoBioGallery.at(giHov);
+                if (gItem && gItem.rect &&
+                    x >= gItem.rect.x && x <= gItem.rect.x + gItem.rect.w &&
+                    y >= gItem.rect.y && y <= gItem.rect.y + gItem.rect.h) {
+                    trackInfoBioGalleryHoverIdx = giHov;
+                    break;
+                }
+            }
+        }
 
         trackInfoCloseHover = (x >= m.closeRect.x && x <= m.closeRect.x + m.closeRect.w &&
             y >= m.closeRect.y && y <= m.closeRect.y + m.closeRect.h);
@@ -6761,7 +7697,7 @@ function handle_modal_move(x, y, mask) {
         if (prevCl !== trackInfoCloseHover || prevSb !== trackInfoSbHover ||
             prevBioSb !== trackInfoBioSbHover || prevBioLink !== trackInfoBioLinkHover ||
             prevLyrLink !== trackInfoLyrLinkHover || prevBtn !== trackInfoHoverBtnId ||
-            prevLyrHov !== trackInfoLyrHoverIdx) {
+            prevLyrHov !== trackInfoLyrHoverIdx || prevGalHov !== trackInfoBioGalleryHoverIdx) {
             repaint_modal_rect(m);
         }
         return true;

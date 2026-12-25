@@ -1404,6 +1404,7 @@ function on_paint(gr) {
     if (typeof dbg_paint_end === "function") dbg_paint_end();
 }
 function on_mouse_lbtn_down(x, y) {
+    if (typeof dbg_mark_user_click === "function") dbg_mark_user_click();
     const stHit = hit_status_bar_element(x, y);
     if (stHit === "pause") {
         stPressedId = "pause";
@@ -1558,6 +1559,7 @@ function on_mouse_wheel(step) {
     }
 }
 function on_mouse_rbtn_up(x, y) {
+    if (typeof dbg_mark_user_click === "function") dbg_mark_user_click();
     if (utils.IsKeyPressed(VK_SHIFT))
         return false;
     const menu = window.CreatePopupMenu();
@@ -1806,6 +1808,7 @@ function on_key_down(vk) {
     return handle_common_keydown(vk);
 }
 function on_focus(is_focused) {
+    if (typeof dbg_trace_focus === "function") dbg_trace_focus(is_focused);
     if (is_focused && is_vis_timer_needed()) {
         start_vis_timer();
         window.Repaint();

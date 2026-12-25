@@ -1960,6 +1960,7 @@ function on_paint(gr) {
 }
 
 function on_mouse_lbtn_down(x, y) {
+    if (typeof dbg_mark_user_click === "function") dbg_mark_user_click();
     if (typeof handle_debug_hud_click === "function" && handle_debug_hud_click(x, y))
         return;
     if (handle_modal_lbtn_down(x, y))
@@ -2014,8 +2015,11 @@ function on_mouse_lbtn_down(x, y) {
     select_row(r);
 }
 function on_mouse_lbtn_up(x, y) {
+    if (typeof handle_debug_hud_lbtn_up === "function" && handle_debug_hud_lbtn_up())
+        return;
     if (handle_modal_lbtn_up())
         return;
+
     stop_drag_autoscroll();
     if (sbDrag) {
         sbDrag = false;
@@ -2067,6 +2071,7 @@ function on_mouse_lbtn_dblclk(x, y) {
 
 }
 function on_mouse_rbtn_up(x, y) {
+    if (typeof dbg_mark_user_click === "function") dbg_mark_user_click();
     if (handle_modal_rbtn_up(x, y))
         return true;
     const p = playlist();
@@ -2200,6 +2205,10 @@ function on_mouse_rbtn_up(x, y) {
 let internalDrag = false;
 let lastPlMouseMoveMs = 0;
 function on_mouse_move(x, y, mask) {
+    lastPlMouseX = x;
+    lastPlMouseY = y;
+    if (typeof handle_debug_hud_move === "function" && handle_debug_hud_move(x, y, mask))
+        return;
     if (handle_modal_move(x, y, mask))
         return;
     const nowMs = Date.now();
@@ -2266,7 +2275,12 @@ function on_mouse_move(x, y, mask) {
         stop_drag_autoscroll();
     }
 }
+let lastPlMouseX = -1;
+let lastPlMouseY = -1;
+
 function on_mouse_wheel(delta) {
+    if (typeof handle_debug_hud_wheel === "function" && handle_debug_hud_wheel(delta, lastPlMouseX, lastPlMouseY))
+        return;
     if (handle_modal_wheel(delta))
         return;
     targetScrollY -= delta * get_row_h() * PL_SETTINGS.scrollSpeed;
@@ -2783,6 +2797,7 @@ function on_colours_changed() {
     window.Repaint();
 }
 function on_focus(is_focused) {
+    if (typeof dbg_trace_focus === "function") dbg_trace_focus(is_focused);
     if (is_focused) {
         pendingCovers = {};
         refresh();

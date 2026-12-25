@@ -91,6 +91,7 @@ const DEFAULT_RADOBAR_CFG = {
     version: "",
     internet_allow: true,
     debug_hud: false,
+    hud_state: null,
     eq: null
 };
 
@@ -189,6 +190,17 @@ function is_debug_hud_saved() {
 function set_debug_hud_saved(enabled) {
     const cfg = load_radobar_config();
     cfg.debug_hud = Boolean(enabled);
+    save_radobar_config(cfg);
+}
+
+function load_debug_hud_state() {
+    const cfg = load_radobar_config();
+    return (cfg && cfg.hud_state && typeof cfg.hud_state === "object") ? cfg.hud_state : null;
+}
+
+function save_debug_hud_state(st) {
+    const cfg = load_radobar_config();
+    cfg.hud_state = st || null;
     save_radobar_config(cfg);
 }
 
@@ -986,8 +998,9 @@ function extract_primary_artist(rawArtist) {
         return "";
     // 1. Отрезаем уточнения в скобках: "Artist (Official)" -> "Artist"
     s = s.replace(/\s*[\(\[][^\)\]]*[\)\]]/g, " ");
-    // 2. Отрезаем фиты и коллаборации: feat., ft., featuring, vs., pres., with, x
-    s = s.replace(/\s+(?:feat\.?|ft\.?|featuring|vs\.?|versus|pres\.?|presents|with|при\s+уч\.?)\s+.*$/i, "");
+    // 2. Отрезаем фиты и коллаборации: feat., ft., featuring, vs., pres., x (и ", with ")
+    s = s.replace(/\s+(?:feat\.?|ft\.?|featuring|vs\.?|versus|pres\.?|presents|при\s+уч\.?)\s+.*$/i, "");
+    s = s.replace(/,\s+with\s+.*$/i, "");
     s = s.replace(/\s+[x×]\s+.*$/i, "");
     // 3. Отрезаем перечисления через ";", "," или "/" (если это два имени, а не аббревиатура вроде "AC/DC")
     s = s.split(";").shift().split(",").shift().trim();

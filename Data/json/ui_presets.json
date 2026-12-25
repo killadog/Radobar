@@ -58,23 +58,5 @@
       "fontFamily": "Segoe UI",
       "fontSize": 13
     }
-  },
-  {
-    "name": "Light Gray / Dark Gray / Maroon",
-    "theme": {
-      "bg": 4293716714,
-      "accent": 4283383872,
-      "sliderFill": 4283383872,
-      "sliderBg": 4290887358,
-      "text": 4280886308,
-      "selText": 4294967295,
-      "effect": "none",
-      "fontFamily": "Segoe UI",
-      "fontSize": 13,
-      "effectSeed": 446752,
-      "lang": "en",
-      "visMode": "spectrum",
-      "adaptiveCover": true
-    }
   }
 ]

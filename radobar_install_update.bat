@@ -46,12 +46,14 @@ function Read-HostTimed([string]$prompt) {
 
 $dryMode = ($env:AUTO_ARG -match '^(/|-)?dry$')
 $targetDir = $env:TARGET_DIR
-$radobarCfgFile = Join-Path $targetDir 'Data\radobar.json'
+$radobarCfgFile = Join-Path $targetDir 'Data\json\radobar.json'
+$legacyRadobarCfgFile = Join-Path $targetDir 'Data\radobar.json'
+$activeCfgProbe = if (Test-Path $radobarCfgFile) { $radobarCfgFile } elseif (Test-Path $legacyRadobarCfgFile) { $legacyRadobarCfgFile } else { '' }
 $inetAllowFile = Join-Path $targetDir 'Data\internet_allow.txt'
 $isOfflineMode = $false
-if (Test-Path $radobarCfgFile) {
+if ($activeCfgProbe) {
     try {
-        $rbCfg = (Get-Content -Path $radobarCfgFile -Raw -Encoding UTF8 | ConvertFrom-Json)
+        $rbCfg = (Get-Content -Path $activeCfgProbe -Raw -Encoding UTF8 | ConvertFrom-Json)
         if ($null -ne $rbCfg.internet_allow -and (-not [bool]$rbCfg.internet_allow)) {
             $isOfflineMode = $true
         }
@@ -76,7 +78,7 @@ if ($isOfflineMode) {
     pause
     exit 0
 }
-$isExistingInstall = (Test-Path (Join-Path $targetDir 'foobar2000.exe')) -or (Test-Path (Join-Path $targetDir 'Data\common.js')) -or (Test-Path (Join-Path $targetDir 'Data\radobar.json')) -or (Test-Path (Join-Path $targetDir 'Data\radobar_version.txt')) -or (Test-Path (Join-Path $targetDir 'portable_mode_enabled'))
+$isExistingInstall = (Test-Path (Join-Path $targetDir 'foobar2000.exe')) -or (Test-Path (Join-Path $targetDir 'Data\js\common.js')) -or (Test-Path (Join-Path $targetDir 'Data\common.js')) -or (Test-Path $radobarCfgFile) -or (Test-Path $legacyRadobarCfgFile) -or (Test-Path (Join-Path $targetDir 'Data\radobar_version.txt')) -or (Test-Path (Join-Path $targetDir 'portable_mode_enabled'))
 if (-not $isExistingInstall) {
     $selfName = [System.IO.Path]::GetFileName($env:SELF_PATH)
     $foreignItems = @(Get-ChildItem -Path $targetDir -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne $selfName })
@@ -299,11 +301,13 @@ if ($dryMode) {
         $jsNeedUpd = [bool]((-not (Test-Path $compDll)) -or (-not $localJsVer) -or ($remoteJsVer -and ($localJsVer -lt $remoteJsVer)))
 
         $localRbTag = ''
-        if (Test-Path $radobarCfgFile) {
-            try {
-                $rbCfgVer = (Get-Content -Path $radobarCfgFile -Raw -Encoding UTF8 | ConvertFrom-Json)
-                if ($rbCfgVer.version) { $localRbTag = ([string]$rbCfgVer.version).Trim() }
-            } catch {}
+        foreach ($cfgCand in @($radobarCfgFile, $legacyRadobarCfgFile)) {
+            if (-not $localRbTag -and (Test-Path $cfgCand)) {
+                try {
+                    $rbCfgVer = (Get-Content -Path $cfgCand -Raw -Encoding UTF8 | ConvertFrom-Json)
+                    if ($rbCfgVer.version) { $localRbTag = ([string]$rbCfgVer.version).Trim() }
+                } catch {}
+            }
         }
         if (-not $localRbTag -and (Test-Path $rbVerFile)) {
             $localRbTag = (Get-Content -Path $rbVerFile -Raw -ErrorAction SilentlyContinue).Trim()
@@ -314,7 +318,8 @@ if ($dryMode) {
         $localRbVer = Parse-SemVer $localRbTag
         $remoteRbVer = Parse-SemVer $remoteRbTag
         $rbUpToDate = $false
-        if ($localRbTag -and (Test-Path (Join-Path $targetDir 'Data\common.js'))) {
+        $hasCommonJs = (Test-Path (Join-Path $targetDir 'Data\js\common.js')) -or (Test-Path (Join-Path $targetDir 'Data\common.js'))
+        if ($localRbTag -and $hasCommonJs) {
             if ($localRbVer -and $remoteRbVer) { $rbUpToDate = ($localRbVer -ge $remoteRbVer) }
             else { $rbUpToDate = ($localRbTag -eq $remoteRbTag) }
         }
@@ -560,13 +565,15 @@ try {
     # --- STEP 4: RADOBAR SCRIPTS ---
     Write-Host '[4/5] Checking Radobar scripts...'
     $localRbTag = $null
-    if (Test-Path $radobarCfgFile) {
-        try {
-            $rbCfgVer = (Get-Content -Path $radobarCfgFile -Raw -Encoding UTF8 | ConvertFrom-Json)
-            if ($rbCfgVer.version) {
-                $localRbTag = ([string]$rbCfgVer.version).Trim()
-            }
-        } catch {}
+    foreach ($cfgCand in @($radobarCfgFile, $legacyRadobarCfgFile)) {
+        if (-not $localRbTag -and (Test-Path $cfgCand)) {
+            try {
+                $rbCfgVer = (Get-Content -Path $cfgCand -Raw -Encoding UTF8 | ConvertFrom-Json)
+                if ($rbCfgVer.version) {
+                    $localRbTag = ([string]$rbCfgVer.version).Trim()
+                }
+            } catch {}
+        }
     }
     if (-not $localRbTag -and (Test-Path $rbVerFile)) {
         $localRbTag = (Get-Content -Path $rbVerFile -Raw -ErrorAction SilentlyContinue).Trim()
@@ -577,7 +584,8 @@ try {
     $localRbVer = Parse-SemVer $localRbTag
     $remoteRbVer = Parse-SemVer $remoteRbTag
     $isRbUpToDate = $false
-    if ($localRbTag -and (Test-Path (Join-Path $targetDir 'Data\common.js'))) {
+    $hasCommonJsNow = (Test-Path (Join-Path $targetDir 'Data\js\common.js')) -or (Test-Path (Join-Path $targetDir 'Data\common.js'))
+    if ($localRbTag -and $hasCommonJsNow) {
         if ($localRbVer -and $remoteRbVer) {
             $isRbUpToDate = ($localRbVer -ge $remoteRbVer)
         } else {
@@ -618,11 +626,36 @@ try {
 
             $srcData = Join-Path $radobarSrcDir 'Data'
             $dstData = Join-Path $targetDir 'Data'
+            $dstDataJson = Join-Path $dstData 'json'
             New-Item -ItemType Directory -Path $dstData -Force | Out-Null
+            New-Item -ItemType Directory -Path $dstDataJson -Force | Out-Null
+
+            # Migrate legacy root JSON user files into Data\json\ if upgrading from older layout
+            $userJsonNames = @('radobar.json', 'ui_theme.json', 'ui_presets.json', 'radio_traffic.json', 'radio_names.json', 'playlist_last_tracks.json', 'playlist_locks.json', 'playlist_folders.json')
+            foreach ($uJson in $userJsonNames) {
+                $oldRootJson = Join-Path $dstData $uJson
+                $newSubJson = Join-Path $dstDataJson $uJson
+                if (Test-Path $oldRootJson) {
+                    if (-not (Test-Path $newSubJson)) {
+                        Move-Item -Path $oldRootJson -Destination $newSubJson -Force -ErrorAction SilentlyContinue
+                    } else {
+                        Remove-Item -Path $oldRootJson -Force -ErrorAction SilentlyContinue
+                    }
+                }
+            }
+
+            # Clean up legacy root .js files moved into Data\js\
+            foreach ($oldRootJs in @('common.js', 'effects_engine.js', 'i18n.js', 'pl_modals.js', 'debug_hud.js', 'stat.js')) {
+                $oldJsPath = Join-Path $dstData $oldRootJs
+                if (Test-Path $oldJsPath) {
+                    Remove-Item -Path $oldJsPath -Force -ErrorAction SilentlyContinue
+                }
+            }
+
             $excludeDataFiles = @()
-            foreach ($userJson in @('radobar.json', 'ui_theme.json', 'ui_presets.json', 'eq_state.json', 'radio_traffic.json', 'radio_names.json', 'playlist_last_tracks.json', 'playlist_locks.json', 'playlist_folders.json', 'internet_allow.txt')) {
-                if (Test-Path (Join-Path $dstData $userJson)) {
-                    $excludeDataFiles += $userJson
+            foreach ($userFile in ($userJsonNames + @('eq_state.json', 'internet_allow.txt'))) {
+                if ((Test-Path (Join-Path $dstDataJson $userFile)) -or (Test-Path (Join-Path $dstData $userFile))) {
+                    $excludeDataFiles += $userFile
                 }
             }
             if ($excludeDataFiles.Count -gt 0) {
@@ -664,6 +697,7 @@ try {
                 version = $remoteRbTag
                 internet_allow = $true
                 debug_hud = $false
+                hud_state = $null
                 eq = $null
             }
             if (Test-Path $radobarCfgFile) {
@@ -671,6 +705,7 @@ try {
                     $existingCfg = (Get-Content -Path $radobarCfgFile -Raw -Encoding UTF8 | ConvertFrom-Json)
                     if ($null -ne $existingCfg.internet_allow) { $cfgObj.internet_allow = [bool]$existingCfg.internet_allow }
                     if ($null -ne $existingCfg.debug_hud) { $cfgObj.debug_hud = [bool]$existingCfg.debug_hud }
+                    if ($null -ne $existingCfg.hud_state) { $cfgObj.hud_state = $existingCfg.hud_state }
                     if ($null -ne $existingCfg.eq) { $cfgObj.eq = $existingCfg.eq }
                 } catch {}
             }

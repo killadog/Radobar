@@ -79,10 +79,11 @@ const ROOT_DIR = (function () {
     return p.endsWith(BS) ? p : (p + BS);
 })();
 
-const THEME_FILE = ROOT_DIR + "Data" + BS + "ui_theme.json";
-const PRESETS_FILE = ROOT_DIR + "Data" + BS + "ui_presets.json";
-const TRAFFIC_FILE = ROOT_DIR + "Data" + BS + "radio_traffic.json";
-const RADOBAR_CFG_FILE = ROOT_DIR + "Data" + BS + "radobar.json";
+const JSON_DIR = ROOT_DIR + "Data" + BS + "json" + BS;
+const THEME_FILE = JSON_DIR + "ui_theme.json";
+const PRESETS_FILE = JSON_DIR + "ui_presets.json";
+const TRAFFIC_FILE = JSON_DIR + "radio_traffic.json";
+const RADOBAR_CFG_FILE = JSON_DIR + "radobar.json";
 const LEGACY_INTERNET_FILE = ROOT_DIR + "Data" + BS + "internet_allow.txt";
 const LEGACY_VERSION_FILE = ROOT_DIR + "Data" + BS + "radobar_version.txt";
 const LEGACY_EQ_STATE_FILE = ROOT_DIR + "Data" + BS + "eq_state.json";
@@ -204,9 +205,9 @@ function save_debug_hud_state(st) {
     save_radobar_config(cfg);
 }
 
-const LAST_TRACKS_FILE = ROOT_DIR + "Data" + BS + "playlist_last_tracks.json";
-const LOCKS_FILE = ROOT_DIR + "Data" + BS + "playlist_locks.json";
-const FOLDER_LINKS_FILE = ROOT_DIR + "Data" + BS + "playlist_folders.json";
+const LAST_TRACKS_FILE = JSON_DIR + "playlist_last_tracks.json";
+const LOCKS_FILE = JSON_DIR + "playlist_locks.json";
+const FOLDER_LINKS_FILE = JSON_DIR + "playlist_folders.json";
 
 function load_playlist_locks() {
     try {
@@ -235,7 +236,7 @@ function is_playlist_locked(idx, locksMap) {
     return Boolean(Object.prototype.hasOwnProperty.call(map, plName) && Object.getOwnPropertyDescriptor(map, plName).value);
 }
 
-const RADIO_NAMES_FILE = ROOT_DIR + "Data" + BS + "radio_names.json";
+const RADIO_NAMES_FILE = JSON_DIR + "radio_names.json";
 const EFFECTS_DIR = ROOT_DIR + "Data" + BS + "Effects" + BS;
 const RADIO_DIR = ROOT_DIR + "Data" + BS + "Radio_Covers" + BS;
 
@@ -611,6 +612,9 @@ function handle_panel_geom_notify(name, info) {
     if (typeof handle_debug_hud_notify === "function" && handle_debug_hud_notify(name, info)) {
         return true;
     }
+    if (typeof handle_stat_notify === "function" && handle_stat_notify(name, info)) {
+        return true;
+    }
     if (typeof dbg_count_notify === "function") {
         dbg_count_notify();
     }
@@ -797,7 +801,7 @@ function forward_modal_keydown(vk, isModalOpen) {
     return true;
 }
 
-const SEARCH_CFG_FILE = ROOT_DIR + "Data" + BS + "search.json";
+const SEARCH_CFG_FILE = JSON_DIR + "search.json";
 let searchCfgCache = null;
 
 function build_url_from_cfg_entry(entry) {
@@ -1015,31 +1019,33 @@ function extract_primary_artist(rawArtist) {
     return s.replace(/\s+/g, " ").trim();
 }
 
-
-// --- ПОДКЛЮЧЕНИЕ ДВИЖКА ФОНОВЫХ ЭФФЕКТОВ ---
-
-
+// --- BACKGROUND EFFECTS ENGINE INCLUDE ---
 (function () {
-    const effectsEnginePath = ROOT_DIR + "Data" + BS + "effects_engine.js";
+    const effectsEnginePath = ROOT_DIR + "Data" + BS + "js" + BS + "effects_engine.js";
     if (utils.IsFile(effectsEnginePath)) {
         include(effectsEnginePath);
     }
 })();
 
-// --- ПОДКЛЮЧЕНИЕ МОДУЛЯ МУЛЬТИЯЗЫЧНОСТИ ---
+// --- LOCALIZATION (I18N) MODULE INCLUDE ---
 (function () {
-    const i18nPath = ROOT_DIR + "Data" + BS + "i18n.js";
+    const i18nPath = ROOT_DIR + "Data" + BS + "js" + BS + "i18n.js";
     if (utils.IsFile(i18nPath)) {
         include(i18nPath);
     }
 })();
 
 (function () {
-    const dbgHudPath = ROOT_DIR + "Data" + BS + "debug_hud.js";
+    const dbgHudPath = ROOT_DIR + "Data" + BS + "js" + BS + "debug_hud.js";
     if (utils.IsFile(dbgHudPath)) {
         include(dbgHudPath);
     }
+    const statPath = ROOT_DIR + "Data" + BS + "js" + BS + "stat.js";
+    if (utils.IsFile(statPath)) {
+        include(statPath);
+    }
 })();
+
 
 // --- SHARED ONLINE ARTWORK FETCHER (ITUNES + DEEZER, ZERO DISK CACHE) ---
 function clear_online_art_disk_cache() { }
@@ -1244,6 +1250,7 @@ function fetch_online_cover_async(opts, onComplete) {
     );
 
     try {
+        if (typeof stat_track_event === "function") stat_track_event("cover_req");
         utils.WriteTextFile(vbsPath, vbsLines.join("\r\n"));
         const wsh = new ActiveXObject("WScript.Shell");
         wsh.Run('wscript.exe ' + sl + sl + 'B ' + sl + sl + 'Nologo "' + vbsPath + '"', 0, false);
@@ -1267,6 +1274,18 @@ function fetch_online_cover_async(opts, onComplete) {
                     status = String(utils.ReadTextFile(donePath) || "").trim();
                 } catch (e) { }
                 const resultPath = (status === "OK" && utils.IsFile(cachedImgPath)) ? cachedImgPath : "";
+                if (typeof stat_track_event === "function") {
+                    if (resultPath) {
+                        let fSize = 0;
+                        try {
+                            const fsoSz = new ActiveXObject("Scripting.FileSystemObject");
+                            fSize = Number(fsoSz.GetFile(resultPath).Size) || 0;
+                        } catch (e) { }
+                        stat_track_event("cover_ok", { bytes: fSize });
+                    } else {
+                        stat_track_event("cover_miss");
+                    }
+                }
                 if (typeof onComplete === "function") {
                     onComplete(resultPath);
                 }

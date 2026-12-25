@@ -19,7 +19,7 @@
 !/Data/
 /Data/*
 
-# 4. Разрешаем нужные подпапки и файлы внутри Data
+# 4. Allow required subdirectories and files inside Data
 !/Data/Effects/
 !/Data/Effects/**
 !/Data/img/
@@ -28,17 +28,18 @@
 !/Data/Langs/**
 !/Data/EQ-Presets/
 !/Data/EQ-Presets/**
-!/Data/common.js
-!/Data/pl_modals.js
-!/Data/effects_engine.js
-!/Data/i18n.js
-!/Data/debug_hud.js
+!/Data/js/
+!/Data/js/**
+!/Data/Modals/
+!/Data/Modals/**
+!/Data/json/
+/Data/json/*
+!/Data/json/ui_presets.json
+!/Data/json/radio_names.json
+!/Data/json/search.json
 !/Data/read_chapters.vbs
-!/Data/ui_presets.json
-!/Data/radio_names.json
 !/Data/eq_bridge.ps1
 !/Data/eq_launch.vbs
-!/Data/search.json
 
 # 5. Открываем папку Data/Radio_Covers
 !/Data/Radio_Covers/
@@ -59,7 +60,7 @@
 # 8. Открываем папку foo_js_panel внутри profile, блокируем лишнее и разрешаем 5 скриптов
 !/profile/foo_js_panel/
 /profile/foo_js_panel/*
-!/profile/foo_js_panel/controls.js
+!/profile/foo_js_panel/controls.jsваж
 !/profile/foo_js_panel/now_playing.js
 !/profile/foo_js_panel/playlist.js
 !/profile/foo_js_panel/playlist_manager.js

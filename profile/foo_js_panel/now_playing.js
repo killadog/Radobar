@@ -1,6 +1,6 @@
 var PANEL_ROLE = "np";
 var _fbRoot = (fb.FoobarPath || "").replace(/\//g, "\\").replace(/\\+$/, "");
-include(_fbRoot + "\\Data\\common.js");
+include(_fbRoot + "\\Data\\js\\common.js");
 
 window.DefineScript('Now Playing', {
     author: 'JS Panel'

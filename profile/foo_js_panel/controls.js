@@ -1180,6 +1180,7 @@ function hit_test(x, y) {
     return "";
 }
 function on_mouse_lbtn_down(x, y) {
+    if (typeof dbg_mark_user_click === "function") dbg_mark_user_click();
     if (x >= vol_rect.x - 6 && x <= vol_rect.x + vol_rect.w + 6 &&
         y >= vol_rect.y - 8 && y <= vol_rect.y + vol_rect.h + 8) {
         is_dragging_vol = true;
@@ -1205,6 +1206,7 @@ function on_mouse_lbtn_down(x, y) {
     }
 }
 function on_mouse_rbtn_up(x, y) {
+    if (typeof dbg_mark_user_click === "function") dbg_mark_user_click();
     if (utils.IsKeyPressed(VK_SHIFT))
         return false;
     return true;
@@ -1296,6 +1298,9 @@ function on_drag_over(action) {
 function on_size() {
     get_panel_global_pos();
     build_layout();
+}
+function on_focus(is_focused) {
+    if (typeof dbg_trace_focus === "function") dbg_trace_focus(is_focused);
 }
 function on_notify_data(name, info) {
     if (handle_panel_geom_notify(name, info))

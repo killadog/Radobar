@@ -1666,6 +1666,7 @@ function is_over_chapter_label(x, y) {
         y >= chapterRect.y && y <= chapterRect.y + chapterRect.h);
 }
 function on_mouse_lbtn_down(x, y) {
+    if (typeof dbg_mark_user_click === "function") dbg_mark_user_click();
     if (is_over_chapter_label(x, y) && currentChapters.length > 0) {
         open_chapters_menu();
         return;
@@ -1710,7 +1711,7 @@ function open_np_track_info_modal() {
     if (radioMode) {
         const stName = String(lockedStationName || lastState.topText || "").trim();
         const liveBot = fb.IsPlaying ? String(tfRadioBottom.Eval() || "").trim() : "";
-        const rawStream = String(lastState.bottomText || liveBot || "").trim();
+        const rawStream = String(liveBot || lastState.bottomText || "").trim();
         const parsed = parse_radio_stream_meta(rawStream, stName);
         artist = parsed.artist;
         title = parsed.title;
@@ -1740,6 +1741,7 @@ function open_np_track_info_modal() {
 }
 
 function on_mouse_rbtn_up(x, y) {
+    if (typeof dbg_mark_user_click === "function") dbg_mark_user_click();
     if (utils.IsKeyPressed(VK_SHIFT))
         return false;
     const menu = window.CreatePopupMenu();
@@ -2012,6 +2014,7 @@ function on_playback_dynamic_info_track() {
 }
 
 function on_focus(is_focused) {
+    if (typeof dbg_trace_focus === "function") dbg_trace_focus(is_focused);
     if (is_focused && !currentArt) {
         load_cover(true);
     }

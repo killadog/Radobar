@@ -91,6 +91,7 @@ const DEFAULT_RADOBAR_CFG = {
     version: "",
     internet_allow: true,
     debug_hud: false,
+    hud_state: null,
     eq: null
 };
 
@@ -189,6 +190,17 @@ function is_debug_hud_saved() {
 function set_debug_hud_saved(enabled) {
     const cfg = load_radobar_config();
     cfg.debug_hud = Boolean(enabled);
+    save_radobar_config(cfg);
+}
+
+function load_debug_hud_state() {
+    const cfg = load_radobar_config();
+    return (cfg && cfg.hud_state && typeof cfg.hud_state === "object") ? cfg.hud_state : null;
+}
+
+function save_debug_hud_state(st) {
+    const cfg = load_radobar_config();
+    cfg.hud_state = st || null;
     save_radobar_config(cfg);
 }
 

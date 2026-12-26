@@ -1,5 +1,5 @@
-// Общая библиотека для панелей Radobar (JS Panel)
-// Расположение: \Data\common.js
+// Shared library for Radobar panels (JS Panel)
+// Location: \Data\js\common.js
 
 const BS = String.fromCharCode(92);
 
@@ -84,9 +84,66 @@ const THEME_FILE = JSON_DIR + "ui_theme.json";
 const PRESETS_FILE = JSON_DIR + "ui_presets.json";
 const TRAFFIC_FILE = JSON_DIR + "radio_traffic.json";
 const RADOBAR_CFG_FILE = JSON_DIR + "radobar.json";
-const LEGACY_INTERNET_FILE = ROOT_DIR + "Data" + BS + "internet_allow.txt";
-const LEGACY_VERSION_FILE = ROOT_DIR + "Data" + BS + "radobar_version.txt";
-const LEGACY_EQ_STATE_FILE = ROOT_DIR + "Data" + BS + "eq_state.json";
+
+(function migrate_legacy_data_root_layout() {
+    let fso = null;
+    try {
+        fso = new ActiveXObject("Scripting.FileSystemObject");
+    } catch (e) {
+        return;
+    }
+    const dataRoot = ROOT_DIR + "Data" + BS;
+    const jsonSub = ROOT_DIR + "Data" + BS + "json";
+    try {
+        if (!fso.FolderExists(jsonSub)) {
+            fso.CreateFolder(jsonSub);
+        }
+    } catch (e) { }
+
+    // 1. Remove obsolete JS modules left in Data\ root after legacy updater run
+    const oldRootJs = ["common.js", "effects_engine.js", "i18n.js", "pl_modals.js", "debug_hud.js", "stat.js"];
+    for (let i = 0; i < oldRootJs.length; i++) {
+        const oldJs = dataRoot + oldRootJs.at(i);
+        try {
+            if (fso.FileExists(oldJs)) {
+                fso.DeleteFile(oldJs, true);
+            }
+        } catch (e) { }
+    }
+
+    // 2. Move legacy JSON files from Data\ root into Data\json\ (preserving user data)
+    const userJsonList = [
+        "radobar.json",
+        "ui_theme.json",
+        "ui_presets.json",
+        "radio_traffic.json",
+        "radio_names.json",
+        "playlist_last_tracks.json",
+        "playlist_locks.json",
+        "playlist_folders.json"
+    ];
+    for (let j = 0; j < userJsonList.length; j++) {
+        const fname = userJsonList.at(j);
+        const srcPath = dataRoot + fname;
+        const dstPath = JSON_DIR + fname;
+        try {
+            if (fso.FileExists(srcPath)) {
+                if (fso.FileExists(dstPath)) {
+                    fso.DeleteFile(dstPath, true);
+                }
+                fso.MoveFile(srcPath, dstPath);
+            }
+        } catch (e) { }
+    }
+
+    // 3. Remove obsolete backup batch script if left in root
+    try {
+        const oldBat = ROOT_DIR + "radobar_backup.bat";
+        if (fso.FileExists(oldBat)) {
+            fso.DeleteFile(oldBat, true);
+        }
+    } catch (e) { }
+})();
 
 const DEFAULT_RADOBAR_CFG = {
     version: "",
@@ -107,48 +164,6 @@ function save_radobar_config(cfg) {
     } catch (e) { }
 }
 
-function migrate_legacy_radobar_files(targetObj) {
-    let changed = false;
-    let fso = null;
-    try {
-        fso = new ActiveXObject("Scripting.FileSystemObject");
-    } catch (e) { }
-
-    try {
-        if (utils.IsFile(LEGACY_INTERNET_FILE)) {
-            const legacyRaw = String(utils.ReadTextFile(LEGACY_INTERNET_FILE) || "").replace(/^\uFEFF/, "").trim().toLowerCase();
-            targetObj.internet_allow = !(legacyRaw === "0" || legacyRaw === "false" || legacyRaw === "no" || legacyRaw === "off");
-            if (fso && fso.FileExists(LEGACY_INTERNET_FILE)) fso.DeleteFile(LEGACY_INTERNET_FILE, true);
-            changed = true;
-        }
-    } catch (e) { }
-
-    try {
-        if (utils.IsFile(LEGACY_VERSION_FILE)) {
-            const verRaw = String(utils.ReadTextFile(LEGACY_VERSION_FILE) || "").replace(/^\uFEFF/, "").trim();
-            if (verRaw) targetObj.version = verRaw;
-            if (fso && fso.FileExists(LEGACY_VERSION_FILE)) fso.DeleteFile(LEGACY_VERSION_FILE, true);
-            changed = true;
-        }
-    } catch (e) { }
-
-    try {
-        if (utils.IsFile(LEGACY_EQ_STATE_FILE)) {
-            const eqRaw = String(utils.ReadTextFile(LEGACY_EQ_STATE_FILE) || "").replace(/^\uFEFF/, "").trim();
-            if (eqRaw) {
-                const eqParsed = JSON.parse(eqRaw);
-                if (eqParsed && typeof eqParsed === "object") {
-                    targetObj.eq = eqParsed;
-                }
-            }
-            if (fso && fso.FileExists(LEGACY_EQ_STATE_FILE)) fso.DeleteFile(LEGACY_EQ_STATE_FILE, true);
-            changed = true;
-        }
-    } catch (e) { }
-
-    return changed;
-}
-
 function load_radobar_config() {
     try {
         if (utils.IsFile(RADOBAR_CFG_FILE)) {
@@ -156,18 +171,13 @@ function load_radobar_config() {
             if (raw) {
                 const parsed = JSON.parse(raw);
                 if (parsed && typeof parsed === "object") {
-                    const merged = Object.assign({}, DEFAULT_RADOBAR_CFG, parsed);
-                    if (migrate_legacy_radobar_files(merged)) {
-                        save_radobar_config(merged);
-                    }
-                    return merged;
+                    return Object.assign({}, DEFAULT_RADOBAR_CFG, parsed);
                 }
             }
         }
     } catch (e) { }
 
     const fresh = Object.assign({}, DEFAULT_RADOBAR_CFG);
-    migrate_legacy_radobar_files(fresh);
     save_radobar_config(fresh);
     return fresh;
 }

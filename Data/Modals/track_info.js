@@ -1303,7 +1303,7 @@ function split_collab_artists_list(artistName) {
     const unified = src
         .replace(/\s+(?:feat\.?|ft\.?|featuring|vs\.?|versus|pres\.?|presents|with|при\s+уч\.?)\s+/gi, " , ")
         .replace(/\s+(?:&|and|и|\+|[x×])\s+/gi, " , ")
-        .replace(/[;]/g, " , ");
+        .replace(/[;/]/g, " , ");
     const parts = unified.split(",");
     const out = new Array();
     for (let i = 0; i < parts.length; i++) {

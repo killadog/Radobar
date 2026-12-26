@@ -100,13 +100,23 @@ const RADOBAR_CFG_FILE = JSON_DIR + "radobar.json";
         }
     } catch (e) { }
 
-    // 1. Remove obsolete JS modules left in Data\ root after legacy updater run
-    const oldRootJs = ["common.js", "effects_engine.js", "i18n.js", "pl_modals.js", "debug_hud.js", "stat.js"];
-    for (let i = 0; i < oldRootJs.length; i++) {
-        const oldJs = dataRoot + oldRootJs.at(i);
+    // 1. Remove obsolete JS and legacy state files left in Data\ root
+    const oldRootFiles = [
+        "common.js",
+        "effects_engine.js",
+        "i18n.js",
+        "pl_modals.js",
+        "debug_hud.js",
+        "stat.js",
+        "radobar_version.txt",
+        "internet_allow.txt",
+        "eq_state.json"
+    ];
+    for (let i = 0; i < oldRootFiles.length; i++) {
+        const oldFile = dataRoot + oldRootFiles.at(i);
         try {
-            if (fso.FileExists(oldJs)) {
-                fso.DeleteFile(oldJs, true);
+            if (fso.FileExists(oldFile)) {
+                fso.DeleteFile(oldFile, true);
             }
         } catch (e) { }
     }

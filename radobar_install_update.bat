@@ -1,32 +1,15 @@
 @echo off
 chcp 65001 >nul
-setlocal
+setlocal EnableDelayedExpansion
 
 set "TARGET_DIR=%CD%"
 if "%TARGET_DIR:~-1%"=="\" set "TARGET_DIR=%TARGET_DIR:~0,-1%"
 set "SELF_PATH=%~f0"
 set "AUTO_ARG=%~1"
 set "DRY_OUT_ARG=%~2"
+set "SELF_UPDATED_FLAG=%~3"
 
-if /i "%AUTO_ARG%"=="dry" goto :skip_banner
-if /i "%AUTO_ARG%"=="/dry" goto :skip_banner
-if /i "%AUTO_ARG%"=="-dry" goto :skip_banner
-echo ========================================================
-echo  Radobar - Portable foobar2000 (x64) Installer ^& Updater 
-echo  Target folder: %TARGET_DIR%
-echo ========================================================
-echo.
-:skip_banner
-
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$parts = (Get-Content -Path $env:SELF_PATH -Raw -Encoding UTF8) -split ('###' + 'POWERSHELL_START###'); Invoke-Expression ($parts | Select-Object -Index 1)"
-
-if errorlevel 1 (
-    echo.
-    pause
-    exit /b 1
-)
-
-exit /b 0
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$parts = (Get-Content -Path $env:SELF_PATH -Raw -Encoding UTF8) -split ('###' + 'POWERSHELL_START###'); Invoke-Expression ($parts | Select-Object -Index 1)" & if errorlevel 99 (cmd /c ""%SELF_PATH%" "%AUTO_ARG%" "%DRY_OUT_ARG%" --self-updated" & exit /b !errorlevel!) else if errorlevel 1 (echo. & pause & exit /b 1) else (exit /b 0)
 
 ###POWERSHELL_START###
 $ErrorActionPreference = 'Stop'
@@ -78,6 +61,40 @@ if ($isOfflineMode) {
     pause
     exit 0
 }
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType](3072 -bor 12288)
+if ((-not $dryMode) -and ($env:SELF_UPDATED_FLAG -ne '--self-updated')) {
+    try {
+        $ghHost = 'github' + '.com'
+        $selfBatUrl = 'https://' + $ghHost + '/killadog/Radobar/releases/latest/download/radobar_install_update.bat'
+        $tmpSelfBat = $env:SELF_PATH + '.new'
+        $wcSelf = New-Object System.Net.WebClient
+        $wcSelf.Headers.Add('User-Agent', 'Radobar-Updater')
+        $wcSelf.DownloadFile($selfBatUrl, $tmpSelfBat)
+        $newBatRaw = Get-Content -Path $tmpSelfBat -Raw -Encoding UTF8
+        if ($newBatRaw -match 'POWERSHELL_START') {
+            $oldHash = (Get-FileHash -Path $env:SELF_PATH -Algorithm SHA256).Hash
+            $newHash = (Get-FileHash -Path $tmpSelfBat -Algorithm SHA256).Hash
+            if ($oldHash -ne $newHash) {
+                Move-Item -Path $tmpSelfBat -Destination $env:SELF_PATH -Force
+                Write-Host 'Installer script updated to latest release! Restarting...' -ForegroundColor Green
+                Write-Host ''
+                exit 99
+            }
+        }
+        if (Test-Path $tmpSelfBat) { Remove-Item -Path $tmpSelfBat -Force -ErrorAction SilentlyContinue }
+    } catch {
+        if (Test-Path ($env:SELF_PATH + '.new')) { Remove-Item -Path ($env:SELF_PATH + '.new') -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+if (-not $dryMode) {
+    Write-Host '========================================================'
+    Write-Host ' Radobar - Portable foobar2000 (x64) Installer & Updater '
+    Write-Host (' Target folder: ' + $targetDir)
+    Write-Host '========================================================'
+    Write-Host ''
+}
+
 $isExistingInstall = (Test-Path (Join-Path $targetDir 'foobar2000.exe')) -or (Test-Path (Join-Path $targetDir 'Data\js\common.js')) -or (Test-Path (Join-Path $targetDir 'Data\common.js')) -or (Test-Path $radobarCfgFile) -or (Test-Path $legacyRadobarCfgFile) -or (Test-Path (Join-Path $targetDir 'Data\radobar_version.txt')) -or (Test-Path (Join-Path $targetDir 'portable_mode_enabled'))
 if (-not $isExistingInstall) {
     $selfName = [System.IO.Path]::GetFileName($env:SELF_PATH)

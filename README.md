@@ -38,7 +38,8 @@
 
 **Radobar** is a modular UI and script suite for **[foobar2000](https://foobar2000.org) (x64)** built around a single component — **[JS Panel](https://github.com/santiagorod92/foo_js_panel) (foo_js_panel)**. Designed with a seamless unified background across all 5 panels, customizable color schemes and live animated wallpapers, a smart podcast mode, and single-file deployment.
 
-> **Note:** No binary files (`foobar2000.exe` or `.dll`) are stored in this repository. The installer script automatically checks for updates and downloads foobar2000 (x64), `foo_js_panel`, the latest Radobar release, and a temporary portable copy of `7-Zip` (used strictly in `%TEMP%` to unpack installers and archives, then automatically deleted) directly from their official sources.
+> **Note:** No binary files (`foobar2000.exe` or `.dll`) are stored in this repository. The installer script automatically checks for updates and downloads foobar2000 (x64), `foo_js_panel`, the latest Radobar release (including self-updating the installer script itself), and a temporary portable copy of `7-Zip` (used strictly in `%TEMP%` to unpack installers and archives, then automatically deleted) directly from their official sources.
+
 
 ---
 
@@ -50,9 +51,9 @@
 * **3-Mode Shuffle & Mega Shuffle:** Switch between Off, standard playlist Shuffle, and **Mega Shuffle** (randomly plays tracks across all music playlists while automatically excluding podcasts and internet radio).
 * **Per-Playlist Playback Memory:** Automatically remembers the last played track and playback timestamp for every playlist so you can resume right where you left off (pressing **Stop** resets the saved timestamp).
 * **Smart Podcast Mode:** Remembers playback position per episode, displays individual progress bars and a "Played" badge in the list (hovering over a played episode reveals its full duration), auto-stops after the current episode finishes and skips directly to the next unplayed episode, and parses **ID3v2 CHAP** chapters with interactive seeking.
-* **Internet Radio & Online Track Search:** Tracks session and total listening time/traffic, lets you manually rename radio stations (`F2` or Right-click -> *Rename station...*, stored in `Data\radio_names.json`), loads custom station covers from `Data\Radio_Covers\`, and searches information about playing or selected tracks on **Discogs**, **MusicBrainz**, **YouTube**, **Yandex Music**, and **Google**.
-* **Interactive Track Info Card & Configurable Lookups:** Clicking the top *Now Playing* bar (or *Right-click -> Track info & lyrics...*) opens a two-column card with artist biography (Wikipedia with photo and language toggle), synced/plain lyrics (embedded tags or LRCLIB) with click-to-seek on synced LRC lines, mouse text selection (`Ctrl + C`), and quick search buttons.
-* **Offline Mode & In-App Update Checker (`Data\radobar.json`):** Toggle **Internet access** on/off or run **Check for updates...** directly from the **Gear -> Settings** submenu (all core settings, EQ state, HUD state, and version info are stored cleanly in `Data\radobar.json`).
+* **Internet Radio & Online Track Search:** Tracks session and total listening time/traffic, lets you manually rename radio stations (`F2` or Right-click -> *Rename station...*, stored in `Data\json\radio_names.json`), loads custom station covers from `Data\Radio_Covers\`, and searches information about playing or selected tracks on **Discogs**, **MusicBrainz**, **YouTube**, **Yandex Music**, and **Google**.
+* **Interactive Track Info Card & Configurable Lookups:** Clicking the top *Now Playing* bar (or *Right-click -> Track info & lyrics...*) opens a two-column card with category-verified artist biography (Wikipedia with photo, cross-language `langlinks` fallback, collaboration artist splitting, and language toggle), synced/plain lyrics (embedded tags or LRCLIB) with click-to-seek on synced LRC lines, mouse text selection (`Ctrl + C`), and quick search buttons.
+* **Offline Mode, In-App Update Checker & Profiler HUD (`Data\json\radobar.json`):** Toggle **Internet access** on/off, run **Check for updates...**, or toggle the interactive **Profiler HUD** (`Ctrl + ~` with `ALL` / `WIKI` / `LRCLIB` / `STAT` tabs, resizing, scrolling, `Shift + Wheel` opacity, and one-click `CPY` log export) directly from **Gear -> Settings**.
 * **Playlist Protection & Management:** Lock playlists against accidental changes (lock icon), rename playlists (`F2`), and delete tracks directly from disk to the Recycle Bin via the context menu.
 * **Visual Hierarchy & Missing File Alerts:** Dimmed display of secondary tags (album and year) for easier scanning of artists and track titles, plus automatic highlighting (**`×`**) of missing local files with instant updates when window focus returns.
 * **Folder Auto-Sync & Portability:** Link playlists to local folders (`Data\Music\...`) with recursive subfolder scanning and automatic path repair when moving Radobar to another drive or PC.
@@ -65,8 +66,8 @@
 1. Download **`radobar_install_update.bat`** from the [latest release](https://github.com/killadog/Radobar/releases/latest) (or from this repository) and place it into any empty folder.
 2. Run **`radobar_install_update.bat`**.
    * **Execution Mode:** At startup, choose between full automatic mode (`Y`, default — just press **Enter**) or interactive mode (`n`) to confirm or skip each outdated component individually before downloading. You can also run `radobar_install_update.bat /auto` to skip the prompt completely.
-   
 3. The script will automatically:
+   * Check for a newer version of **`radobar_install_update.bat`** itself on GitHub Releases and seamlessly self-update before proceeding.
    * Check installed versions of **foobar2000 (x64)**, **`foo_js_panel`**, and **Radobar**, skipping components that are already up to date.
    * Download and extract missing or updated components in portable mode (zero registry entries or file associations) while preserving all your settings, databases, and playlists.
    * Offer to create a directory junction (`Data\Music`) pointing to your system `Music` folder on first install (default is `Y` — Yes).
@@ -91,14 +92,14 @@ To display clean station logos both in the playlist and in the top panel:
 1. When a stream starts for the first time, the script captures the initial station name from the **`Track Title`** tag (before it changes to the currently playing song) and caches it.
 2. Place an image file (`.png`, `.jpg`, `.webp`, etc.) into **`Data\Radio_Covers\`** and name it **exactly as shown in `Track Title`** (for example, `Mixadance Fm.png`, replacing Windows-forbidden characters `\ / : * ? " < > |` with `_`).
 3. Radobar will automatically load that image for the station.
-4. When migrating to a clean installation or another PC, transfer `Data\Radio_Covers\` together with `Data\radio_names.json` (or use `radobar_backup_restore.bat`, which preserves both) so station names and covers load immediately before pressing Play.
+4. When migrating to a clean installation or another PC, transfer `Data\Radio_Covers\` together with `Data\json\radio_names.json` (or use `radobar_backup_restore.bat`, which preserves both) so station names and covers load immediately before pressing Play.
 
 ---
 
 ### <a id="en-hotkeys"></a>🛠 Hotkeys & Controls
 * **`Space`** — Play / Pause.
 * **`Ctrl + F`** — Open instant playlist search/filter bar (`Up`/`Down` to navigate, `Enter` to play, `Esc` to close).
-* **`Ctrl + ~`** — Toggle built-in real-time performance profiler HUD (FPS, frame render time, and debug logs).
+* **`Ctrl + ~`** — Toggle built-in real-time Profiler HUD (FPS, frame render time, categorized `ALL` / `WIKI` / `LRCLIB` / `STAT` logs, resizable window, scrollable log history, `Shift` + Wheel opacity adjustment, mouse drag-selection with `Ctrl + C`, and **`CPY`** / **`CLR`** buttons).
 * **`Enter`** — Jump to the currently playing track (or play the selected track).
 * **`F2` / `Delete`** — Rename / delete playlist with confirmation (in Playlist Manager), or rename radio station / remove tracks (in Playlist).
 * **Visualizer & Equalizer Controls:** **Left-click** — Pause/resume animation; **Double-click** — Toggle between Visualizer and 18-band Equalizer; **Right-click** — Switch mode (*Spectrum*, *Peak Meter*, *Both*), save the current EQ curve as a `.feq` preset, or open the EQ Presets modal. Hovering or adjusting any EQ band displays a live **Hz / dB tooltip** at the cursor.
@@ -134,32 +135,49 @@ To display clean station logos both in the playlist and in the top panel:
 * **Windows SmartScreen warns when launching `.bat` files:**
   This is standard Windows behavior for unsigned batch scripts downloaded from the internet. Click **More info → Run anyway** (the entire installer source code is plain text inside `radobar_install_update.bat`).
 * **How do I update Radobar without losing my themes, EQ presets, radio names, or podcast progress?**
-  Use **Gear -> Settings -> Check for updates...** inside the player (or run `radobar_install_update.bat` directly). It updates core files and scripts while preserving all user data (`radobar.json`, `ui_theme.json`, `ui_presets.json`, `radio_names.json`, `playlist_last_tracks.json`, `playlist_locks.json`, `playlist_folders.json`) and custom `.feq` presets.
+  Use **Gear -> Settings -> Check for updates...** inside the player (or run `radobar_install_update.bat` directly). It updates core files and scripts while preserving all user data in `Data\json\` (`radobar.json`, `ui_theme.json`, `ui_presets.json`, `radio_names.json`, `playlist_last_tracks.json`, `playlist_locks.json`, `playlist_folders.json`) and custom `.feq` presets.
+
+
 * **How do I move the build to another drive or PC?**
   Copy the entire Radobar folder (or restore a `.zip` archive created with `radobar_backup_restore.bat`). Tracks located inside `Data\Music\` (or its junction) will automatically repair their paths on startup even if the drive letter changes.
 
 ---
 
 ### <a id="en-structure"></a>📁 Repository Structure
+
 ```text
-├── radobar_install_update.bat   # Automated portable installer & updater
+├── radobar_install_update.bat   # Self-updating automated portable installer & updater
 ├── radobar_backup_restore.bat   # Interactive & CLI backup/restore manager (\Backup\*.zip)
 ├── Data\
-│   ├── common.js                # Shared constants, themes, presets & coordinate grid
-│   ├── debug_hud.js             # Built-in FPS/frame-time/UI-load profiler & log overlay (Ctrl + ~)
-│   ├── effects_engine.js        # Modular background rendering engine
 │   ├── eq_bridge.ps1            # Background PowerShell bridge for native DSP Equalizer sync
 │   ├── eq_launch.vbs            # Windowless launcher for the DSP Equalizer bridge
-│   ├── i18n.js                  # Localization engine
-│   ├── pl_modals.js             # Custom theme-adaptive modals (colors editor, presets, Magic roulette,
-|   |                              track info & lyrics, backup/restore, chapters, fonts, effects)
 │   ├── read_chapters.vbs        # Fast ID3v2 CHAP podcast chapter parser
-│   ├── radobar.json             # Unified settings, version, EQ state & offline toggle
-│   ├── search.json              # Configurable search URLs & API lookup priorities
-│   ├── ui_presets.json          # Default theme presets template
 │   ├── Effects\                 # Static & animated background effects (*.js)
 │   ├── EQ-Presets\              # 18-band equalizer presets (*.feq)
-│   ├── Langs\                   # Language dictionaries (en.json, ru.json)
+│   ├── img\                     # System tray & auxiliary icons
+│   ├── js\
+│   │   ├── common.js            # Shared constants, themes, presets, legacy migration & grid
+│   │   ├── debug_hud.js         # Resizable FPS/frame-time profiler & categorized log HUD (Ctrl + ~)
+│   │   ├── effects_engine.js    # Modular background rendering engine
+│   │   ├── i18n.js              # Localization engine
+│   │   ├── pl_modals.js         # Core modal window host & dispatcher
+│   │   └── stat.js              # Telemetry counters & session statistics
+│   ├── json\
+│   │   ├── radobar.json         # Unified settings, version, EQ state, HUD state & offline toggle
+│   │   ├── radio_names.json     # Custom & cached radio station names
+│   │   ├── search.json          # Configurable search URLs & API lookup priorities
+│   │   └── ui_presets.json      # Default theme presets template
+│   ├── Langs\                   # Language dictionaries (en.json, ru.json) 
+│   ├── Modals\
+│   │   ├── backup_restore.js    # 3-column GUI backup & restore manager
+│   │   ├── chapters.js          # Podcast ID3v2 CHAP chapter selector
+│   │   ├── dialogs.js           # Confirmation, rename & prompt dialogs
+│   │   ├── effect_settings.js   # Background effect & animation settings modal
+│   │   ├── eq_presets.js        # 18-band EQ preset manager (.feq)
+│   │   ├── font_settings.js     # On-the-fly UI font selector
+│   │   ├── playlist_search.js   # Instant playlist search/filter bar (Ctrl + F)
+│   │   ├── theme_presets.js     # Unified color editor, presets & Magic palette roulette
+│   │   └── track_info.js        # Two-column Track Info, Wikipedia bio & synced LRC lyrics card
 │   └── Radio_Covers\            # Custom cover images for radio stations
 └── profile\
     ├── config.sqlite            # Base foobar2000 configuration
@@ -203,7 +221,7 @@ To display clean station logos both in the playlist and in the top panel:
 
 **Radobar** — модульный интерфейс и набор скриптов для **[foobar2000](https://foobar2000.org) (x64)**, построенный вокруг одного-единственного компонента — **[JS Panel](https://github.com/santiagorod92/foo_js_panel) (`foo_js_panel`)**. Сборка отличается единым бесшовным фоном для всех 5 панелей, гибкой системой тем и анимированных обоев, умным режимом подкастов и развёртыванием с помощью одного файла.
 
-> **Примечание:** В репозитории не хранятся бинарные файлы (`foobar2000.exe` и `.dll`). Установочный скрипт сам проверяет актуальные версии и скачивает foobar2000 (x64), компонент `foo_js_panel`, последний релиз Radobar, а также временную портативную копию `7-Zip` (используется исключительно во временной папке `%TEMP%` для распаковки установщиков и архивов, после чего автоматически удаляется) напрямую из официальных источников.
+> **Примечание:** В репозитории не хранятся бинарные файлы (`foobar2000.exe` и `.dll`). Установочный скрипт сам проверяет актуальные версии и скачивает foobar2000 (x64), компонент `foo_js_panel`, последний релиз Radobar (включая самообновление самого установщика перед стартом), а также временную портативную копию `7-Zip` (используется исключительно во временной папке `%TEMP%` для распаковки установщиков и архивов, после чего автоматически удаляется) напрямую из официальных источников.
 
 ---
 
@@ -215,9 +233,9 @@ To display clean station logos both in the playlist and in the top panel:
 * **Трёхрежимный Shuffle:** Переключение между режимами «Выкл», обычным случайным порядком в текущем плейлисте и **Мегашаффлом** (случайный выбор треков по всем музыкальным плейлистам с автоматическим исключением подкастов и радио).
 * **Память позиции в каждом плейлисте:** Для каждого плейлиста автоматически запоминается последний проигранный трек и позиция воспроизведения в нём (кнопка **Stop** сбрасывает сохранённую позицию текущего трека).
 * **Умный режим подкастов:** Запоминание позиции воспроизведения каждого выпуска, индивидуальные прогресс-бары и отметка «Прослушано» в списке (при наведении на прослушанный выпуск показывается его полная длительность), автостоп после окончания выпуска с автоматическим переходом к следующему непрослушанному выпуску, а также чтение глав **ID3v2 CHAP** с навигацией.
-* **Интернет-радио и поиск треков в сети:** Подсчёт трафика и времени прослушивания, ручное переименование радиостанций (`F2` или ПКМ -> *Переименовать станцию...* с сохранением в `Data\radio_names.json`), подхват логотипов из `Data\Radio_Covers\` и быстрый поиск информации об играющих или выбранных треках на **Discogs**, **MusicBrainz**, **YouTube**, **Яндекс Музыка** и **Google**.
-* **Карточка трека и настраиваемый онлайн-поиск:** Клик по верхней панели *Now Playing* (или *ПКМ -> Информация и текст трека...*) открывает двухколоночную карточку с биографией артиста (Wikipedia с фото и переключателем языка), обычным или синхронизированным текстом песни (вшитые теги или LRCLIB) с перемоткой по клику на LRC-строчки, выделением текста (`Ctrl + C`) и кнопками быстрого поиска.
-* **Оффлайн-режим и проверка обновлений из меню (`Data\radobar.json`):** В подменю **Шестерёнка -> Настройки** можно в один клик включать/отключать **Доступ в интернет**, проверять наличие обновлений всех компонентов и переключать **Профайлер HUD** (все системные настройки, версия сборки и состояние эквалайзера хранятся в едином файле `Data\radobar.json`).
+* **Интернет-радио и поиск треков в сети:** Подсчёт трафика и времени прослушивания, ручное переименование радиостанций (`F2` или ПКМ -> *Переименовать станцию...* с сохранением в `Data\json\radio_names.json`), подхват логотипов из `Data\Radio_Covers\` и быстрый поиск информации об играющих или выбранных треках на **Discogs**, **MusicBrainz**, **YouTube**, **Яндекс Музыка** и **Google**.
+* **Карточка трека и настраиваемый онлайн-поиск:** Клик по верхней панели *Now Playing* (или *ПКМ -> Информация и текст трека...*) открывает двухколоночную карточку с проверкой категорий музыкальных статей в Wikipedia (фото, межуязыковой фоллбэк `langlinks`, разбор совместных треков через `/` и переключатель языка), обычным или синхронизированным текстом песни (вшитые теги или LRCLIB) с перемоткой по клику на LRC-строчки, выделением текста (`Ctrl + C`) и кнопками быстрого поиска.
+* **Оффлайн-режим, проверка обновлений и Профайлер HUD (`Data\json\radobar.json`):** В подменю **Шестерёнка -> Настройки** можно в один клик включать/отключать **Доступ в интернет**, проверять наличие обновлений всех компонентов и переключать **Профайлер HUD** (`Ctrl + ~` со вкладками `ALL` / `WIKI` / `LRCLIB` / `STAT`, изменением размера, прокруткой, прозрачностью по `Shift + Wheel` и кнопкой копирования лога `CPY`).
 * **Защита и управление плейлистами:** Блокировка плейлистов от случайных изменений (иконка замка), переименование плейлистов (`F2`), удаление треков с диска в Корзину из контекстного меню.
 * **Визуальная иерархия и индикация пропавших файлов:** Приглушённое отображение второстепенных тегов (альбом и год) для быстрой читаемости исполнителя и названия трека, а также автоматическая пометка недоступных локальных файлов (**`×`**) с мгновенным обновлением при возврате фокуса в окно плеера.
 * **Автосинхронизация с папками и портативность:** Привязка плейлистов к папкам (`Data\Music\...`) с рекурсивным сканированием подпапок и автоматическим восстановлением путей при переносе Radobar на другой диск или ПК.
@@ -230,8 +248,8 @@ To display clean station logos both in the playlist and in the top panel:
 1. Скачайте **`radobar_install_update.bat`** из [последнего релиза](https://github.com/killadog/Radobar/releases/latest) (или из этого репозитория) и поместите его в любую пустую папку.
 2. Запустите **`radobar_install_update.bat`**. 
    * **Выбор режима работы:** При запуске выберите полный автомат (`Y`, по умолчанию — просто нажмите **Enter**) или интерактивный режим (`n`), чтобы вручную подтверждать или пропускать скачивание каждого устаревшего компонента. Для запуска без вопроса используйте ключ `radobar_install_update.bat /auto`.
-
 3. Скрипт автоматически:
+   * Проверит наличие новой версии самого **`radobar_install_update.bat`** в последнем релизе на GitHub и при необходимости обновит себя перед запуском.
    * Проверит установленные версии **foobar2000 (x64)**, **foo_js_panel** и **Radobar**, пропуская компоненты, которые уже обновлены до последней версии.
    * Скачает и распакует недостающие или обновлённые компоненты в портативном режиме (без записей в реестр и изменения ассоциаций файлов), сохранив все ваши настройки, базы и плейлисты.
    * При первой установке предложит создать символьную ссылку (`Data\Music`) на вашу системную папку «Музыка» (по умолчанию `Y` — да).
@@ -256,16 +274,14 @@ To display clean station logos both in the playlist and in the top panel:
 1. При первом запуске потока скрипт фиксирует исходное название станции из тега **`Track Title`** (до того, как оно сменится названием текущей песни) и кэширует его.
 2. Положите файл изображения (`.png`, `.jpg`, `.webp` и др.) в папку **`Data\Radio_Covers\`** и назовите его **точно так же, как указано в `Track Title`** (например, `Mixadance Fm.png`, заменив запрещённые в Windows символы `\ / : * ? " < > |` на `_`).
 3. Radobar автоматически подхватит эту картинку для станции.
-4. При переносе на чистую установку или другой ПК переносите `Data\Radio_Covers\` вместе с `Data\radio_names.json` (или используйте `radobar_backup_restore.bat`, который сохраняет оба) — тогда названия и логотипы станций отобразятся сразу, ещё до нажатия Play.
-
-
+4. При переносе на чистую установку или другой ПК переносите `Data\Radio_Covers\` вместе с `Data\json\radio_names.json` (или используйте `radobar_backup_restore.bat`, который сохраняет оба) — тогда названия и логотипы станций отобразятся сразу, ещё до нажатия Play.
 
 ---
 
 ### <a id="ru-hotkeys"></a>🛠 Горячие клавиши и управление
 * **`Space`** — воспроизведение / пауза.
 * **`Ctrl + F`** — быстрый поиск и фильтрация треков в активном плейлисте (`Вверх`/`Вниз` — навигация, `Enter` — запуск, `Esc` — закрыть).
-* **`Ctrl + ~`** — включить/выключить встроенный HUD-профайлер производительности (FPS, время отрисовки кадра и логи).
+* **`Ctrl + ~`** — включить/выключить встроенный HUD-профайлер производительности (FPS, время отрисовки кадра, вкладки логов `ALL` / `WIKI` / `LRCLIB` / `STAT`, свободное изменение размера окна, прокрутка истории, прозрачность фона по `Shift` + колесо мыши, выделение строк мышью с копированием по `Ctrl + C`, а также кнопки **`CPY`** и **`CLR`**).
 * **`Enter`** — перейти к играющему треку (или запустить выделенный).
 * **`F2` / `Delete`** — переименование / удаление плейлиста с подтверждением (в менеджере), либо переименование радиостанции / удаление треков (в списке).
 * **Визуализатор и эквалайзер:** **ЛКМ** — пауза/возобновление анимации; **Двойной клик** — переключение между визуализатором и 18-полосным эквалайзером; **ПКМ** — выбор режима (*Спектр*, *Пик-метр*, *Оба*), сохранение текущей настройки в `.feq`-пресет или открытие списка пресетов EQ. При наведении и настройке полос у курсора отображается **подсказка с частотой и уровнем (Гц / дБ)**.
@@ -301,32 +317,47 @@ To display clean station logos both in the playlist and in the top panel:
 * **Windows SmartScreen предупреждает при запуске `.bat`-файла:**
   Это стандартная реакция Windows на скачанные из интернета пакетные файлы без цифровой подписи. Нажмите **Подробнее → Выполнить в любом случае** (весь код открыт внутри `radobar_install_update.bat` и читается любым текстовым редактором).
 * **Как обновить сборку, не потеряв свои темы, пресеты EQ, названия радиостанций и прогресс подкастов?**
-  Нажмите **Шестерёнка -> Настройки -> Проверить обновления...** прямо в плеере (или запустите `radobar_install_update.bat`) — скрипт обновит ядро и скрипты до актуального релиза, но сохранит все пользовательские файлы (`radobar.json`, `ui_theme.json`, `ui_presets.json`, `radio_names.json`, `playlist_last_tracks.json`, `playlist_locks.json`, `playlist_folders.json`) и ваши `.feq`-пресеты.
+   Нажмите **Шестерёнка -> Настройки -> Проверить обновления...** прямо в плеере (или запустите `radobar_install_update.bat`) — скрипт обновит ядро и скрипты до актуального релиза, но сохранит все пользовательские файлы в `Data\json\` (`radobar.json`, `ui_theme.json`, `ui_presets.json`, `radio_names.json`, `playlist_last_tracks.json`, `playlist_locks.json`, `playlist_folders.json`) и ваши `.feq`-пресеты.
 * **Как перенести сборку на другой диск или ПК?**
   Скопируйте папку **Radobar** целиком (или распакуйте `.zip`-архив, созданный через `radobar_backup_restore.bat`). Если музыка хранится в `Data\Music\` (или подключена через junction), пути к трекам восстановятся автоматически при запуске, даже если изменилась буква диска.
 
 ---
 
 ### <a id="ru-structure"></a>📁 Структура репозитория
+
 ```text
-├── radobar_install_update.bat   # Автоматический портативный установщик и апдейтер
+├── radobar_install_update.bat   # Самообновляющийся портативный установщик и апдейтер
 ├── radobar_backup_restore.bat   # Создание и восстановление .zip-копий сборки в \Backup
 ├── Data\
-│   ├── common.js                # Общие константы, темы, пресеты и координатная сетка
-│   ├── debug_hud.js             # Встроенный HUD-профайлер FPS/мс/нагрузки UI и логов (Ctrl + ~)
-│   ├── effects_engine.js        # Модульный движок фоновых эффектов
 │   ├── eq_bridge.ps1            # Фоновый PowerShell-мост синхронизации со штатным DSP Equalizer
-│   ├── eq_launch.vbs            # Скрытый запуск моста эквалайзера без мелькания окна
-│   ├── i18n.js                  # Движок локализации
-│   ├── pl_modals.js             # Адаптивные модальные окна (цвета, пресеты, Magic-рулетка,
-|   |                              карточка трека, бэкапы, главы, шрифты, эффекты)
+│   ├── eq_launch.vbs            # Скрытый запуск моста эквалайзера
 │   ├── read_chapters.vbs        # Быстрый парсер глав подкастов ID3v2 CHAP
-│   ├── radobar.json             # Единый файл настроек, версии, состояния EQ и сетевого режима
-│   ├── search.json              # Конфигурация поисковых ссылок и приоритетов API
-│   ├── ui_presets.json          # Базовый шаблон пресетов оформления
 │   ├── Effects\                 # Статичные и анимированные фоновые эффекты (*.js)
 │   ├── EQ-Presets\              # Пресеты 18-полосного эквалайзера (*.feq)
+│   ├── img\                     # Иконка системного трея и вспомогательные ресурсы
+│   ├── js\
+│   │   ├── common.js            # Общие константы, темы, пресеты, миграция и координатная сетка
+│   │   ├── debug_hud.js         # Масштабируемый HUD-профайлер FPS и логов по категориям (Ctrl + ~)
+│   │   ├── effects_engine.js    # Модульный движок фоновых эффектов
+│   │   ├── i18n.js              # Движок локализации
+│   │   ├── pl_modals.js         # Базовый хост и диспетчер модальных окон
+│   │   └── stat.js              # Счётчики телеметрии и статистики сессии
+│   ├── json\
+│   │   ├── radobar.json         # Единый файл настроек, версии, состояния EQ, HUD и сетевого режима
+│   │   ├── radio_names.json     # Пользовательские и кэшированные названия радиостанций
+│   │   ├── search.json          # Конфигурация поисковых ссылок и приоритетов API
+│   │   └── ui_presets.json      # Базовый шаблон пресетов оформления
 │   ├── Langs\                   # Языковые словари (en.json, ru.json)
+│   ├── Modals\
+│   │   ├── backup_restore.js    # GUI-менеджер резервных копий
+│   │   ├── chapters.js          # Навигатор по главам подкастов ID3v2 CHAP
+│   │   ├── dialogs.js           # Диалоги подтверждения, переименования и ввода
+│   │   ├── effect_settings.js   # Настройки фоновых эффектов и анимации
+│   │   ├── eq_presets.js        # Менеджер пресетов 18-полосного эквалайзера (.feq)
+│   │   ├── font_settings.js     # Выбор шрифтов интерфейса на лету
+│   │   ├── playlist_search.js   # Панель мгновенного поиска по плейлисту (Ctrl + F)
+│   │   ├── theme_presets.js     # Редактор цветов, пресеты и Magic-рулетка палитр
+│   │   └── track_info.js        # Карточка трека: биография из Wikipedia и синхронные тексты LRC
 │   └── Radio_Covers\            # Пользовательские обложки для радиостанций
 └── profile\
     ├── config.sqlite            # Базовая конфигурация foobar2000
@@ -335,7 +366,6 @@ To display clean station logos both in the playlist and in the top panel:
     └── foo_js_panel\            # Скрипты 5 панелей (controls, now_playing, playlist,
                                    playlist_manager, visualizer)
 ```
-
 ---
 
 ### <a id="ru-credits"></a>🙏 Благодарности и лицензия
